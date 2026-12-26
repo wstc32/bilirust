@@ -47,8 +47,11 @@ public final class BiliPlayerController {
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
 
+    private final Context appContext;
     private final ExoPlayer player;
     private final DefaultTrackSelector trackSelector;
+    private boolean casShaderActive = false;
+    private String activeMediaBadge = "";
     private final PlayerView playerView;
     private final DanmakuOverlayView danmakuView;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -97,12 +100,23 @@ public final class BiliPlayerController {
 
     @OptIn(markerClass = UnstableApi.class)
     public BiliPlayerController(Context context, PlayerView playerView, DanmakuOverlayView danmakuView) {
+        this.appContext = context.getApplicationContext();
         this.playerView = playerView;
         this.danmakuView = danmakuView;
         this.trackSelector = new DefaultTrackSelector(context);
+        // Enable multi-channel Dolby Atmos (E-AC-3 JOC) / Hi-Res FLAC / HDR10 / Dolby Vision track flexibility
+        this.trackSelector.setParameters(
+                this.trackSelector.buildUponParameters()
+                        .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                        .setAllowAudioMixedChannelCountAdaptiveness(true)
+                        .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                        .setExceedAudioConstraintsIfNecessary(true)
+                        .build()
+        );
         AudioAttributes audioAttrs = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
                 .build();
         this.player = new ExoPlayer.Builder(context, HardwareCodecOptimizer.buildRenderersFactory(context))
                 .setTrackSelector(trackSelector)
@@ -112,10 +126,6 @@ public final class BiliPlayerController {
         // Zero-ghosting seamless VSync frame-rate matching (eliminates 24/30fps pulldown judder on 60/120Hz screens)
         try {
             this.player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
-        } catch (Throwable ignored) {}
-        // Always-on low-cost AMD FidelityFX CAS contrast-adaptive upscaling shader (safe fallback on legacy GPUs)
-        try {
-            this.player.setVideoEffects(java.util.Collections.singletonList(new CasSharpenGlEffect(0.38f)));
         } catch (Throwable ignored) {}
         if (playerView != null) {
             playerView.setPlayer(this.player);
@@ -218,15 +228,21 @@ public final class BiliPlayerController {
                 .setDefaultRequestProperties(headers);
 
         MediaSource source = null;
+        boolean isHdr10OrDv = false;
+        BiliModels.DashTrack chosenVideo = null;
+        BiliModels.DashTrack chosenAudio = null;
         if (!stream.dashVideos.isEmpty()) {
             BiliModels.DashTrack bestVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
                     stream.dashVideos, stream.quality, forceAvcFallback);
             if (bestVideo != null) {
+                chosenVideo = bestVideo;
+                isHdr10OrDv = HdrDolbyEngine.isHdrOr10BitTrack(bestVideo, stream.quality);
                 MediaSource videoSrc = new ProgressiveMediaSource.Factory(dsFactory)
                         .createMediaSource(MediaItem.fromUri(Uri.parse(bestVideo.baseUrl)));
 
                 if (!stream.dashAudios.isEmpty()) {
-                    BiliModels.DashTrack bestAudio = pickBestAudio(stream.dashAudios, preferredAudioId);
+                    BiliModels.DashTrack bestAudio = pickBestAudio(appContext, stream.dashAudios, preferredAudioId);
+                    chosenAudio = bestAudio;
                     MediaSource audioSrc = new ProgressiveMediaSource.Factory(dsFactory)
                             .createMediaSource(MediaItem.fromUri(Uri.parse(bestAudio.baseUrl)));
                     source = new MergingMediaSource(videoSrc, audioSrc);
@@ -239,6 +255,24 @@ public final class BiliPlayerController {
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
 
+        // CRITICAL FOR TRUE HDR / DOLBY VISION / 10-BIT:
+        // Bypass 8-bit SDR OpenGL CAS shader on HDR/Dolby Vision/10-bit streams so 10-bit frames
+        // pass directly through SurfaceView -> Hardware Composer (HWC) without SDR tone-mapping loss.
+        // On SDR streams, keep AMD FidelityFX CAS sharpening active for crisp upscaling.
+        try {
+            if (isHdr10OrDv) {
+                if (casShaderActive) {
+                    player.setVideoEffects(java.util.Collections.emptyList());
+                    casShaderActive = false;
+                }
+            } else if (!casShaderActive) {
+                player.setVideoEffects(java.util.Collections.singletonList(new CasSharpenGlEffect(0.38f)));
+                casShaderActive = true;
+            }
+        } catch (Throwable ignored) {}
+
+        this.activeMediaBadge = HdrDolbyEngine.describeTrackSpec(chosenVideo, chosenAudio, stream.quality);
+
         if (source != null) {
             player.setMediaSource(source);
             player.prepare();
@@ -250,13 +284,37 @@ public final class BiliPlayerController {
         }
     }
 
-    private static BiliModels.DashTrack pickBestAudio(List<BiliModels.DashTrack> audios, int preferredId) {
+    public String getActiveMediaBadge() {
+        return activeMediaBadge != null ? activeMediaBadge : "";
+    }
+
+    private static BiliModels.DashTrack pickBestAudio(Context ctx, List<BiliModels.DashTrack> audios, int preferredId) {
         if (preferredId > 0) {
             for (BiliModels.DashTrack a : audios) {
                 if (a.id == preferredId) return a;
             }
         }
-        return audios.get(0);
+        HdrDolbyEngine.Capabilities caps = HdrDolbyEngine.probe(ctx);
+        // Auto-activate Dolby Atmos (30250 / E-AC-3 JOC) when hardware/Spatializer supports it
+        if (caps.audioDolbyAtmos || caps.audioDolbyDigital) {
+            for (BiliModels.DashTrack a : audios) {
+                String c = a.codecs != null ? a.codecs.toLowerCase(java.util.Locale.US) : "";
+                if (a.id == 30250 || c.contains("ec-3")) return a;
+            }
+        }
+        // Next prefer Hi-Res FLAC lossless (30251) when supported
+        if (caps.audioFlacHiRes) {
+            for (BiliModels.DashTrack a : audios) {
+                String c = a.codecs != null ? a.codecs.toLowerCase(java.util.Locale.US) : "";
+                if (a.id == 30251 || c.contains("flac")) return a;
+            }
+        }
+        // Otherwise pick highest-bandwidth standard AAC track
+        BiliModels.DashTrack best = audios.get(0);
+        for (BiliModels.DashTrack a : audios) {
+            if (a.bandwidth > best.bandwidth) best = a;
+        }
+        return best;
     }
 
     @OptIn(markerClass = UnstableApi.class)

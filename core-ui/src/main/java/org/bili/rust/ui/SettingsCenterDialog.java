@@ -198,8 +198,8 @@ public final class SettingsCenterDialog {
                 break;
             case 1: // 画质与解码
                 addChoiceRow(ctx, host, "Wi-Fi 默认清晰度", qnLabel(prefs.getDefaultWifiQn()),
-                        "按账号权限自动匹配最高可用画质", d, tv -> {
-                            int[] qns = {120, 116, 112, 80, 64, 32};
+                        "按账号权限自动匹配最高可用画质（含 4K / HDR / 杜比视界）", d, tv -> {
+                            int[] qns = {126, 125, 120, 116, 112, 80, 64, 32};
                             int cur = prefs.getDefaultWifiQn();
                             int next = 80;
                             for (int i = 0; i < qns.length; i++) {
@@ -208,7 +208,11 @@ public final class SettingsCenterDialog {
                             prefs.setDefaultWifiQn(next);
                             tv.setText(qnLabel(next));
                         });
-                addInfoRow(ctx, host, "解码优化", "已自动适配高通 / 联发科 / 展锐等芯片，异常自动兜底", d);
+                addSwitchRow(ctx, host, "激活 HDR / 杜比视界 / 10-bit 硬件直通",
+                        "点亮屏幕 HDR 高亮与广色域，自动旁路 SDR 滤镜并优先杜比全景声",
+                        prefs.isHdrActivationEnabled(), prefs::setHdrActivationEnabled, d);
+                addInfoRow(ctx, host, "本机影音硬件激活状态", probeDeviceAvSummary(ctx), d);
+                addInfoRow(ctx, host, "解码优化", "已自动适配高通 / 联发科 / 展锐 / 麒麟 / 猎户座及电视盒子芯片", d);
                 if (!isTv) {
                     addSwitchRow(ctx, host, "默认后台听视频", "切回桌面时只播声音不耗画面电量",
                             prefs.isBackgroundAudioEnabled(), prefs::setBackgroundAudioEnabled, d);
@@ -327,12 +331,55 @@ public final class SettingsCenterDialog {
     }
 
     private static String qnLabel(int qn) {
+        if (qn >= 127) return "8K 超高清";
+        if (qn >= 126) return "杜比视界";
+        if (qn >= 125) return "HDR 真彩";
         if (qn >= 120) return "4K 超清";
         if (qn >= 116) return "1080P 60帧";
         if (qn >= 112) return "1080P 高码率";
         if (qn >= 80) return "1080P 高清";
         if (qn >= 64) return "720P 清晰";
         return "480P 流畅";
+    }
+
+    private static String probeDeviceAvSummary(Context ctx) {
+        java.util.List<String> tags = new java.util.ArrayList<>();
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+            android.view.Display disp = wm != null ? wm.getDefaultDisplay() : null;
+            if (disp != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                android.view.Display.HdrCapabilities hdr = disp.getHdrCapabilities();
+                if (hdr != null && hdr.getSupportedHdrTypes() != null) {
+                    for (int t : hdr.getSupportedHdrTypes()) {
+                        if (t == android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION && !tags.contains("杜比视界")) tags.add("杜比视界");
+                        else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                                && t == android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS && !tags.contains("HDR10+")) tags.add("HDR10+");
+                        else if (t == android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 && !tags.contains("HDR10")) tags.add("HDR10");
+                        else if (t == android.view.Display.HdrCapabilities.HDR_TYPE_HLG && !tags.contains("HLG")) tags.add("HLG");
+                    }
+                }
+            }
+            android.media.MediaCodecList list = new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS);
+            boolean has10Bit = false, hasAtmos = false, hasFlac = false;
+            for (android.media.MediaCodecInfo info : list.getCodecInfos()) {
+                if (info.isEncoder()) continue;
+                for (String t : info.getSupportedTypes()) {
+                    if ("video/hevc".equalsIgnoreCase(t)) has10Bit = true;
+                    if ("audio/eac3-joc".equalsIgnoreCase(t) || "audio/eac3".equalsIgnoreCase(t)) hasAtmos = true;
+                    if ("audio/flac".equalsIgnoreCase(t)) hasFlac = true;
+                }
+            }
+            if (has10Bit) tags.add("10-bit 硬解");
+            if (hasAtmos) tags.add("杜比全景声 / 杜比音效");
+            if (hasFlac) tags.add("Hi-Res 无损");
+        } catch (Throwable ignored) {}
+        if (tags.isEmpty()) return "SDR 标准色域 · 立体声";
+        StringBuilder sb = new StringBuilder("已激活：");
+        for (int i = 0; i < tags.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(tags.get(i));
+        }
+        return sb.toString();
     }
 
     interface BoolConsumer { void accept(boolean v); }

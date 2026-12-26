@@ -35,6 +35,16 @@ public final class QualitySheetDialog {
             int currentQn,
             int currentAudioId,
             OnSelectListener listener) {
+        show(ctx, stream, currentQn, currentAudioId, null, listener);
+    }
+
+    public static void show(
+            Context ctx,
+            BiliModels.PlayStreamInfo stream,
+            int currentQn,
+            int currentAudioId,
+            String hardwareBadge,
+            OnSelectListener listener) {
         float d = ctx.getResources().getDisplayMetrics().density;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
         Dialog dialog = new Dialog(ctx);
@@ -52,6 +62,15 @@ public final class QualitySheetDialog {
         title.setTextSize(16f);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(title);
+
+        if (hardwareBadge != null && !hardwareBadge.isEmpty()) {
+            TextView badge = new TextView(ctx);
+            badge.setText("本机已激活：" + hardwareBadge);
+            badge.setTextColor(ThemeHelper.brandPink(ctx));
+            badge.setTextSize(11.5f);
+            badge.setPadding(0, (int) (4 * d), 0, (int) (2 * d));
+            root.addView(badge);
+        }
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout list = new LinearLayout(ctx);
@@ -77,7 +96,7 @@ public final class QualitySheetDialog {
                     });
                 }
             } else {
-                int[] fallbackQns = {120, 116, 112, 80, 64, 32};
+                int[] fallbackQns = {126, 125, 120, 116, 112, 80, 64, 32};
                 for (int q : fallbackQns) {
                     String label = defaultQnDesc(q);
                     addOptionRow(ctx, list, label, q == selQn[0], d, () -> {

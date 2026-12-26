@@ -206,6 +206,8 @@ public final class HardwareCodecOptimizer {
 
         BiliModels.DashTrack avcMatch = null;
         BiliModels.DashTrack hevcMatch = null;
+        BiliModels.DashTrack hevc10Match = null;
+        BiliModels.DashTrack dvMatch = null;
         BiliModels.DashTrack av1Match = null;
         BiliModels.DashTrack anyQnMatch = null;
         BiliModels.DashTrack anyAvc = null;
@@ -213,6 +215,8 @@ public final class HardwareCodecOptimizer {
         for (BiliModels.DashTrack t : tracks) {
             String c = t.codecs != null ? t.codecs.toLowerCase(Locale.US) : "";
             boolean isAvc = c.startsWith("avc");
+            boolean isDv = c.startsWith("dvh1") || c.startsWith("dvhe") || c.startsWith("dav1");
+            boolean isHevc10 = c.startsWith("hev1.2.") || c.startsWith("hvc1.2.");
             boolean isHevc = c.startsWith("hev") || c.startsWith("hvc");
             boolean isAv1 = c.startsWith("av01");
 
@@ -222,10 +226,18 @@ public final class HardwareCodecOptimizer {
 
             if (t.id == targetQn) {
                 if (anyQnMatch == null || t.bandwidth > anyQnMatch.bandwidth) anyQnMatch = t;
-                if (isAvc && (avcMatch == null || t.bandwidth > avcMatch.bandwidth)) avcMatch = t;
+                if (isDv && (dvMatch == null || t.bandwidth > dvMatch.bandwidth)) dvMatch = t;
+                else if (isHevc10 && (hevc10Match == null || t.bandwidth > hevc10Match.bandwidth)) hevc10Match = t;
+                else if (isAvc && (avcMatch == null || t.bandwidth > avcMatch.bandwidth)) avcMatch = t;
                 else if (isHevc && (hevcMatch == null || t.bandwidth > hevcMatch.bandwidth)) hevcMatch = t;
                 else if (isAv1 && (av1Match == null || t.bandwidth > av1Match.bandwidth)) av1Match = t;
             }
+        }
+
+        // Dolby Vision (qn=126) or HDR10/10-bit (qn=125): prioritize native DV / HEVC Main10 tracks directly
+        if (!forceAvcFallback) {
+            if (targetQn == 126 && dvMatch != null) return dvMatch;
+            if ((targetQn == 125 || targetQn == 126) && hevc10Match != null) return hevc10Match;
         }
 
         if (wantAvcOnly) {
@@ -236,7 +248,8 @@ public final class HardwareCodecOptimizer {
         }
 
         // Flagship Qualcomm / Dimensity / Kirin / Exynos:
-        // Prefer HEVC (best quality/bandwidth balance), then AV1 (if safe), then AVC.
+        // Prefer 10-bit HEVC when available, then HEVC, then AV1 (if safe), then AVC.
+        if (p.hwHevc && hevc10Match != null) return hevc10Match;
         if (p.hwHevc && hevcMatch != null) return hevcMatch;
         if (p.hwAv1 && av1Match != null) return av1Match;
         if (avcMatch != null) return avcMatch;

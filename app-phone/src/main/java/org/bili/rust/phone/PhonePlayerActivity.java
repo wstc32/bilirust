@@ -113,6 +113,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         repo = BiliRepository.get(this);
         prefs = UiPrefs.get(this);
+        org.bili.rust.player.HdrDolbyEngine.activateWindowColorMode(this, prefs.isHdrActivationEnabled());
         currentQn = prefs.getDefaultWifiQn();
         bvid = getIntent().getStringExtra("bvid");
         liveRoomId = getIntent().getLongExtra("live_room_id", 0);
@@ -535,7 +536,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 Toast.makeText(this, "直播当前使用最高可用画质", Toast.LENGTH_SHORT).show();
                 return;
             }
-            QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, new QualitySheetDialog.OnSelectListener() {
+            String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
+            QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
                 @Override
                 public void onQualitySelected(int qn, String desc) {
                     currentQn = qn;
@@ -809,6 +811,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 String desc = QualitySheetDialog.defaultQnDesc(effectiveQn);
                 btnQuality.setText(desc);
                 controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+                String spec = controller.getActiveMediaBadge();
+                if (!spec.isEmpty()) {
+                    Toast.makeText(PhonePlayerActivity.this, "已激活：" + spec, Toast.LENGTH_SHORT).show();
+                }
                 if (Math.abs(currentSpeed - 1.0f) > 0.01f) {
                     controller.setSpeed(currentSpeed);
                 }

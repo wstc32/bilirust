@@ -90,6 +90,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         repo = BiliRepository.get(this);
         prefs = UiPrefs.get(this);
+        org.bili.rust.player.HdrDolbyEngine.activateWindowColorMode(this, prefs.isHdrActivationEnabled());
         PlayerView playerView = findViewById(R.id.tv_player_view);
         danmakuView = findViewById(R.id.tv_danmaku_view);
         heatmapView = findViewById(R.id.tv_heatmap_view);
@@ -285,7 +286,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
             return;
         }
         showOsdBriefly();
-        QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, new QualitySheetDialog.OnSelectListener() {
+        String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
+        QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
             @Override
             public void onQualitySelected(int qn, String desc) {
                 currentQn = qn;

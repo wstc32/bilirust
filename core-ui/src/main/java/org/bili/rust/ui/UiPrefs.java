@@ -44,9 +44,12 @@ public final class UiPrefs {
     public boolean isHeatmapEnabled() { return sp.getBoolean("heatmap", true); }
     public void setHeatmapEnabled(boolean v) { sp.edit().putBoolean("heatmap", v).apply(); }
 
-    // Video Quality
+    // Video Quality & HDR/Dolby Activation
     public int getDefaultWifiQn() { return sp.getInt("wifi_qn", 80); }
     public void setDefaultWifiQn(int qn) { sp.edit().putInt("wifi_qn", qn).apply(); }
+
+    public boolean isHdrActivationEnabled() { return sp.getBoolean("hdr_activation", true); }
+    public void setHdrActivationEnabled(boolean v) { sp.edit().putBoolean("hdr_activation", v).apply(); }
 
     // Danmaku
     public float getDanmakuAlpha() { return sp.getFloat("dm_alpha", 0.85f); }
