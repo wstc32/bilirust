@@ -501,6 +501,45 @@ impl BiliClient {
         Ok(list)
     }
 
+    /// Fetch official Bilibili region feed by rid (e.g. 1=动画, 4=游戏, 36=知识, 188=科技, 3=音乐, 160=生活...).
+    pub async fn get_region_feed(&self, rid: i32, pn: i32, ps: i32) -> Result<Vec<VideoCard>, NetError> {
+        if rid <= 0 {
+            return self.get_home_feed(pn, ps).await;
+        }
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/dynamic/region?rid={}&pn={}&ps={}",
+            rid,
+            pn.max(1),
+            ps.clamp(6, 30)
+        );
+        let headers = self.build_headers().await;
+        if let Ok(resp) = self.http.get(&url).headers(headers.clone()).send().await {
+            if let Ok(json) = resp.json::<Value>().await {
+                if check_api_code(&json).is_ok() {
+                    let list: Vec<VideoCard> = json["data"]["archives"]
+                        .as_array()
+                        .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+                        .unwrap_or_default();
+                    if !list.is_empty() {
+                        return Ok(list);
+                    }
+                }
+            }
+        }
+        // Fallback to official region ranking endpoint
+        let rank_url = format!(
+            "https://api.bilibili.com/x/web-interface/ranking/region?rid={}&day=3&original=0",
+            rid
+        );
+        let json: Value = self.http.get(&rank_url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
     /// Search videos using public WBI search API.
     pub async fn search_videos(&self, keyword: &str, page: i32) -> Result<Vec<VideoCard>, NetError> {
         let mut params = BTreeMap::new();
@@ -516,6 +555,22 @@ impl BiliClient {
         let list = json["data"]["result"]
             .as_array()
             .map(|arr| arr.iter().filter_map(parse_search_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Fetch related recommended videos for a video detail page (anonymous in incognito mode).
+    pub async fn get_related_videos(&self, bvid: &str) -> Result<Vec<VideoCard>, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/archive/related?bvid={}",
+            urlencoding::encode(bvid.trim())
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
             .unwrap_or_default();
         Ok(list)
     }
@@ -790,7 +845,7 @@ impl BiliClient {
         );
 
         let wbi_page = self
-            .get_wbi_json("https://api.bilibili.com/x/v2/reply/wbi/main", params)
+            .get_wbi_json_authed("https://api.bilibili.com/x/v2/reply/wbi/main", params)
             .await
             .map(|json| parse_reply_page(&json));
 
@@ -816,7 +871,7 @@ impl BiliClient {
             aid,
             pn.max(1)
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let mut page = parse_reply_page(&json);
@@ -1010,12 +1065,6 @@ impl BiliClient {
     }
 
     async fn require_csrf(&self) -> Result<String, NetError> {
-        if *self.incognito.read().await {
-            return Err(NetError::Api {
-                code: -101,
-                message: "无痕模式下无法执行互动操作".into(),
-            });
-        }
         let s = self.session.read().await;
         if s.sessdata.is_empty() || s.bili_jct.is_empty() {
             return Err(NetError::Api {
@@ -1031,7 +1080,7 @@ impl BiliClient {
         url: &str,
         form_fields: &[(&str, String)],
     ) -> Result<Value, NetError> {
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self
             .http
             .post(url)
@@ -2084,7 +2133,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn require_csrf_rejects_guest_and_incognito() {
+    async fn require_csrf_rejects_guest_and_allows_authed_incognito() {
         let client = BiliClient::new().expect("client");
         assert!(client.like_video("BV1xx411c7mD", true).await.is_err());
 
@@ -2095,6 +2144,6 @@ mod tests {
         };
         client.set_session(sess).await;
         client.set_incognito(true).await;
-        assert!(client.like_video("BV1xx411c7mD", true).await.is_err());
+        assert_eq!(client.require_csrf().await.expect("csrf"), "j");
     }
 }

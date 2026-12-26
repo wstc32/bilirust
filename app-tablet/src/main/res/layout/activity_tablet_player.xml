@@ -379,10 +379,20 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="热门评论"
+                android:text="评论"
                 android:textColor="#FB7299"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tab_related"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="相关推荐"
+                android:textColor="@color/cinema_text_secondary"
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/tab_info"
@@ -400,11 +410,57 @@
             android:layout_height="1dp"
             android:background="@color/cinema_divider" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rv_replies"
+        <LinearLayout
+            android:id="@+id/replies_pane"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rv_replies"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btn_load_more_replies"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_ghost_pill"
+                android:gravity="center"
+                android:text="登录后查看完整评论"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btn_write_reply"
+                android:layout_width="match_parent"
+                android:layout_height="38dp"
+                android:layout_margin="10dp"
+                android:background="@drawable/bg_search_pill"
+                android:gravity="center_vertical"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="发一条友善的评论..."
+                android:textColor="@color/cinema_text_secondary"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rv_related"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingStart="6dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone" />
 
         <ScrollView
             android:id="@+id/info_pane"
@@ -422,32 +478,5 @@
                 android:textColor="@color/cinema_text_primary"
                 android:textSize="12.5sp" />
         </ScrollView>
-
-        <TextView
-            android:id="@+id/btn_load_more_replies"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginStart="10dp"
-            android:layout_marginTop="6dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/bg_ghost_pill"
-            android:gravity="center"
-            android:text="登录后查看完整评论"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="12.5sp"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/btn_write_reply"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_margin="10dp"
-            android:background="@drawable/bg_search_pill"
-            android:gravity="center_vertical"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
-            android:text="发一条友善的评论..."
-            android:textColor="@color/cinema_text_secondary"
-            android:textSize="12.5sp" />
     </LinearLayout>
 </LinearLayout>

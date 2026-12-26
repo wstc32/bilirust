@@ -272,8 +272,21 @@ public final class SettingsCenterDialog {
                         prefs.isHeatmapEnabled(), prefs::setHeatmapEnabled, d);
                 break;
             case 4: // 推荐与过滤
+                addChoiceRow(ctx, host, "发现页显示分区", BiliRegions.getEnabledSummary(ctx),
+                        "自定义顶部显示的 B 站分区，推荐始终固定在第一位", d, tv -> {
+                            BiliRegions.showPickerDialog(ctx, () -> {
+                                tv.setText(BiliRegions.getEnabledSummary(ctx));
+                                if (onAccountChanged != null) onAccountChanged.run();
+                            });
+                        });
                 addSwitchRow(ctx, host, "屏蔽带货卡片与推广内容", "自动过滤商业推广卡片",
                         prefs.isFilterCommerceEnabled(), prefs::setFilterCommerceEnabled, d);
+                addChoiceRow(ctx, host, "重新显示「长按改列数」提示", "重置",
+                        "回到发现页时再次提示长按底部导航或标题可自定义列数", d, tv -> {
+                            prefs.setHasSeenColumnTip(false);
+                            Toast.makeText(ctx, "已重置列数提示", Toast.LENGTH_SHORT).show();
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        });
                 break;
             case 5: // 隐私与账号
                 addSwitchRow(ctx, host, "无痕浏览", "不记录观看历史，不影响首页推荐",

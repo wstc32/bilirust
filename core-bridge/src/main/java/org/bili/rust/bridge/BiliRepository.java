@@ -129,12 +129,20 @@ public final class BiliRepository {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetPopular(pn, ps))), cb);
     }
 
+    public void getRegionFeed(int rid, int pn, int ps, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetRegionFeed(rid, pn, ps))), cb);
+    }
+
     public void searchVideos(String keyword, int page, Callback<List<BiliModels.VideoCard>> cb) {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeSearchVideos(keyword, page))), cb);
     }
 
     public void getVideoDetail(String bvid, Callback<BiliModels.VideoDetail> cb) {
         runAsync(() -> parseVideoDetail((JSONObject) unwrapData(BiliNative.nativeGetVideoDetail(bvid))), cb);
+    }
+
+    public void getRelatedVideos(String bvid, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetRelatedVideos(bvid))), cb);
     }
 
     public void getPlayUrl(String bvid, long cid, int qn, Callback<BiliModels.PlayStreamInfo> cb) {

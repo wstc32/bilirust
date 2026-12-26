@@ -59,9 +59,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView btnQrLogin;
     private TextView btnModeToggle;
     private TextView chipRcmd, chipPopular, chipLive;
+    private android.widget.LinearLayout chipContainer;
+    private View columnTipBar;
+    private final java.util.List<TextView> dynamicRegionChips = new java.util.ArrayList<>();
+    private final java.util.List<Integer> dynamicRegionRids = new java.util.ArrayList<>();
 
     private int currentTab = R.id.nav_home;
-    private int homeFilter = 0; // 0=rcmd, 1=popular, 2=live
+    private int homeFilter = 0; // 0=rcmd, 1=popular, 2=live, 3=region
+    private int selectedRegionRid = 0;
+    private int regionPage = 1;
     private int freshIdx = 1;
     private int popularPage = 1;
     private int livePage = 1;
@@ -108,6 +114,22 @@ public final class PhoneMainActivity extends AppCompatActivity {
         chipRcmd = findViewById(R.id.chip_rcmd);
         chipPopular = findViewById(R.id.chip_popular);
         chipLive = findViewById(R.id.chip_live);
+        chipContainer = findViewById(R.id.chip_container);
+        columnTipBar = findViewById(R.id.column_tip_bar);
+        View btnDismissTip = findViewById(R.id.btn_dismiss_column_tip);
+        if (btnDismissTip != null) {
+            btnDismissTip.setOnClickListener(v -> {
+                UiPrefs.get(this).setHasSeenColumnTip(true);
+                if (columnTipBar != null) columnTipBar.setVisibility(View.GONE);
+            });
+        }
+        if (columnTipBar != null) {
+            columnTipBar.setOnClickListener(v -> {
+                UiPrefs.get(this).setHasSeenColumnTip(true);
+                columnTipBar.setVisibility(View.GONE);
+                showColumnPickerDialog(currentTabGridKey(), tvBrand.getText().toString());
+            });
+        }
 
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
         applyResponsiveFeedLayout(null);
@@ -287,7 +309,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (show) etSearch.requestFocus();
         });
         findViewById(R.id.btn_top_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); }));
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
         btnTopAvatar.setOnClickListener(v -> openAuthHub());
 
         findViewById(R.id.btn_do_search).setOnClickListener(v -> performSearch());
@@ -317,18 +339,87 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
         findViewById(R.id.drawer_settings).setOnClickListener(v -> {
             drawerLayout.closeDrawers();
-            SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); });
+            SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); });
         });
     }
 
     private void setupChips() {
-        chipRcmd.setOnClickListener(v -> { homeFilter = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
-        chipPopular.setOnClickListener(v -> { homeFilter = 1; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
-        chipLive.setOnClickListener(v -> { homeFilter = 2; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipRcmd.setOnClickListener(v -> { homeFilter = 0; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipPopular.setOnClickListener(v -> { homeFilter = 1; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipLive.setOnClickListener(v -> { homeFilter = 2; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
         bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
         bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
         bindLongPressColumnPicker(chipLive, "phone_live", "直播");
         findViewById(R.id.chip_refresh).setOnClickListener(v -> advanceAndReload());
+        rebuildChips();
+    }
+
+    private void rebuildChips() {
+        if (chipContainer == null) return;
+        float d = getResources().getDisplayMetrics().density;
+        View refreshBtn = findViewById(R.id.chip_refresh);
+        // Remove previously injected dynamic region chips & manage button
+        for (int i = chipContainer.getChildCount() - 1; i >= 0; i--) {
+            View child = chipContainer.getChildAt(i);
+            if ("dyn_region".equals(child.getTag())) {
+                chipContainer.removeViewAt(i);
+            }
+        }
+        dynamicRegionChips.clear();
+        dynamicRegionRids.clear();
+
+        int insertIdx = refreshBtn != null ? chipContainer.indexOfChild(refreshBtn) : chipContainer.getChildCount();
+        if (insertIdx < 0) insertIdx = chipContainer.getChildCount();
+
+        boolean selectedStillExists = (homeFilter != 3);
+        java.util.List<org.bili.rust.ui.BiliRegions.Region> regions = org.bili.rust.ui.BiliRegions.getEnabledRegions(this);
+        for (org.bili.rust.ui.BiliRegions.Region r : regions) {
+            if (homeFilter == 3 && selectedRegionRid == r.rid) selectedStillExists = true;
+            TextView tv = new TextView(this);
+            tv.setTag("dyn_region");
+            tv.setText(r.name);
+            tv.setGravity(android.view.Gravity.CENTER);
+            tv.setTextSize(12.5f);
+            tv.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
+            lp.setMarginStart((int) (8 * d));
+            tv.setOnClickListener(v -> {
+                homeFilter = 3;
+                selectedRegionRid = r.rid;
+                regionPage = 1;
+                styleChips();
+                applyResponsiveFeedLayout(cachedVideos);
+                reloadCurrentTab();
+            });
+            bindLongPressColumnPicker(tv, "phone_home", r.name + "分区");
+            chipContainer.addView(tv, insertIdx++, lp);
+            dynamicRegionChips.add(tv);
+            dynamicRegionRids.add(r.rid);
+        }
+
+        // Compact "+ 分区" customization chip
+        TextView btnManage = new TextView(this);
+        btnManage.setTag("dyn_region");
+        btnManage.setText("+ 分区");
+        btnManage.setGravity(android.view.Gravity.CENTER);
+        btnManage.setTextSize(12f);
+        btnManage.setTextColor(0xFFD81B60);
+        btnManage.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
+        btnManage.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
+        android.widget.LinearLayout.LayoutParams mlp = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
+        mlp.setMarginStart((int) (8 * d));
+        btnManage.setOnClickListener(v -> org.bili.rust.ui.BiliRegions.showPickerDialog(this, () -> {
+            rebuildChips();
+            reloadCurrentTab();
+        }));
+        chipContainer.addView(btnManage, insertIdx, mlp);
+
+        if (!selectedStillExists) {
+            homeFilter = 0;
+            selectedRegionRid = 0;
+        }
         styleChips();
     }
 
@@ -336,6 +427,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
         styleChip(chipRcmd, homeFilter == 0);
         styleChip(chipPopular, homeFilter == 1);
         styleChip(chipLive, homeFilter == 2);
+        for (int i = 0; i < dynamicRegionChips.size(); i++) {
+            styleChip(dynamicRegionChips.get(i), homeFilter == 3 && dynamicRegionRids.get(i) == selectedRegionRid);
+        }
+    }
+
+    private void updateColumnTipUi() {
+        if (columnTipBar == null) return;
+        boolean show = currentTab == R.id.nav_home && !viewingMineSublist && !UiPrefs.get(this).hasSeenColumnTip();
+        columnTipBar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void styleChip(TextView tv, boolean selected) {
@@ -347,7 +447,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         btnQrLogin.setOnClickListener(v -> openAuthHub());
         findViewById(R.id.card_account).setOnClickListener(v -> openAuthHub());
         findViewById(R.id.btn_open_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); }));
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
         findViewById(R.id.btn_logout).setOnClickListener(v -> {
             new AlertDialog.Builder(this)
                     .setTitle("退出登录")
@@ -487,12 +587,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
             else if (currentTab == R.id.nav_dynamic) tvBrand.setText("关注动态");
             else if (currentTab == R.id.nav_live) tvBrand.setText("热门直播");
         }
+        updateColumnTipUi();
     }
 
     private void advanceAndReload() {
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) livePage = (livePage % 10) + 1;
             else if (homeFilter == 1) popularPage = (popularPage % 15) + 1;
+            else if (homeFilter == 3) regionPage = (regionPage % 15) + 1;
             else freshIdx++;
         } else if (currentTab == R.id.nav_live) {
             livePage = (livePage % 10) + 1;
@@ -510,6 +612,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 rvVideos.setAdapter(videoAdapter);
                 if (homeFilter == 1) {
                     repo.getPopular(popularPage, 20, videoCallback);
+                } else if (homeFilter == 3 && selectedRegionRid > 0) {
+                    repo.getRegionFeed(selectedRegionRid, regionPage, 20, videoCallback);
                 } else {
                     repo.getHomeFeed(freshIdx, 20, videoCallback);
                 }
@@ -559,6 +663,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             } else if (homeFilter == 1) {
                 popularPage++;
                 repo.getPopular(popularPage, 20, videoAppendCallback);
+            } else if (homeFilter == 3 && selectedRegionRid > 0) {
+                regionPage++;
+                repo.getRegionFeed(selectedRegionRid, regionPage, 20, videoAppendCallback);
             } else {
                 freshIdx++;
                 repo.getHomeFeed(freshIdx, 20, videoAppendCallback);

@@ -17,8 +17,10 @@ public final class BiliNative {
 
     public static native String nativeGetHomeFeed(int freshIdx, int pageSize);
     public static native String nativeGetPopular(int pn, int ps);
+    public static native String nativeGetRegionFeed(int rid, int pn, int ps);
     public static native String nativeSearchVideos(String keyword, int page);
     public static native String nativeGetVideoDetail(String bvid);
+    public static native String nativeGetRelatedVideos(String bvid);
     public static native String nativeGetPlayUrl(String bvid, long cid, int qn);
     public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);

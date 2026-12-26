@@ -176,8 +176,10 @@
                     android:scrollbars="none">
 
                     <LinearLayout
+                        android:id="@+id/chip_container"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
@@ -230,6 +232,43 @@
                             android:src="@drawable/ic_action_refresh" />
                     </LinearLayout>
                 </HorizontalScrollView>
+
+                <!-- Subtle First-Time Tip: Long-Press to Customize Grid Columns -->
+                <LinearLayout
+                    android:id="@+id/column_tip_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_ghost_pill_active"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="6dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="小贴士：长按底部「首页 / 动态 / 直播」或顶部标题可自定义网格列数"
+                        android:textColor="@color/bili_pink"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/btn_dismiss_column_tip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="2dp"
+                        android:text="知道了"
+                        android:textColor="@color/bili_pink"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </com.google.android.material.appbar.AppBarLayout>
 
             <!-- Main Feed RecyclerView with Native Pull-to-Refresh -->

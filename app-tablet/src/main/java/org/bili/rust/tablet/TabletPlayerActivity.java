@@ -56,14 +56,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private ProgressBar miniProgressBar;
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
-    private RecyclerView rvReplies;
+    private org.bili.rust.ui.VideoCardAdapter relatedAdapter;
+    private RecyclerView rvReplies, rvRelated;
+    private View repliesPane;
     private LinearLayout rootPane;
     private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
     private androidx.cardview.widget.CardView playerCard;
     private AspectRatioFrameLayout tabletPlayerContainer;
     private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
     private View infoPane;
-    private TextView tvTitle, tvStats, tvDesc, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies, tabReplies, tabInfo;
+    private TextView tvTitle, tvStats, tvDesc, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies, tabReplies, tabRelated, tabInfo;
     private boolean bgAudioEnabled = false;
 
     private String bvid = "";
@@ -126,6 +128,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         miniProgressBar = findViewById(R.id.mini_progress_bar);
         gestureOverlay = findViewById(R.id.gesture_overlay);
         rvReplies = findViewById(R.id.rv_replies);
+        repliesPane = findViewById(R.id.replies_pane);
+        rvRelated = findViewById(R.id.rv_related);
         infoPane = findViewById(R.id.info_pane);
         tvTitle = findViewById(R.id.tv_video_title);
         tvStats = findViewById(R.id.tv_video_stats);
@@ -140,6 +144,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         updateBgAudioPill();
         btnLoadMoreReplies = findViewById(R.id.btn_load_more_replies);
         tabReplies = findViewById(R.id.tab_replies);
+        tabRelated = findViewById(R.id.tab_related);
         tabInfo = findViewById(R.id.tab_info);
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
@@ -257,8 +262,22 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
         });
 
-        tabReplies.setOnClickListener(v -> showRightTab(true));
-        tabInfo.setOnClickListener(v -> showRightTab(false));
+        relatedAdapter = new org.bili.rust.ui.VideoCardAdapter(card -> {
+            Intent ni = new Intent(this, TabletPlayerActivity.class);
+            ni.putExtra("bvid", card.bvid);
+            ni.putExtra("title", card.title);
+            startActivity(ni);
+            finish();
+        }, org.bili.rust.ui.VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        if (rvRelated != null) {
+            rvRelated.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(this, 2));
+            rvRelated.setAdapter(relatedAdapter);
+        }
+
+        tabReplies.setOnClickListener(v -> showRightTab(0));
+        if (tabRelated != null) tabRelated.setOnClickListener(v -> showRightTab(1));
+        tabInfo.setOnClickListener(v -> showRightTab(2));
+        showRightTab(0);
 
         btnLoadMoreReplies.setOnClickListener(v -> {
             BiliModels.AccountSession s = repo.getSavedSession();
@@ -279,11 +298,17 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
     private boolean isTabletFullscreen = false;
 
-    private void showRightTab(boolean showReplies) {
-        rvReplies.setVisibility(showReplies ? View.VISIBLE : View.GONE);
-        infoPane.setVisibility(showReplies ? View.GONE : View.VISIBLE);
-        tabReplies.setTextColor(showReplies ? ThemeHelper.brandPink(this) : ThemeHelper.textSecondary(this));
-        tabInfo.setTextColor(showReplies ? ThemeHelper.textSecondary(this) : ThemeHelper.brandPink(this));
+    private void showRightTab(int idx) {
+        if (repliesPane != null) repliesPane.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        if (rvRelated != null) rvRelated.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        if (infoPane != null) infoPane.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        TextView[] tabs = {tabReplies, tabRelated, tabInfo};
+        for (int i = 0; i < tabs.length; i++) {
+            if (tabs[i] == null) continue;
+            boolean sel = (i == idx);
+            tabs[i].setTextColor(sel ? ThemeHelper.brandPink(this) : ThemeHelper.textSecondary(this));
+            tabs[i].setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
     }
 
     private void setTabletFullscreen(boolean full) {
@@ -789,6 +814,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {}
                 });
                 loadReplies(detail.aid, "", false);
+                if (tabReplies != null && detail.reply > 0) {
+                    tabReplies.setText("评论 · " + FormatUtils.formatCount(detail.reply));
+                }
+                repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                    @Override
+                    public void onSuccess(List<BiliModels.VideoCard> data) {
+                        if (relatedAdapter != null) relatedAdapter.setItems(data);
+                    }
+                    @Override public void onError(String message) {}
+                });
                 if (repo.isSponsorBlockEnabled()) {
                     repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
                         @Override public void onSuccess(List<BiliModels.SponsorSegment> data) { controller.setSponsorSegments(data); }
@@ -863,10 +898,6 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     openWriteReplyDialog(target);
                 }
             });
-            return;
-        }
-        if (repo.isIncognito()) {
-            Toast.makeText(this, "无痕浏览下不可发表评论，请先切回有痕模式", Toast.LENGTH_SHORT).show();
             return;
         }
         float d = getResources().getDisplayMetrics().density;

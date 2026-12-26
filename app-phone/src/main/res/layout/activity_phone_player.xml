@@ -352,7 +352,7 @@
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- Comments Card Container -->
+            <!-- Dual-Tab Detail Sheet: Comments & Related Recommended Videos -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -370,50 +370,91 @@
                     android:layout_marginTop="8dp"
                     android:background="@color/cinema_divider" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="14dp"
-                    android:paddingTop="8dp"
-                    android:paddingEnd="14dp"
-                    android:paddingBottom="6dp"
-                    android:text="热门评论"
-                    android:textColor="@color/cinema_text_primary"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rv_replies"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
-
-                <TextView
-                    android:id="@+id/btn_load_more_replies"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="40dp"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginTop="6dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_ghost_pill"
-                    android:gravity="center"
-                    android:text="登录后查看完整评论"
-                    android:textColor="@color/cinema_text_primary"
-                    android:textSize="12.5sp"
-                    android:visibility="gone" />
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/btn_write_reply"
+                    <TextView
+                        android:id="@+id/tab_replies"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="评论"
+                        android:textColor="@color/bili_pink"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tab_related"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="相关推荐"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="13.5sp" />
+                </LinearLayout>
+
+                <View
                     android:layout_width="match_parent"
-                    android:layout_height="38dp"
-                    android:layout_margin="10dp"
-                    android:background="@drawable/bg_search_pill"
-                    android:gravity="center_vertical"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="发一条友善的评论..."
-                    android:textColor="@color/cinema_text_secondary"
-                    android:textSize="12.5sp" />
+                    android:layout_height="1dp"
+                    android:background="@color/cinema_divider" />
+
+                <!-- Pane 1: Comments -->
+                <LinearLayout
+                    android:id="@+id/replies_pane"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rv_replies"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/btn_load_more_replies"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginTop="6dp"
+                        android:layout_marginEnd="10dp"
+                        android:background="@drawable/bg_ghost_pill"
+                        android:gravity="center"
+                        android:text="登录后查看完整评论"
+                        android:textColor="@color/cinema_text_primary"
+                        android:textSize="12.5sp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btn_write_reply"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_margin="10dp"
+                        android:background="@drawable/bg_search_pill"
+                        android:gravity="center_vertical"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="发一条友善的评论..."
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <!-- Pane 2: Related Recommended Videos -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rv_related"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:paddingStart="6dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="10dp"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

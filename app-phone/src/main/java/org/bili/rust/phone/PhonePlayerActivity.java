@@ -58,6 +58,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private ProgressBar miniProgressBar;
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
+    private org.bili.rust.ui.VideoCardAdapter relatedAdapter;
+    private View repliesPane;
+    private RecyclerView rvRelated;
+    private TextView tabReplies, tabRelated;
     private View rootView;
     private View statusBarSpacer;
     private AspectRatioFrameLayout playerContainer;
@@ -236,6 +240,24 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         updateDanmakuPill(dmEnabled);
 
         RecyclerView rvReplies = findViewById(R.id.rv_replies);
+        repliesPane = findViewById(R.id.replies_pane);
+        rvRelated = findViewById(R.id.rv_related);
+        tabReplies = findViewById(R.id.tab_replies);
+        tabRelated = findViewById(R.id.tab_related);
+        relatedAdapter = new org.bili.rust.ui.VideoCardAdapter(card -> {
+            Intent ni = new Intent(this, PhonePlayerActivity.class);
+            ni.putExtra("bvid", card.bvid);
+            ni.putExtra("title", card.title);
+            startActivity(ni);
+            finish();
+        }, org.bili.rust.ui.VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        if (rvRelated != null) {
+            rvRelated.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(this, 2));
+            rvRelated.setAdapter(relatedAdapter);
+        }
+        if (tabReplies != null) tabReplies.setOnClickListener(v -> showDetailTab(true));
+        if (tabRelated != null) tabRelated.setOnClickListener(v -> showDetailTab(false));
+        showDetailTab(true);
         replyAdapter = new ReplyAdapter();
         replyAdapter.setOnReplyLikeListener((item, nextLike, onSuccessUi) -> {
             if (currentAid <= 0) return;
@@ -747,6 +769,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {}
                 });
                 loadReplies(detail.aid, "", false);
+                if (tabReplies != null && detail.reply > 0) {
+                    tabReplies.setText("评论 · " + FormatUtils.formatCount(detail.reply));
+                }
+                repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                    @Override
+                    public void onSuccess(List<BiliModels.VideoCard> data) {
+                        if (relatedAdapter != null) relatedAdapter.setItems(data);
+                    }
+                    @Override public void onError(String message) {}
+                });
                 if (repo.isSponsorBlockEnabled()) {
                     repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
                         @Override public void onSuccess(List<BiliModels.SponsorSegment> data) { controller.setSponsorSegments(data); }
@@ -824,10 +856,6 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             });
             return;
         }
-        if (repo.isIncognito()) {
-            Toast.makeText(this, "无痕浏览下不可发表评论，请先切回有痕模式", Toast.LENGTH_SHORT).show();
-            return;
-        }
         float d = getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -862,6 +890,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     });
                 })
                 .show();
+    }
+
+    private void showDetailTab(boolean showReplies) {
+        if (repliesPane != null) repliesPane.setVisibility(showReplies ? View.VISIBLE : View.GONE);
+        if (rvRelated != null) rvRelated.setVisibility(showReplies ? View.GONE : View.VISIBLE);
+        if (tabReplies != null) {
+            tabReplies.setTextColor(showReplies ? ThemeHelper.brandPink(this) : ThemeHelper.textSecondary(this));
+            tabReplies.setTypeface(null, showReplies ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+        if (tabRelated != null) {
+            tabRelated.setTextColor(showReplies ? ThemeHelper.textSecondary(this) : ThemeHelper.brandPink(this));
+            tabRelated.setTypeface(null, showReplies ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD);
+        }
     }
 
     private void applyOrientationLayout() {

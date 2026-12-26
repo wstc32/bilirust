@@ -125,6 +125,23 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPopular(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRegionFeed(
+    mut env: JNIEnv,
+    _class: JClass,
+    rid: jint,
+    pn: jint,
+    ps: jint,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.get_region_feed(rid, pn, ps))
+    {
+        Ok(cards) => ok_json(&mut env, &cards),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideos(
     mut env: JNIEnv,
     _class: JClass,
@@ -150,6 +167,19 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetVideoDetail
     let id = jstr_to_string(&mut env, bvid);
     match state().rt.block_on(state().client.get_video_detail(&id)) {
         Ok(detail) => ok_json(&mut env, &detail),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelatedVideos(
+    mut env: JNIEnv,
+    _class: JClass,
+    bvid: JString,
+) -> jstring {
+    let id = jstr_to_string(&mut env, bvid);
+    match state().rt.block_on(state().client.get_related_videos(&id)) {
+        Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
     }
 }

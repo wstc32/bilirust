@@ -48,8 +48,13 @@ public final class TabletMainActivity extends AppCompatActivity {
     private ImageView ivTabletAvatar;
     private ImageView ivTabletMineAvatar;
     private EditText etSearch;
+    private View tabletRegionStrip;
+    private android.widget.LinearLayout tabletRegionContainer;
+    private View tabletColumnTipBar;
 
     private int currentTab = R.id.rail_home;
+    private int selectedRegionRid = 0;
+    private int regionPage = 1;
     private int freshIdx = 1;
     private int popularPage = 1;
     private int livePage = 1;
@@ -83,6 +88,23 @@ public final class TabletMainActivity extends AppCompatActivity {
         ivTabletAvatar = findViewById(R.id.iv_tablet_avatar);
         ivTabletMineAvatar = findViewById(R.id.iv_tablet_mine_avatar);
         etSearch = findViewById(R.id.et_tablet_search);
+        tabletRegionStrip = findViewById(R.id.tablet_region_strip);
+        tabletRegionContainer = findViewById(R.id.tablet_region_container);
+        tabletColumnTipBar = findViewById(R.id.tablet_column_tip_bar);
+        View btnDismissTip = findViewById(R.id.btn_tablet_dismiss_tip);
+        if (btnDismissTip != null) {
+            btnDismissTip.setOnClickListener(v -> {
+                UiPrefs.get(this).setHasSeenColumnTip(true);
+                if (tabletColumnTipBar != null) tabletColumnTipBar.setVisibility(View.GONE);
+            });
+        }
+        if (tabletColumnTipBar != null) {
+            tabletColumnTipBar.setOnClickListener(v -> {
+                UiPrefs.get(this).setHasSeenColumnTip(true);
+                tabletColumnTipBar.setVisibility(View.GONE);
+                showColumnPickerDialog(currentTabGridKey(), tvHeader.getText().toString());
+            });
+        }
 
         videoAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
@@ -102,9 +124,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btn_rail_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); }));
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }));
         findViewById(R.id.btn_tablet_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); }));
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }));
         btnTabletMode.setOnClickListener(v -> {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
@@ -164,9 +186,71 @@ public final class TabletMainActivity extends AppCompatActivity {
 
         refreshAccountUi();
         updateModeUi();
+        rebuildTabletRegions();
         updateVisibility();
         reloadCurrent();
         autoRefreshProfile();
+    }
+
+    private void rebuildTabletRegions() {
+        if (tabletRegionContainer == null) return;
+        tabletRegionContainer.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+
+        java.util.List<org.bili.rust.ui.BiliRegions.Region> all = new java.util.ArrayList<>();
+        all.add(new org.bili.rust.ui.BiliRegions.Region(0, "全部推荐"));
+        all.addAll(org.bili.rust.ui.BiliRegions.getEnabledRegions(this));
+
+        boolean foundSelected = false;
+        for (org.bili.rust.ui.BiliRegions.Region r : all) {
+            if (r.rid == selectedRegionRid) { foundSelected = true; break; }
+        }
+        if (!foundSelected) selectedRegionRid = 0;
+
+        for (int i = 0; i < all.size(); i++) {
+            org.bili.rust.ui.BiliRegions.Region r = all.get(i);
+            boolean sel = (r.rid == selectedRegionRid);
+            TextView tv = new TextView(this);
+            tv.setText(r.name);
+            tv.setGravity(android.view.Gravity.CENTER);
+            tv.setTextSize(12.5f);
+            tv.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            tv.setBackgroundResource(sel ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+            tv.setTextColor(sel ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            tv.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
+            if (i > 0) lp.setMarginStart((int) (8 * d));
+            tv.setOnClickListener(v -> {
+                selectedRegionRid = r.rid;
+                regionPage = 1;
+                rebuildTabletRegions();
+                reloadCurrent();
+            });
+            tabletRegionContainer.addView(tv, lp);
+        }
+
+        TextView btnManage = new TextView(this);
+        btnManage.setText("+ 分区");
+        btnManage.setGravity(android.view.Gravity.CENTER);
+        btnManage.setTextSize(12f);
+        btnManage.setTextColor(0xFFD81B60);
+        btnManage.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
+        btnManage.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
+        android.widget.LinearLayout.LayoutParams mlp = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
+        mlp.setMarginStart((int) (8 * d));
+        btnManage.setOnClickListener(v -> org.bili.rust.ui.BiliRegions.showPickerDialog(this, () -> {
+            rebuildTabletRegions();
+            reloadCurrent();
+        }));
+        tabletRegionContainer.addView(btnManage, mlp);
+    }
+
+    private void updateTabletColumnTip() {
+        if (tabletColumnTipBar == null) return;
+        boolean show = currentTab == R.id.rail_home && !viewingMineSublist && !UiPrefs.get(this).hasSeenColumnTip();
+        tabletColumnTipBar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private GridLayoutManager gridLayoutManager;
@@ -320,19 +404,27 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (currentTab == R.id.rail_mine && !viewingMineSublist) {
             minePanel.setVisibility(View.VISIBLE);
             swipeRefresh.setVisibility(View.GONE);
+            if (tabletRegionStrip != null) tabletRegionStrip.setVisibility(View.GONE);
             tvHeader.setText("我的与媒体库");
         } else {
             minePanel.setVisibility(View.GONE);
             swipeRefresh.setVisibility(View.VISIBLE);
+            if (tabletRegionStrip != null) {
+                tabletRegionStrip.setVisibility(currentTab == R.id.rail_home && !viewingMineSublist ? View.VISIBLE : View.GONE);
+            }
             if (currentTab == R.id.rail_home) tvHeader.setText("首页");
             else if (currentTab == R.id.rail_popular) tvHeader.setText("热门");
             else if (currentTab == R.id.rail_dynamic) tvHeader.setText("动态");
             else if (currentTab == R.id.rail_live) tvHeader.setText("直播");
         }
+        updateTabletColumnTip();
     }
 
     private void advanceAndReload() {
-        if (currentTab == R.id.rail_home) freshIdx++;
+        if (currentTab == R.id.rail_home) {
+            if (selectedRegionRid > 0) regionPage = (regionPage % 15) + 1;
+            else freshIdx++;
+        }
         else if (currentTab == R.id.rail_popular) popularPage = (popularPage % 15) + 1;
         else if (currentTab == R.id.rail_live) livePage = (livePage % 10) + 1;
         reloadCurrent();
@@ -342,7 +434,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         loadingMore = false;
         if (currentTab == R.id.rail_home) {
             rvVideos.setAdapter(videoAdapter);
-            repo.getHomeFeed(freshIdx, 24, videoCallback);
+            if (selectedRegionRid > 0) {
+                repo.getRegionFeed(selectedRegionRid, regionPage, 24, videoCallback);
+            } else {
+                repo.getHomeFeed(freshIdx, 24, videoCallback);
+            }
         } else if (currentTab == R.id.rail_popular) {
             rvVideos.setAdapter(videoAdapter);
             repo.getPopular(popularPage, 24, videoCallback);
@@ -384,8 +480,13 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void loadMoreCurrent() {
         loadingMore = true;
         if (currentTab == R.id.rail_home) {
-            freshIdx++;
-            repo.getHomeFeed(freshIdx, 24, videoAppendCallback);
+            if (selectedRegionRid > 0) {
+                regionPage++;
+                repo.getRegionFeed(selectedRegionRid, regionPage, 24, videoAppendCallback);
+            } else {
+                freshIdx++;
+                repo.getHomeFeed(freshIdx, 24, videoAppendCallback);
+            }
         } else if (currentTab == R.id.rail_popular) {
             popularPage++;
             repo.getPopular(popularPage, 24, videoAppendCallback);

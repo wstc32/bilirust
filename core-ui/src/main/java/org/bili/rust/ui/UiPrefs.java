@@ -65,6 +65,17 @@ public final class UiPrefs {
     public int getTabColumns(String tabKey) { return sp.getInt("grid_cols_" + tabKey, 0); }
     public void setTabColumns(String tabKey, int cols) { sp.edit().putInt("grid_cols_" + tabKey, cols).apply(); }
 
+    public boolean hasSeenColumnTip() { return sp.getBoolean("seen_column_tip", false); }
+    public void setHasSeenColumnTip(boolean v) { sp.edit().putBoolean("seen_column_tip", v).apply(); }
+
+    // Custom Discover Region IDs (comma-separated rids; Recommend rid=0 is always pinned first)
+    public String getEnabledRegionIdsRaw() {
+        return sp.getString("enabled_region_rids", "1,4,36,188,3,160,211,181");
+    }
+    public void setEnabledRegionIdsRaw(String csv) {
+        sp.edit().putString("enabled_region_rids", csv != null ? csv : "").apply();
+    }
+
     // Feed filter
     public boolean isFilterCommerceEnabled() { return sp.getBoolean("filter_commerce", true); }
     public void setFilterCommerceEnabled(boolean v) { sp.edit().putBoolean("filter_commerce", v).apply(); }
