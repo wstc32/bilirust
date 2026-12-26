@@ -199,7 +199,9 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void updateModeUi() {
         boolean anon = repo.isIncognito();
-        tvNavMode.setVisibility(anon ? View.VISIBLE : View.GONE);
+        tvNavMode.setVisibility(View.VISIBLE);
+        tvNavMode.setText(anon ? "无痕" : "有痕");
+        tvNavMode.setTextColor(anon ? 0xFFFB7299 : 0xFFD4D4D8);
     }
 
     private void setupTopNav() {
@@ -216,9 +218,10 @@ public final class TvMainActivity extends AppCompatActivity {
                         .setPositiveButton("知道了", null)
                         .show());
         tvNavMode.setOnClickListener(v -> {
-            repo.setIncognito(false);
+            boolean next = !repo.isIncognito();
+            repo.setIncognito(next);
             updateModeUi();
-            Toast.makeText(this, "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
             selectTab(activeTabIdx);
         });
         tvNavLogin.setOnClickListener(v -> {

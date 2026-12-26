@@ -445,7 +445,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         btnFav.setOnClickListener(v -> {
             if (currentAid <= 0) return;
             BiliModels.AccountSession s = repo.getSavedSession();
-            if (s == null || s.mid <= 0) { Toast.makeText(this, "请先登录", Toast.LENGTH_SHORT).show(); return; }
+            if (s == null || s.mid <= 0) {
+                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                    if (ns != null && ns.mid > 0) btnFav.performClick();
+                });
+                return;
+            }
             repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
                 @Override
                 public void onSuccess(List<BiliModels.FavFolder> folders) {
@@ -629,7 +634,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
-            Toast.makeText(this, "请先登录后再发送弹幕", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请先登录后发送弹幕", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0) openSendDanmakuDialog();
+            });
             return;
         }
         float d = getResources().getDisplayMetrics().density;

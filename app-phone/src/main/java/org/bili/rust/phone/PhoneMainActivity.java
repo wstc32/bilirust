@@ -256,7 +256,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void updateModeToggleUi() {
         boolean anon = repo.isIncognito();
-        btnModeToggle.setVisibility(anon ? View.VISIBLE : View.GONE);
+        btnModeToggle.setVisibility(View.VISIBLE);
+        btnModeToggle.setText(anon ? "无痕" : "有痕");
+        btnModeToggle.setBackgroundResource(anon
+                ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
+                : org.bili.rust.ui.R.drawable.bg_ghost_pill);
+        btnModeToggle.setTextColor(anon ? 0xFFD81B60 : ThemeHelper.textSecondary(this));
     }
 
     private void openAuthHub() {
@@ -270,9 +275,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void setupTopAndDrawer() {
         findViewById(R.id.btn_menu).setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
         btnModeToggle.setOnClickListener(v -> {
-            repo.setIncognito(false);
+            boolean next = !repo.isIncognito();
+            repo.setIncognito(next);
             updateModeToggleUi();
-            Toast.makeText(this, "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
             reloadCurrentTab();
         });
         findViewById(R.id.btn_top_search).setOnClickListener(v -> {
@@ -361,6 +367,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void openMineSublist(String title, Runnable loader) {
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
+            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                refreshAccountUi();
+                updateModeToggleUi();
+                if (ns != null && ns.mid > 0) openMineSublist(title, loader);
+            });
+            return;
+        }
         viewingMineSublist = true;
         lastMineLoader = loader;
         tvBrand.setText(title);
@@ -377,7 +393,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void loadFavFoldersAndOpen() {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先扫码登录查看收藏夹", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请先登录后查看我的收藏", Toast.LENGTH_SHORT).show();
+            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                refreshAccountUi();
+                updateModeToggleUi();
+                if (ns != null && ns.mid > 0) loadFavFoldersAndOpen();
+            });
             return;
         }
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
