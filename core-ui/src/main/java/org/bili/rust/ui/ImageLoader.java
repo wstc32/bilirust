@@ -51,8 +51,14 @@ public final class ImageLoader {
             return;
         }
         String url = rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl.replace("http://", "https://");
-        if (circle && url.contains("hdslb.com") && !url.contains("@")) {
-            url = url + "@96w_96h_1c.webp";
+        if (url.contains("hdslb.com") && !url.contains("@")) {
+            if (circle) {
+                url = url + "@128w_128h_1c.webp";
+            } else {
+                // Request crisp HD covers matching screen density so large tablets & 4K TVs never look blurry
+                int screenW = target.getResources().getDisplayMetrics().widthPixels;
+                url = url + (screenW >= 1600 ? "@1280w_720h_1c.webp" : "@960w_540h_1c.webp");
+            }
         }
         String cacheKey = (circle ? "c:" : "r:") + url;
         target.setTag(cacheKey);
@@ -98,7 +104,8 @@ public final class ImageLoader {
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
             try (InputStream is = conn.getInputStream()) {
                 BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inPreferredConfig = needAlpha ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+                // Always decode ARGB_8888 to avoid 16-bit RGB_565 color banding on large screens
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 return BitmapFactory.decodeStream(is, null, opts);
             }
         } catch (Exception ignored) {

@@ -109,6 +109,14 @@ public final class BiliPlayerController {
                 .setAudioAttributes(audioAttrs, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
+        // Zero-ghosting seamless VSync frame-rate matching (eliminates 24/30fps pulldown judder on 60/120Hz screens)
+        try {
+            this.player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
+        } catch (Throwable ignored) {}
+        // Always-on low-cost AMD FidelityFX CAS contrast-adaptive upscaling shader (safe fallback on legacy GPUs)
+        try {
+            this.player.setVideoEffects(java.util.Collections.singletonList(new CasSharpenGlEffect(0.38f)));
+        } catch (Throwable ignored) {}
         if (playerView != null) {
             playerView.setPlayer(this.player);
         }

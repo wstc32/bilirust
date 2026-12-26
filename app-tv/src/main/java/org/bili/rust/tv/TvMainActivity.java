@@ -59,6 +59,9 @@ public final class TvMainActivity extends AppCompatActivity {
     private EditText etSearch;
     private TextView[] topTabs;
     private int activeTabIdx = 1; // 0=search, 1=home, 2=popular, 3=live, 4=history, 5=fav
+    private int tvFreshIdx = 1;
+    private int tvPopularPage = 1;
+    private int tvLivePage = 1;
 
     private BiliModels.VideoCard currentHeroVideo;
     private BiliModels.LiveRoomCard currentHeroLive;
@@ -283,12 +286,14 @@ public final class TvMainActivity extends AppCompatActivity {
             etSearch.requestFocus();
         } else if (idx == 1) {
             tvLane1Title.setText("为你推荐");
-            repo.getHomeFeed(1, 20, videoCallback);
+            repo.getHomeFeed(tvFreshIdx++, 20, videoCallback);
         } else if (idx == 2) {
             tvLane1Title.setText("全站热门");
-            repo.getPopular(1, 20, videoCallback);
+            repo.getPopular(tvPopularPage, 20, videoCallback);
+            tvPopularPage = (tvPopularPage % 15) + 1;
         } else if (idx == 3) {
-            repo.getLiveRooms(1, 20, liveCallback);
+            repo.getLiveRooms(tvLivePage, 20, liveCallback);
+            tvLivePage = (tvLivePage % 10) + 1;
         } else if (idx == 4) {
             tvLane1Title.setText("观看历史");
             repo.getHistory(20, videoCallback);

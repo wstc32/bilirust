@@ -91,10 +91,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
         swipeRefresh.setColorSchemeColors(0xFFD81B60);
-        swipeRefresh.setOnRefreshListener(() -> {
-            freshIdx++;
-            reloadCurrentTab();
-        });
+        swipeRefresh.setOnRefreshListener(this::advanceAndReload);
         searchBar = findViewById(R.id.search_bar);
         chipStrip = findViewById(R.id.chip_strip);
         minePanel = findViewById(R.id.mine_panel);
@@ -325,10 +322,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
         bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
         bindLongPressColumnPicker(chipLive, "phone_live", "直播");
-        findViewById(R.id.chip_refresh).setOnClickListener(v -> {
-            freshIdx++;
-            reloadCurrentTab();
-        });
+        findViewById(R.id.chip_refresh).setOnClickListener(v -> advanceAndReload());
         styleChips();
     }
 
@@ -465,17 +459,26 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
     }
 
+    private void advanceAndReload() {
+        if (currentTab == R.id.nav_home) {
+            if (homeFilter == 2) livePage = (livePage % 10) + 1;
+            else if (homeFilter == 1) popularPage = (popularPage % 15) + 1;
+            else freshIdx++;
+        } else if (currentTab == R.id.nav_live) {
+            livePage = (livePage % 10) + 1;
+        }
+        reloadCurrentTab();
+    }
+
     private void reloadCurrentTab() {
         loadingMore = false;
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
-                livePage = 1;
                 rvVideos.setAdapter(liveAdapter);
                 repo.getLiveRooms(livePage, 24, liveCallback);
             } else {
                 rvVideos.setAdapter(videoAdapter);
                 if (homeFilter == 1) {
-                    popularPage = 1;
                     repo.getPopular(popularPage, 20, videoCallback);
                 } else {
                     repo.getHomeFeed(freshIdx, 20, videoCallback);
@@ -510,7 +513,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 }
             });
         } else if (currentTab == R.id.nav_live) {
-            livePage = 1;
             rvVideos.setAdapter(liveAdapter);
             repo.getLiveRooms(livePage, 24, liveCallback);
         } else if (viewingMineSublist && lastMineLoader != null) {

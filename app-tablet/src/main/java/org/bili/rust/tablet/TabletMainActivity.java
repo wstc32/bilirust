@@ -73,10 +73,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
         swipeRefresh.setColorSchemeColors(0xFFD81B60);
-        swipeRefresh.setOnRefreshListener(() -> {
-            freshIdx++;
-            reloadCurrent();
-        });
+        swipeRefresh.setOnRefreshListener(this::advanceAndReload);
         minePanel = findViewById(R.id.tablet_mine_panel);
         tvHeader = findViewById(R.id.tv_tablet_header);
         tvAccount = findViewById(R.id.tv_tablet_account);
@@ -114,10 +111,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             Toast.makeText(this, "已退出无痕浏览", Toast.LENGTH_SHORT).show();
             reloadCurrent();
         });
-        findViewById(R.id.btn_tablet_refresh).setOnClickListener(v -> {
-            freshIdx++;
-            reloadCurrent();
-        });
+        findViewById(R.id.btn_tablet_refresh).setOnClickListener(v -> advanceAndReload());
         btnTabletQr.setOnClickListener(v ->
                 AuthHubDialog.showPhoneTabletAuth(this, s -> {
                     refreshAccountUi();
@@ -138,12 +132,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
 
         NavigationRailView rail = findViewById(R.id.nav_rail);
-        rail.setOnItemReselectedListener(item -> {
-            if (item.getItemId() == R.id.rail_home) {
-                freshIdx++;
-                reloadCurrent();
-            }
-        });
+        rail.setOnItemReselectedListener(item -> advanceAndReload());
         rail.setOnItemSelectedListener(item -> {
             currentTab = item.getItemId();
             viewingMineSublist = false;
@@ -312,13 +301,19 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
     }
 
+    private void advanceAndReload() {
+        if (currentTab == R.id.rail_home) freshIdx++;
+        else if (currentTab == R.id.rail_popular) popularPage = (popularPage % 15) + 1;
+        else if (currentTab == R.id.rail_live) livePage = (livePage % 10) + 1;
+        reloadCurrent();
+    }
+
     private void reloadCurrent() {
         loadingMore = false;
         if (currentTab == R.id.rail_home) {
             rvVideos.setAdapter(videoAdapter);
             repo.getHomeFeed(freshIdx, 24, videoCallback);
         } else if (currentTab == R.id.rail_popular) {
-            popularPage = 1;
             rvVideos.setAdapter(videoAdapter);
             repo.getPopular(popularPage, 24, videoCallback);
         } else if (currentTab == R.id.rail_dynamic) {
@@ -349,7 +344,6 @@ public final class TabletMainActivity extends AppCompatActivity {
                 }
             });
         } else if (currentTab == R.id.rail_live) {
-            livePage = 1;
             rvVideos.setAdapter(liveAdapter);
             repo.getLiveRooms(livePage, 24, liveCallback);
         } else if (viewingMineSublist && lastMineLoader != null) {

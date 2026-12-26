@@ -396,20 +396,26 @@ impl BiliClient {
         Ok(json)
     }
 
-    /// Fetch home recommendation feed using official V8 personalized rcmd algorithm
-    /// (fresh_type=3 for initial load, fresh_type=4 for infinite waterfall continuation).
+    /// Fetch home recommendation feed with dynamic session salt so every refresh yields fresh items.
     pub async fn get_home_feed(&self, fresh_idx: i32, page_size: i32) -> Result<Vec<VideoCard>, NetError> {
+        let now_sec = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let idx = fresh_idx.max(1);
+        // Combine monotonic fresh_idx with time-based salt so even cold starts & refreshes get fresh batches
+        let dynamic_idx = idx + ((now_sec / 37) % 19) as i32;
         let mut params = BTreeMap::new();
         params.insert("y_num".into(), "5".into());
         params.insert("fresh_type".into(), if idx > 1 { "4" } else { "3" }.into());
         params.insert("feed_version".into(), "V8".into());
-        params.insert("fresh_idx_1h".into(), idx.to_string());
-        params.insert("fetch_row".into(), ((idx - 1) * 4 + 1).to_string());
-        params.insert("fresh_idx".into(), idx.to_string());
-        params.insert("brush".into(), idx.to_string());
+        params.insert("fresh_idx_1h".into(), dynamic_idx.to_string());
+        params.insert("fetch_row".into(), ((dynamic_idx - 1) * 4 + 1).to_string());
+        params.insert("fresh_idx".into(), dynamic_idx.to_string());
+        params.insert("brush".into(), dynamic_idx.to_string());
         params.insert("homepage_ver".into(), "1".into());
         params.insert("ps".into(), page_size.clamp(6, 30).to_string());
+        params.insert("uniq_id".into(), format!("{}{}", now_sec, idx));
 
         match self
             .get_wbi_json(
@@ -426,9 +432,13 @@ impl BiliClient {
                 if !items.is_empty() {
                     return Ok(items);
                 }
-                self.get_popular(fresh_idx.max(1), page_size).await
+                let fallback_pn = ((idx - 1 + ((now_sec / 31) % 10) as i32) % 15) + 1;
+                self.get_popular(fallback_pn, page_size).await
             }
-            Err(_) => self.get_popular(fresh_idx.max(1), page_size).await,
+            Err(_) => {
+                let fallback_pn = ((idx - 1 + ((now_sec / 31) % 10) as i32) % 15) + 1;
+                self.get_popular(fallback_pn, page_size).await
+            }
         }
     }
 
