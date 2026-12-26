@@ -458,6 +458,38 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendDanmaku(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReply(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+    message: JString,
+    root: jlong,
+    parent: jlong,
+) -> jstring {
+    let msg = jstr_to_string(&mut env, message);
+    match state()
+        .rt
+        .block_on(state().client.post_reply(aid, &msg, root, parent))
+    {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind: JString,
+) -> jstring {
+    let k = jstr_to_string(&mut env, kind);
+    match state().rt.block_on(state().client.get_message_feed(&k)) {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSponsorSegments(
     mut env: JNIEnv,
     _class: JClass,

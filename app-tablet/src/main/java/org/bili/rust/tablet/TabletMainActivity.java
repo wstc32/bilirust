@@ -123,6 +123,15 @@ public final class TabletMainActivity extends AppCompatActivity {
         findViewById(R.id.btn_tablet_history).setOnClickListener(v -> openMineSublist("观看历史", () -> repo.getHistory(24, videoCallback)));
         findViewById(R.id.btn_tablet_toview).setOnClickListener(v -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
         findViewById(R.id.btn_tablet_favorites).setOnClickListener(v -> openFavorites());
+        View btnTabletMessages = findViewById(R.id.btn_tablet_messages);
+        if (btnTabletMessages != null) {
+            btnTabletMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+                Intent i = new Intent(this, TabletPlayerActivity.class);
+                i.putExtra("bvid", bv);
+                i.putExtra("title", t != null ? t : bv);
+                startActivity(i);
+            }));
+        }
 
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {

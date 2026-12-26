@@ -59,6 +59,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
     private View rootView;
+    private View statusBarSpacer;
     private AspectRatioFrameLayout playerContainer;
     private View belowPlayerContainer;
     private TextView btnFullscreen;
@@ -93,6 +94,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         setContentView(R.layout.activity_phone_player);
 
         rootView = findViewById(R.id.player_root);
+        statusBarSpacer = findViewById(R.id.status_bar_spacer);
         playerContainer = findViewById(R.id.player_container);
         belowPlayerContainer = findViewById(R.id.below_player_container);
         btnFullscreen = findViewById(R.id.btn_fullscreen);
@@ -248,13 +250,24 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 Toast.makeText(PhonePlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
             }
         });
+        replyAdapter.setOnReplyActionListener(item -> openWriteReplyDialog(item));
+        View btnWriteReply = findViewById(R.id.btn_write_reply);
+        if (btnWriteReply != null) {
+            btnWriteReply.setOnClickListener(v -> openWriteReplyDialog(null));
+        }
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
         rvReplies.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(RecyclerView rv, int dx, int dy) {
-                if (dy > 0 && !loadingReplies && !replyIsEnd && currentAid > 0 && !rv.canScrollVertically(1)) {
-                    loadReplies(currentAid, replyNextOffset, true);
+                if (dy <= 0 || loadingReplies || replyIsEnd || currentAid <= 0) return;
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                if (lm instanceof LinearLayoutManager) {
+                    int total = lm.getItemCount();
+                    int last = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
+                    if (total > 0 && last >= total - 4) {
+                        loadReplies(currentAid, replyNextOffset, true);
+                    }
                 }
             }
         });
@@ -787,12 +800,68 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     btnLoadMoreReplies.setText("登录后查看完整评论");
                     btnLoadMoreReplies.setVisibility(View.VISIBLE);
                 } else {
-                    btnLoadMoreReplies.setText("加载更多评论");
-                    btnLoadMoreReplies.setVisibility(replyIsEnd ? View.GONE : View.VISIBLE);
+                    // Logged-in mode uses seamless automatic infinite scroll; no manual button needed
+                    btnLoadMoreReplies.setVisibility(View.GONE);
                 }
             }
             @Override public void onError(String message) { loadingReplies = false; }
         });
+    }
+
+    private void openWriteReplyDialog(BiliModels.ReplyItem target) {
+        if (liveRoomId > 0 || currentAid <= 0) {
+            Toast.makeText(this, "当前视频加载完成后即可发表评论", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        if (sess == null || sess.mid <= 0) {
+            Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0) {
+                    loadReplies(currentAid, "", false);
+                    openWriteReplyDialog(target);
+                }
+            });
+            return;
+        }
+        if (repo.isIncognito()) {
+            Toast.makeText(this, "无痕浏览下不可发表评论，请先切回有痕模式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (14 * d), (int) (20 * d), (int) (6 * d));
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint(target != null ? "回复 @" + target.uname + " ..." : "发一条友善的评论...");
+        input.setMinLines(2);
+        input.setMaxLines(5);
+        box.addView(input);
+
+        long root = target != null ? target.rpid : 0L;
+        long parent = target != null ? target.rpid : 0L;
+        String title = target != null ? "回复 @" + target.uname : "发表评论";
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("发布", (di, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) return;
+                    repo.postReply(currentAid, text, root, parent, new BiliRepository.Callback<Boolean>() {
+                        @Override
+                        public void onSuccess(Boolean data) {
+                            Toast.makeText(PhonePlayerActivity.this,
+                                    target != null ? "回复成功" : "评论发布成功", Toast.LENGTH_SHORT).show();
+                            loadReplies(currentAid, "", false);
+                        }
+                        @Override
+                        public void onError(String message) {
+                            Toast.makeText(PhonePlayerActivity.this, "发布失败: " + message, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                })
+                .show();
     }
 
     private void applyOrientationLayout() {
@@ -805,6 +874,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (land) {
+            if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
             belowPlayerContainer.setVisibility(View.GONE);
             playerContainer.setFullBleed(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -818,16 +888,27 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 ctrl.hide(WindowInsetsCompat.Type.systemBars());
             }
         } else {
+            float d = getResources().getDisplayMetrics().density;
+            float heightDp = h / Math.max(1f, d);
+            // YouTube-style ergonomic vertical positioning: solid black status backdrop + gentle top cushion
+            int extraTop = heightDp >= 740f ? (int) (22 * d) : (heightDp >= 640f ? (int) (12 * d) : 0);
+            if (statusBarSpacer != null) {
+                statusBarSpacer.setVisibility(View.VISIBLE);
+                ViewGroup.LayoutParams slp = statusBarSpacer.getLayoutParams();
+                slp.height = safeTop + extraTop;
+                statusBarSpacer.setLayoutParams(slp);
+            }
             belowPlayerContainer.setVisibility(View.VISIBLE);
             playerContainer.setFullBleed(false);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             playerContainer.setLayoutParams(lp);
             rootView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
-            rootView.setPadding(safeLeft, safeTop, safeRight, safeBottom);
+            rootView.setPadding(safeLeft, 0, safeRight, safeBottom);
             btnFullscreen.setText("全屏");
             if (ctrl != null) {
                 ctrl.show(WindowInsetsCompat.Type.systemBars());
+                ctrl.setAppearanceLightStatusBars(false);
             }
         }
     }

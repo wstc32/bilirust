@@ -277,6 +277,18 @@
                         android:textSize="13.5sp" />
 
                     <TextView
+                        android:id="@+id/btn_tablet_messages"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="10dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_ghost_pill"
+                        android:gravity="center"
+                        android:text="消息中心"
+                        android:textColor="@color/cinema_text_primary"
+                        android:textSize="13.5sp" />
+
+                    <TextView
                         android:id="@+id/btn_tablet_settings"
                         android:layout_width="0dp"
                         android:layout_height="48dp"

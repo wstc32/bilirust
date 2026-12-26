@@ -217,6 +217,14 @@ public final class BiliRepository {
         runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendDanmaku(bvid, cid, msg, progressMs, mode, color))), cb);
     }
 
+    public void postReply(long aid, String message, long root, long parent, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativePostReply(aid, message, root, parent))), cb);
+    }
+
+    public void getMessageFeed(String kind, Callback<List<BiliModels.MessageItem>> cb) {
+        runAsync(() -> parseMessageItems((JSONArray) unwrapData(BiliNative.nativeGetMessageFeed(kind))), cb);
+    }
+
     public void getSponsorSegments(String bvid, Callback<List<BiliModels.SponsorSegment>> cb) {
         runAsync(() -> parseSponsors((JSONArray) unwrapData(BiliNative.nativeGetSponsorSegments(bvid))), cb);
     }
@@ -549,6 +557,25 @@ public final class BiliRepository {
             page.items.addAll(parseReplies(arr));
         }
         return page;
+    }
+
+    private static List<BiliModels.MessageItem> parseMessageItems(JSONArray arr) throws Exception {
+        List<BiliModels.MessageItem> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.MessageItem m = new BiliModels.MessageItem();
+            m.id = o.optLong("id");
+            m.kind = o.optString("kind", "");
+            m.senderName = o.optString("sender_name", "");
+            m.senderAvatar = o.optString("sender_avatar", "");
+            m.content = o.optString("content", "");
+            m.targetTitle = o.optString("target_title", "");
+            m.bvid = o.optString("bvid", "");
+            m.timeSec = o.optLong("time_sec", 0);
+            out.add(m);
+        }
+        return out;
     }
 
     private static List<BiliModels.FavFolder> parseFavFolders(JSONArray arr) throws Exception {

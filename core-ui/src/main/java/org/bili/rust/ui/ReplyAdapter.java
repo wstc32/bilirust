@@ -24,6 +24,10 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         void onTimestampClick(long targetMs, String label);
     }
 
+    public interface OnReplyActionListener {
+        void onReplyClick(BiliModels.ReplyItem item);
+    }
+
     private static final java.util.regex.Pattern TS_PATTERN =
             java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)");
     private static final int[] COLORS = {0xFFFB7299, 0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFD97706};
@@ -31,6 +35,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private final java.util.Set<Long> likedRpids = new java.util.HashSet<>();
     private OnReplyLikeListener likeListener;
     private OnTimestampClickListener timestampListener;
+    private OnReplyActionListener replyActionListener;
 
     public void setOnReplyLikeListener(OnReplyLikeListener l) {
         this.likeListener = l;
@@ -38,6 +43,10 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     public void setOnTimestampClickListener(OnTimestampClickListener l) {
         this.timestampListener = l;
+    }
+
+    public void setOnReplyActionListener(OnReplyActionListener l) {
+        this.replyActionListener = l;
     }
 
     public void setItems(List<BiliModels.ReplyItem> list) {
@@ -127,6 +136,18 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
                 if (pos >= 0) notifyItemChanged(pos);
             });
         });
+        if (h.replyAction != null) {
+            h.replyAction.setOnClickListener(v -> {
+                if (replyActionListener != null) replyActionListener.onReplyClick(item);
+            });
+        }
+        h.itemView.setOnLongClickListener(v -> {
+            if (replyActionListener != null) {
+                replyActionListener.onReplyClick(item);
+                return true;
+            }
+            return false;
+        });
         if (h.avatar != null) {
             h.avatar.setText(uname.substring(0, 1));
             GradientDrawable bg = new GradientDrawable();
@@ -150,6 +171,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         final TextView user;
         final TextView msg;
         final TextView stats;
+        final TextView replyAction;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -158,6 +180,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             user = itemView.findViewById(R.id.tv_reply_user);
             msg = itemView.findViewById(R.id.tv_reply_msg);
             stats = itemView.findViewById(R.id.tv_reply_stats);
+            replyAction = itemView.findViewById(R.id.tv_reply_action);
         }
     }
 }

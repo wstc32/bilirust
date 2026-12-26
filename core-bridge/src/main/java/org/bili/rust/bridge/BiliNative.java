@@ -41,6 +41,8 @@ public final class BiliNative {
     public static native String nativeShareVideo(String bvid);
     public static native String nativeLikeReply(long aid, long rpid, boolean like);
     public static native String nativeSendDanmaku(String bvid, long cid, String msg, long progressMs, int mode, int color);
+    public static native String nativePostReply(long aid, String message, long root, long parent);
+    public static native String nativeGetMessageFeed(String kind);
 
     public static native String nativeQrGenerate();
     public static native String nativeQrPoll(String qrcodeKey);

@@ -100,6 +100,17 @@ public final class BiliModels {
         public boolean isEnd = true;
     }
 
+    public static final class MessageItem {
+        public long id;
+        public String kind = "";
+        public String senderName = "";
+        public String senderAvatar = "";
+        public String content = "";
+        public String targetTitle = "";
+        public String bvid = "";
+        public long timeSec;
+    }
+
     public static final class FavFolder {
         public long id;
         public long fid;

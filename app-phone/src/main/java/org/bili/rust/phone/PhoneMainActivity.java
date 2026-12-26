@@ -362,6 +362,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
         findViewById(R.id.btn_history).setOnClickListener(v -> openMineSublist("观看历史", this::loadHistory));
         findViewById(R.id.btn_toview).setOnClickListener(v -> openMineSublist("稍后再看", this::loadWatchLater));
         findViewById(R.id.btn_favorites).setOnClickListener(v -> loadFavFoldersAndOpen());
+        View btnMessages = findViewById(R.id.btn_messages);
+        if (btnMessages != null) {
+            btnMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+                Intent i = new Intent(this, PhonePlayerActivity.class);
+                i.putExtra("bvid", bv);
+                i.putExtra("title", t != null ? t : bv);
+                startActivity(i);
+            }));
+        }
 
         refreshAccountUi();
     }

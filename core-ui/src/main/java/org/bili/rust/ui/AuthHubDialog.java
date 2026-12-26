@@ -170,7 +170,7 @@ public final class AuthHubDialog {
             Context ctx, LinearLayout body, BiliRepository repo, boolean anon,
             float d, boolean ultraCompact, Dialog dialog,
             QrLoginDialog.OnLoginSuccess onSuccess, boolean[] qrActive) {
-        // Segmented Tabs: 账号/短信登录 | 二维码扫码登录
+        // Segmented Tabs: 密码/短信 | 扫码 | Cookie
         LinearLayout tabRow = new LinearLayout(ctx);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         GradientDrawable tabTrack = new GradientDrawable();
@@ -180,19 +180,26 @@ public final class AuthHubDialog {
         tabRow.setPadding((int) (4 * d), (int) (4 * d), (int) (4 * d), (int) (4 * d));
 
         TextView tabPass = new TextView(ctx);
-        tabPass.setText(ultraCompact ? "密码 / 短信" : "密码 / 短信登录");
+        tabPass.setText(ultraCompact ? "密码/短信" : "密码 / 短信");
         tabPass.setGravity(Gravity.CENTER);
-        tabPass.setTextSize(ultraCompact ? 12.5f : 13.5f);
+        tabPass.setTextSize(ultraCompact ? 12f : 13f);
         tabPass.setPadding(0, (int) (9 * d), 0, (int) (9 * d));
 
         TextView tabQr = new TextView(ctx);
-        tabQr.setText(ultraCompact ? "扫码登录" : "二维码扫码登录");
+        tabQr.setText("扫码登录");
         tabQr.setGravity(Gravity.CENTER);
-        tabQr.setTextSize(ultraCompact ? 12.5f : 13.5f);
+        tabQr.setTextSize(ultraCompact ? 12f : 13f);
         tabQr.setPadding(0, (int) (9 * d), 0, (int) (9 * d));
+
+        TextView tabCookie = new TextView(ctx);
+        tabCookie.setText("Cookie");
+        tabCookie.setGravity(Gravity.CENTER);
+        tabCookie.setTextSize(ultraCompact ? 12f : 13f);
+        tabCookie.setPadding(0, (int) (9 * d), 0, (int) (9 * d));
 
         tabRow.addView(tabPass, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tabRow.addView(tabQr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tabRow.addView(tabCookie, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trLp.bottomMargin = (int) (14 * d);
@@ -299,6 +306,56 @@ public final class AuthHubDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         body.addView(qrPanel);
 
+        // Panel 3: Direct Cookie Login Panel
+        LinearLayout cookiePanel = new LinearLayout(ctx);
+        cookiePanel.setOrientation(LinearLayout.VERTICAL);
+        cookiePanel.setVisibility(View.GONE);
+
+        TextView ckHint = new TextView(ctx);
+        ckHint.setText("粘贴浏览器或抓包获取的 Cookie（需包含 SESSDATA、bili_jct、DedeUserID）：");
+        ckHint.setTextColor(ThemeHelper.textSecondary(ctx));
+        ckHint.setTextSize(ultraCompact ? 11.5f : 12.5f);
+        ckHint.setPadding(0, 0, 0, (int) (8 * d));
+        cookiePanel.addView(ckHint);
+
+        EditText etCookie = new EditText(ctx);
+        etCookie.setHint("SESSDATA=...; bili_jct=...; DedeUserID=...");
+        etCookie.setMinLines(3);
+        etCookie.setMaxLines(5);
+        etCookie.setTextSize(12.5f);
+        etCookie.setTextColor(ThemeHelper.textPrimary(ctx));
+        etCookie.setHintTextColor(ThemeHelper.textSecondary(ctx));
+        etCookie.setBackgroundResource(R.drawable.bg_search_pill);
+        etCookie.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
+        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ckLp.bottomMargin = (int) (12 * d);
+        cookiePanel.addView(etCookie, ckLp);
+
+        addPrimaryPinkBtn(ctx, cookiePanel, "验证并登录 Cookie", d, () -> {
+            String raw = etCookie.getText().toString().trim();
+            String sess = extractCookie(raw, "SESSDATA");
+            String jct = extractCookie(raw, "bili_jct");
+            String uid = extractCookie(raw, "DedeUserID");
+            if (sess.isEmpty()) {
+                Toast.makeText(ctx, "未识别到 SESSDATA，请检查粘贴内容", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            repo.loginWithCookies(sess, jct, uid, new BiliRepository.Callback<BiliModels.AccountSession>() {
+                @Override
+                public void onSuccess(BiliModels.AccountSession data) {
+                    Toast.makeText(ctx, "登录成功：" + (data.uname != null && !data.uname.isEmpty() ? data.uname : "已同步"), Toast.LENGTH_SHORT).show();
+                    if (onSuccess != null) onSuccess.onSuccess(data);
+                    dialog.dismiss();
+                }
+                @Override
+                public void onError(String message) {
+                    Toast.makeText(ctx, "Cookie 校验失败：" + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+        body.addView(cookiePanel);
+
         // Divider + Incognito Mode Switch Row
         View div = new View(ctx);
         div.setBackgroundColor(isDark(ctx) ? 0xFF2B2E36 : 0xFFEBEDF2);
@@ -324,35 +381,45 @@ public final class AuthHubDialog {
         body.addView(foot);
 
         Runnable styleTabs = () -> {
-            boolean isPass = passPanel.getVisibility() == View.VISIBLE;
-            GradientDrawable activeBg = new GradientDrawable();
-            activeBg.setColor(isDark(ctx) ? 0xFF343844 : Color.WHITE);
-            activeBg.setCornerRadius(9 * d);
-            tabPass.setBackground(isPass ? activeBg : null);
-            tabPass.setTextColor(isPass ? 0xFFD81B60 : ThemeHelper.textSecondary(ctx));
-            tabPass.setTypeface(null, isPass ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-
-            GradientDrawable activeBg2 = new GradientDrawable();
-            activeBg2.setColor(isDark(ctx) ? 0xFF343844 : Color.WHITE);
-            activeBg2.setCornerRadius(9 * d);
-            tabQr.setBackground(!isPass ? activeBg2 : null);
-            tabQr.setTextColor(!isPass ? 0xFFD81B60 : ThemeHelper.textSecondary(ctx));
-            tabQr.setTypeface(null, !isPass ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            int active = passPanel.getVisibility() == View.VISIBLE ? 0
+                    : (qrPanel.getVisibility() == View.VISIBLE ? 1 : 2);
+            TextView[] tabs = {tabPass, tabQr, tabCookie};
+            for (int i = 0; i < tabs.length; i++) {
+                boolean isAct = (i == active);
+                if (isAct) {
+                    GradientDrawable activeBg = new GradientDrawable();
+                    activeBg.setColor(isDark(ctx) ? 0xFF343844 : Color.WHITE);
+                    activeBg.setCornerRadius(9 * d);
+                    tabs[i].setBackground(activeBg);
+                } else {
+                    tabs[i].setBackground(null);
+                }
+                tabs[i].setTextColor(isAct ? 0xFFD81B60 : ThemeHelper.textSecondary(ctx));
+                tabs[i].setTypeface(null, isAct ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            }
         };
 
         tabPass.setOnClickListener(v -> {
             passPanel.setVisibility(View.VISIBLE);
             qrPanel.setVisibility(View.GONE);
+            cookiePanel.setVisibility(View.GONE);
             styleTabs.run();
         });
         tabQr.setOnClickListener(v -> {
             passPanel.setVisibility(View.GONE);
             qrPanel.setVisibility(View.VISIBLE);
+            cookiePanel.setVisibility(View.GONE);
             styleTabs.run();
             if (!qrLoaded[0]) {
                 qrLoaded[0] = true;
                 loadQrRef[0].run();
             }
+        });
+        tabCookie.setOnClickListener(v -> {
+            passPanel.setVisibility(View.GONE);
+            qrPanel.setVisibility(View.GONE);
+            cookiePanel.setVisibility(View.VISIBLE);
+            styleTabs.run();
         });
         styleTabs.run();
     }

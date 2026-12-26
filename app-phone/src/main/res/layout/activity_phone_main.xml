@@ -380,10 +380,21 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/btn_messages"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_ghost_pill"
+                        android:gravity="center"
+                        android:text="消息中心（回复 / @我 / 点赞 / 通知）"
+                        android:textColor="@color/cinema_text_primary"
+                        android:textSize="13.5sp" />
+
+                    <TextView
                         android:id="@+id/btn_open_settings"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:layout_marginTop="14dp"
+                        android:layout_marginTop="10dp"
                         android:background="@drawable/bg_ghost_pill"
                         android:gravity="center"
                         android:text="设置"

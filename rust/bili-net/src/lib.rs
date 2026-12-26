@@ -171,6 +171,18 @@ pub struct ReplyPage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageItem {
+    pub id: i64,
+    pub kind: String,
+    pub sender_name: String,
+    pub sender_avatar: String,
+    pub content: String,
+    pub target_title: String,
+    pub bvid: String,
+    pub time_sec: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FavFolder {
     pub id: i64,
     pub fid: i64,
@@ -1180,6 +1192,152 @@ impl BiliClient {
         Ok(true)
     }
 
+    /// Post a top-level comment (root=0, parent=0) or reply to an existing comment (root>0, parent>0).
+    pub async fn post_reply(
+        &self,
+        aid: i64,
+        message: &str,
+        root: i64,
+        parent: i64,
+    ) -> Result<bool, NetError> {
+        let text = message.trim();
+        if text.is_empty() {
+            return Err(NetError::Invalid("评论内容不能为空".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let mut form = vec![
+            ("oid", aid.to_string()),
+            ("type", "1".to_string()),
+            ("message", text.to_string()),
+            ("plat", "1".to_string()),
+            ("csrf", csrf),
+        ];
+        if root > 0 {
+            form.push(("root", root.to_string()));
+        }
+        if parent > 0 {
+            form.push(("parent", parent.to_string()));
+        }
+        self.post_form_authed("https://api.bilibili.com/x/v2/reply/add", &form)
+            .await?;
+        Ok(true)
+    }
+
+    /// Fetch official Bilibili message center feeds: "reply", "at", "like", or "sys".
+    pub async fn get_message_feed(&self, kind: &str) -> Result<Vec<MessageItem>, NetError> {
+        {
+            let sess = self.session.read().await;
+            if sess.sessdata.is_empty() {
+                return Err(NetError::Api {
+                    code: -101,
+                    message: "请先登录账号查看消息通知".into(),
+                });
+            }
+        }
+        let headers = self.build_authed_headers().await;
+        let url = match kind {
+            "at" => "https://api.bilibili.com/x/msgfeed/at?build=0&mobi_app=web",
+            "like" => "https://api.bilibili.com/x/msgfeed/like?build=0&mobi_app=web",
+            "sys" => "https://message.bilibili.com/x/sys-msg/query_user_notify?page_size=20&build=0&mobi_app=web",
+            _ => "https://api.bilibili.com/x/msgfeed/reply?build=0&mobi_app=web",
+        };
+        let json: Value = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+
+        let mut out = Vec::new();
+        if kind == "sys" {
+            let list = json["data"]["system_notify_list"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for item in list {
+                let title = item["title"].as_str().unwrap_or("系统通知").to_string();
+                let content = item["content"].as_str().unwrap_or("").to_string();
+                out.push(MessageItem {
+                    id: item["id"].as_i64().unwrap_or(0),
+                    kind: "sys".into(),
+                    sender_name: "哔哩哔哩系统通知".into(),
+                    sender_avatar: String::new(),
+                    content: if content.is_empty() { title.clone() } else { content },
+                    target_title: title,
+                    bvid: String::new(),
+                    time_sec: item["time_at"].as_i64().unwrap_or(0),
+                });
+            }
+            return Ok(out);
+        }
+
+        let arr = if kind == "like" {
+            json["data"]["total"]["items"]
+                .as_array()
+                .or_else(|| json["data"]["latest"]["items"].as_array())
+        } else {
+            json["data"]["items"].as_array()
+        };
+
+        if let Some(items) = arr {
+            for entry in items {
+                let (sender_name, sender_avatar) = if kind == "like" {
+                    let users = entry["users"].as_array();
+                    let first = users.and_then(|u| u.first());
+                    let base_name = first
+                        .and_then(|u| u["nickname"].as_str())
+                        .unwrap_or("B站用户");
+                    let cnt = entry["counts"].as_i64().unwrap_or(1);
+                    let display = if cnt > 1 {
+                        format!("{} 等 {} 人赞了你", base_name, cnt)
+                    } else {
+                        format!("{} 赞了你", base_name)
+                    };
+                    let av = first
+                        .and_then(|u| u["avatar"].as_str())
+                        .map(normalize_url)
+                        .unwrap_or_default();
+                    (display, av)
+                } else {
+                    let name = entry["user"]["nickname"].as_str().unwrap_or("B站用户").to_string();
+                    let av = normalize_url(entry["user"]["avatar"].as_str().unwrap_or(""));
+                    (name, av)
+                };
+
+                let detail = &entry["item"];
+                let target_title = detail["title"].as_str().unwrap_or("").to_string();
+                let content = detail["source_content"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| detail["title"].as_str())
+                    .unwrap_or(if kind == "like" { "赞了你的评论或动态" } else { "" })
+                    .to_string();
+                let uri = detail["uri"].as_str().unwrap_or("");
+                let bvid = extract_bvid_from_str(uri).unwrap_or_default();
+                let time_sec = entry["reply_time"]
+                    .as_i64()
+                    .or_else(|| entry["at_time"].as_i64())
+                    .or_else(|| entry["like_time"].as_i64())
+                    .unwrap_or(0);
+
+                out.push(MessageItem {
+                    id: entry["id"].as_i64().unwrap_or(0),
+                    kind: kind.to_string(),
+                    sender_name,
+                    sender_avatar,
+                    content,
+                    target_title,
+                    bvid,
+                    time_sec,
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// Fetch BilibiliSponsorBlock segments for auto-skipping sponsor/intro/outro.
     pub async fn get_sponsor_segments(&self, bvid: &str) -> Result<Vec<SponsorSegment>, NetError> {
         let url = format!(
@@ -1460,6 +1618,20 @@ fn extract_cookie_val(header: &str, name: &str) -> Option<String> {
         let trimmed = pair.trim();
         trimmed.strip_prefix(&prefix).map(|v| v.to_string())
     })
+}
+
+fn extract_bvid_from_str(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len().saturating_sub(11) {
+        if bytes[i] == b'B' && bytes[i + 1] == b'V' && bytes[i + 2] == b'1' {
+            let end = (i + 12).min(bytes.len());
+            let cand = &s[i..end];
+            if cand.len() == 12 && cand.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return Some(cand.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
