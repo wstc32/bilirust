@@ -95,6 +95,7 @@ public final class QrLoginDialog {
 
         final String[] currentUrl = {""};
         final boolean[] active = {true};
+        final int[] pollToken = {0};
 
         TextView btnCopy = new TextView(ctx);
         btnCopy.setText("复制链接");
@@ -140,19 +141,24 @@ public final class QrLoginDialog {
                     DisplaySafeAreaHelper.clampDialogWidth(ctx, 360),
                     LinearLayout.LayoutParams.WRAP_CONTENT);
         }
-        dialog.setOnDismissListener(di -> active[0] = false);
+        dialog.setOnDismissListener(di -> {
+            active[0] = false;
+            pollToken[0]++;
+            handler.removeCallbacksAndMessages(null);
+        });
         dialog.show();
 
+        final int myToken = ++pollToken[0];
         repo.qrGenerate(new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
             @Override
             public void onSuccess(BiliModels.QrCodeInfo qr) {
-                if (!active[0]) return;
+                if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
                 currentUrl[0] = qr.url;
                 status.setText("等待手机扫码...");
                 repo.qrRenderMatrix(qr.url, new BiliRepository.Callback<BiliModels.QrMatrix>() {
                     @Override
                     public void onSuccess(BiliModels.QrMatrix m) {
-                        if (!active[0] || m == null || m.size <= 0) return;
+                        if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken || m == null || m.size <= 0) return;
                         Bitmap bmp = renderQrBitmap(m);
                         if (bmp != null) {
                             qrImage.setImageBitmap(bmp);
@@ -163,12 +169,12 @@ public final class QrLoginDialog {
                     @Override
                     public void onError(String message) {}
                 });
-                pollLoop(repo, handler, qr.qrcodeKey, status, active, dialog, listener);
+                pollLoop(repo, handler, qr.qrcodeKey, status, active, pollToken, myToken, dialog, listener);
             }
 
             @Override
             public void onError(String message) {
-                if (!active[0]) return;
+                if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
                 status.setText("二维码获取失败: " + message);
             }
         });
@@ -202,31 +208,36 @@ public final class QrLoginDialog {
 
     static void pollLoop(
             BiliRepository repo, Handler handler, String key,
-            TextView status, boolean[] active, Dialog dialog, OnLoginSuccess listener) {
+            TextView status, boolean[] active, int[] pollToken, int myToken,
+            Dialog dialog, OnLoginSuccess listener) {
         handler.postDelayed(() -> {
-            if (!active[0]) return;
+            if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
             repo.qrPoll(key, new BiliRepository.Callback<BiliModels.QrPollResult>() {
                 @Override
                 public void onSuccess(BiliModels.QrPollResult res) {
-                    if (!active[0]) return;
+                    if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
                     if (res.code == 0 && res.session != null) {
                         status.setText("登录成功：" + res.session.uname);
                         active[0] = false;
                         if (listener != null) listener.onSuccess(res.session);
-                        handler.postDelayed(dialog::dismiss, 500);
+                        handler.postDelayed(() -> {
+                            try {
+                                if (dialog.isShowing()) dialog.dismiss();
+                            } catch (Throwable ignored) {}
+                        }, 500);
                     } else if (res.code == 86038) {
-                        status.setText("二维码已过期，请关闭重试");
+                        status.setText("二维码已过期，请点击刷新或关闭重试");
                         active[0] = false;
                     } else {
                         status.setText(res.code == 86090 ? "已扫码，请在手机端确认" : "等待手机扫码...");
-                        pollLoop(repo, handler, key, status, active, dialog, listener);
+                        pollLoop(repo, handler, key, status, active, pollToken, myToken, dialog, listener);
                     }
                 }
 
                 @Override
                 public void onError(String message) {
-                    if (!active[0]) return;
-                    pollLoop(repo, handler, key, status, active, dialog, listener);
+                    if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
+                    pollLoop(repo, handler, key, status, active, pollToken, myToken, dialog, listener);
                 }
             });
         }, 2500);

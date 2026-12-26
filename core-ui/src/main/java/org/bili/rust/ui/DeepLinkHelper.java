@@ -20,18 +20,56 @@ import java.util.regex.Pattern;
  */
 public final class DeepLinkHelper {
     private static final Pattern BV_PATTERN = Pattern.compile("(BV[0-9A-Za-z]{10})");
+    private static final Pattern AV_PATTERN = Pattern.compile("(?i)(?:^|[^A-Za-z0-9])av(\\d{1,12})(?:$|[^0-9])");
+    private static final Pattern BILI_VIDEO_AID_PATTERN = Pattern.compile("(?i)bilibili://video/(\\d{1,12})(?:$|[^0-9])");
     private static final Pattern LIVE_PATTERN = Pattern.compile("live\\.bilibili\\.com/(\\d+)");
+    private static final Pattern QUERY_T_PATTERN = Pattern.compile("[?&]t=([0-9]+(?:\\.[0-9]+)?)");
+    private static final long MAX_TIMESTAMP_SECONDS = 7L * 24L * 3600L;
+
+    // Standard Bilibili AV <-> BV conversion constants (2024+ 58-base algorithm)
+    private static final long BV_XOR_CODE = 23442827791579L;
+    private static final long BV_MAX_AID = 1L << 51;
+    private static final char[] BV_TABLE = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf".toCharArray();
 
     private DeepLinkHelper() {}
 
     public static final class ParsedTarget {
         public String bvid = "";
+        public long aid = 0;
         public long liveRoomId = 0;
         public long startMs = 0;
 
         public boolean isValid() {
             return (bvid != null && !bvid.isEmpty()) || liveRoomId > 0;
         }
+    }
+
+    public static String aidToBvid(long aid) {
+        if (aid <= 0 || aid >= BV_MAX_AID) return "";
+        char[] bytes = new char[]{'B', 'V', '1', '0', '0', '0', '0', '0', '0', '0', '0', '0'};
+        long tmp = (BV_MAX_AID | aid) ^ BV_XOR_CODE;
+        int idx = 11;
+        while (tmp > 0 && idx >= 3) {
+            bytes[idx] = BV_TABLE[(int) (tmp % 58L)];
+            tmp /= 58L;
+            idx--;
+        }
+        char t = bytes[3]; bytes[3] = bytes[9]; bytes[9] = t;
+        t = bytes[4]; bytes[4] = bytes[7]; bytes[7] = t;
+        return new String(bytes);
+    }
+
+    private static long parseQueryStartMs(String raw) {
+        Matcher m = QUERY_T_PATTERN.matcher(raw);
+        if (m.find()) {
+            try {
+                double sec = Double.parseDouble(m.group(1));
+                if (Double.isFinite(sec) && sec >= 0 && sec <= MAX_TIMESTAMP_SECONDS) {
+                    return Math.round(sec * 1000.0);
+                }
+            } catch (Throwable ignored) {}
+        }
+        return 0L;
     }
 
     public static ParsedTarget parseIntent(Intent intent) {
@@ -49,14 +87,34 @@ public final class DeepLinkHelper {
         Matcher bv = BV_PATTERN.matcher(raw);
         if (bv.find()) {
             t.bvid = bv.group(1);
+            t.startMs = parseQueryStartMs(raw);
+            return t;
+        }
+        Matcher biliVid = BILI_VIDEO_AID_PATTERN.matcher(raw);
+        if (biliVid.find()) {
             try {
-                Uri uri = Uri.parse(raw.trim());
-                String ts = uri.getQueryParameter("t");
-                if (ts != null && !ts.isEmpty()) {
-                    t.startMs = Math.round(Double.parseDouble(ts) * 1000.0);
+                long aid = Long.parseLong(biliVid.group(1));
+                String converted = aidToBvid(aid);
+                if (!converted.isEmpty()) {
+                    t.aid = aid;
+                    t.bvid = converted;
+                    t.startMs = parseQueryStartMs(raw);
+                    return t;
                 }
             } catch (Throwable ignored) {}
-            return t;
+        }
+        Matcher av = AV_PATTERN.matcher(raw);
+        if (av.find()) {
+            try {
+                long aid = Long.parseLong(av.group(1));
+                String converted = aidToBvid(aid);
+                if (!converted.isEmpty()) {
+                    t.aid = aid;
+                    t.bvid = converted;
+                    t.startMs = parseQueryStartMs(raw);
+                    return t;
+                }
+            } catch (Throwable ignored) {}
         }
         Matcher lv = LIVE_PATTERN.matcher(raw);
         if (lv.find()) {
@@ -132,15 +190,26 @@ public final class DeepLinkHelper {
     public static long parseTimestampMs(String raw) {
         if (raw == null) return -1;
         String s = raw.trim().replace('：', ':');
-        if (s.matches("^\\d+$")) {
-            return Long.parseLong(s) * 1000L;
-        }
-        String[] parts = s.split(":");
+        if (s.isEmpty()) return -1;
         try {
+            if (s.matches("^\\d{1,7}$")) {
+                long sec = Long.parseLong(s);
+                return (sec >= 0 && sec <= MAX_TIMESTAMP_SECONDS) ? sec * 1000L : -1;
+            }
+            String[] parts = s.split(":", -1);
             if (parts.length == 2) {
-                return (Long.parseLong(parts[0]) * 60L + Long.parseLong(parts[1])) * 1000L;
+                long m = Long.parseLong(parts[0]);
+                long sec = Long.parseLong(parts[1]);
+                if (m < 0 || sec < 0 || sec >= 60) return -1;
+                long total = m * 60L + sec;
+                return total <= MAX_TIMESTAMP_SECONDS ? total * 1000L : -1;
             } else if (parts.length == 3) {
-                return (Long.parseLong(parts[0]) * 3600L + Long.parseLong(parts[1]) * 60L + Long.parseLong(parts[2])) * 1000L;
+                long h = Long.parseLong(parts[0]);
+                long m = Long.parseLong(parts[1]);
+                long sec = Long.parseLong(parts[2]);
+                if (h < 0 || m < 0 || m >= 60 || sec < 0 || sec >= 60) return -1;
+                long total = h * 3600L + m * 60L + sec;
+                return total <= MAX_TIMESTAMP_SECONDS ? total * 1000L : -1;
             }
         } catch (Throwable ignored) {}
         return -1;

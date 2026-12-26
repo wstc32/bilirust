@@ -44,6 +44,7 @@ public final class BiliPlayerController {
         void onPositionTick(long posMs, long durationMs, boolean isPlaying);
         default void onDanmakuSegmentNeeded(int segmentIndex) {}
         default void onVideoSizeChanged(int width, int height, boolean isPortrait) {}
+        default void onPlaybackError(String message) {}
     }
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
@@ -63,8 +64,11 @@ public final class BiliPlayerController {
     private boolean liveMode = false;
     private boolean audioOnlyMode = false;
     private boolean forceAvcFallback = false;
+    private volatile boolean released = false;
     private BiliModels.PlayStreamInfo lastStream;
     private int lastPreferredAudioId = 0;
+    private int dashBackupIndex = 0;
+    private boolean triedDurlFallback = false;
     private final List<String> liveCandidateUrls = new ArrayList<>();
     private int liveUrlIndex = 0;
     private BiliModels.LiveStreamInfo currentLiveStream;
@@ -74,6 +78,7 @@ public final class BiliPlayerController {
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
+            if (released) return;
             long pos = player.getCurrentPosition();
             long dur = Math.max(0, player.getDuration());
             boolean playing = player.isPlaying();
@@ -134,6 +139,7 @@ public final class BiliPlayerController {
         this.player.addListener(new Player.Listener() {
             @Override
             public void onVideoSizeChanged(androidx.media3.common.VideoSize videoSize) {
+                if (released) return;
                 if (listener != null && videoSize.width > 0 && videoSize.height > 0) {
                     listener.onVideoSizeChanged(videoSize.width, videoSize.height, videoSize.height > videoSize.width);
                 }
@@ -141,16 +147,45 @@ public final class BiliPlayerController {
 
             @Override
             public void onPlayerError(PlaybackException error) {
-                if (liveMode && currentLiveStream != null && liveUrlIndex + 1 < liveCandidateUrls.size()) {
-                    liveUrlIndex++;
-                    prepareLiveUrl(liveCandidateUrls.get(liveUrlIndex), currentLiveStream);
+                if (released) return;
+                if (liveMode && currentLiveStream != null) {
+                    if (liveUrlIndex + 1 < liveCandidateUrls.size()) {
+                        liveUrlIndex++;
+                        prepareLiveUrl(liveCandidateUrls.get(liveUrlIndex), currentLiveStream);
+                        return;
+                    }
+                    if (listener != null) {
+                        listener.onPlaybackError("直播流加载失败 (" + error.getErrorCodeName() + ")");
+                    }
                     return;
                 }
-                // Hardware decoder error recovery: automatically fall back to AVC/H.264 stream
-                if (!liveMode && lastStream != null && !forceAvcFallback) {
-                    forceAvcFallback = true;
+                if (!liveMode && lastStream != null) {
                     long resumePos = Math.max(0, player.getCurrentPosition());
-                    playStreamWithAudio(lastStream, resumePos, lastPreferredAudioId);
+                    // 1. Try DASH backup URLs for current video/audio track first
+                    BiliModels.DashTrack currentVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                            lastStream.dashVideos, lastStream.quality, forceAvcFallback);
+                    int maxBackups = currentVideo != null ? currentVideo.backupUrls.size() : 0;
+                    if (dashBackupIndex < maxBackups) {
+                        dashBackupIndex++;
+                        playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
+                        return;
+                    }
+                    // 2. Hardware decoder error recovery: fall back to AVC/H.264 stream
+                    if (!forceAvcFallback) {
+                        forceAvcFallback = true;
+                        dashBackupIndex = 0;
+                        playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
+                        return;
+                    }
+                    // 3. Final fallback to MP4/FLV durlFallback if available
+                    if (!triedDurlFallback && lastStream.durlFallback != null && !lastStream.durlFallback.isEmpty()) {
+                        triedDurlFallback = true;
+                        playDurlFallback(lastStream, resumePos);
+                        return;
+                    }
+                }
+                if (listener != null) {
+                    listener.onPlaybackError("视频播放失败，请尝试切换画质或重试 (" + error.getErrorCodeName() + ")");
                 }
             }
         });
@@ -164,21 +199,16 @@ public final class BiliPlayerController {
      * Re-binds the ExoPlayer output back to the main PlayerView after returning from Floating Window.
      */
     public void reattachMainPlayerView() {
+        if (released) return;
         if (playerView != null) {
             playerView.setPlayer(null);
             playerView.setPlayer(player);
         }
     }
 
-    /**
-     * True Audio-Only ("Listen to Video") mode:
-     * When enabled, disables C.TRACK_TYPE_VIDEO in Media3 DefaultTrackSelector so the video
-     * decoder & video stream parsing are immediately halted to save battery, CPU, and bandwidth.
-     * When disabled upon returning to foreground, video track decoding resumes seamlessly.
-     */
     @OptIn(markerClass = UnstableApi.class)
     public void setAudioOnlyMode(boolean enabled) {
-        if (this.audioOnlyMode == enabled) return;
+        if (released || this.audioOnlyMode == enabled) return;
         this.audioOnlyMode = enabled;
         trackSelector.setParameters(
                 trackSelector.buildUponParameters()
@@ -219,7 +249,16 @@ public final class BiliPlayerController {
 
     @OptIn(markerClass = UnstableApi.class)
     public void playStreamWithAudio(BiliModels.PlayStreamInfo stream, long seekMs, int preferredAudioId) {
-        if (stream == null) return;
+        if (released || stream == null) return;
+        this.forceAvcFallback = false;
+        this.dashBackupIndex = 0;
+        this.triedDurlFallback = false;
+        playStreamInternal(stream, seekMs, preferredAudioId, false);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void playStreamInternal(BiliModels.PlayStreamInfo stream, long seekMs, int preferredAudioId, boolean isRetry) {
+        if (released || stream == null) return;
         this.liveMode = false;
         this.lastStream = stream;
         this.lastPreferredAudioId = preferredAudioId;
@@ -245,20 +284,23 @@ public final class BiliPlayerController {
             if (bestVideo != null) {
                 chosenVideo = bestVideo;
                 isHdr10OrDv = HdrDolbyEngine.isHdrOr10BitTrack(bestVideo, stream.quality);
+                String videoUrl = pickTrackUrl(bestVideo, dashBackupIndex);
                 MediaSource videoSrc = new ProgressiveMediaSource.Factory(dsFactory)
-                        .createMediaSource(MediaItem.fromUri(Uri.parse(bestVideo.baseUrl)));
+                        .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 
                 if (!stream.dashAudios.isEmpty()) {
                     BiliModels.DashTrack bestAudio = pickBestAudio(appContext, stream.dashAudios, preferredAudioId);
                     chosenAudio = bestAudio;
+                    String audioUrl = pickTrackUrl(bestAudio, dashBackupIndex);
                     MediaSource audioSrc = new ProgressiveMediaSource.Factory(dsFactory)
-                            .createMediaSource(MediaItem.fromUri(Uri.parse(bestAudio.baseUrl)));
+                            .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)));
                     source = new MergingMediaSource(videoSrc, audioSrc);
                 } else {
                     source = videoSrc;
                 }
             }
         } else if (stream.durlFallback != null && !stream.durlFallback.isEmpty()) {
+            triedDurlFallback = true;
             source = new ProgressiveMediaSource.Factory(dsFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
@@ -289,7 +331,38 @@ public final class BiliPlayerController {
             }
             player.setPlayWhenReady(true);
             startTicking();
+        } else if (listener != null) {
+            listener.onPlaybackError("未找到可用的视频播放流");
         }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void playDurlFallback(BiliModels.PlayStreamInfo stream, long seekMs) {
+        if (released || stream == null || stream.durlFallback == null || stream.durlFallback.isEmpty()) return;
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referer", stream.referer != null ? stream.referer : "https://www.bilibili.com/");
+        headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
+        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(headers);
+        MediaSource source = new ProgressiveMediaSource.Factory(dsFactory)
+                .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
+        player.setMediaSource(source);
+        player.prepare();
+        if (seekMs > 0) player.seekTo(seekMs);
+        player.setPlayWhenReady(true);
+        startTicking();
+    }
+
+    static String pickTrackUrl(BiliModels.DashTrack track, int backupIndex) {
+        if (track == null) return "";
+        if (backupIndex > 0 && track.backupUrls != null && backupIndex <= track.backupUrls.size()) {
+            String candidate = track.backupUrls.get(backupIndex - 1);
+            if (candidate != null && !candidate.isEmpty()) {
+                return candidate;
+            }
+        }
+        return track.baseUrl != null ? track.baseUrl : "";
     }
 
     public String getActiveMediaBadge() {
@@ -327,7 +400,7 @@ public final class BiliPlayerController {
 
     @OptIn(markerClass = UnstableApi.class)
     public void playLiveStream(BiliModels.LiveStreamInfo stream) {
-        if (stream == null || stream.playUrl == null || stream.playUrl.isEmpty()) return;
+        if (released || stream == null || stream.playUrl == null || stream.playUrl.isEmpty()) return;
         this.liveMode = true;
         this.currentLiveStream = stream;
         this.liveCandidateUrls.clear();
@@ -345,6 +418,7 @@ public final class BiliPlayerController {
 
     @OptIn(markerClass = UnstableApi.class)
     private void prepareLiveUrl(String url, BiliModels.LiveStreamInfo stream) {
+        if (released) return;
         Map<String, String> headers = new HashMap<>();
         headers.put("Referer", stream.referer != null ? stream.referer : "https://live.bilibili.com/");
         headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
@@ -382,6 +456,7 @@ public final class BiliPlayerController {
     }
 
     public void startTicking() {
+        if (released) return;
         handler.removeCallbacks(tickRunnable);
         handler.post(tickRunnable);
     }
@@ -391,44 +466,65 @@ public final class BiliPlayerController {
     }
 
     public void setSpeed(float speed) {
+        if (released) return;
         player.setPlaybackParameters(new PlaybackParameters(speed));
     }
 
     public void play() {
+        if (released) return;
         player.play();
     }
 
     public void pause() {
+        if (released) return;
         player.pause();
     }
 
     public void togglePlayPause() {
-        if (player.isPlaying()) player.pause();
+        if (released) return;
+        if (player.getPlayWhenReady()) player.pause();
         else player.play();
     }
 
+    public boolean isPlayWhenReady() {
+        if (released) return false;
+        return player.getPlayWhenReady();
+    }
+
     public void seekBy(long deltaMs) {
+        if (released) return;
         long target = Math.max(0, player.getCurrentPosition() + deltaMs);
         player.seekTo(target);
     }
 
     public void seekTo(long posMs) {
+        if (released) return;
         player.seekTo(Math.max(0, posMs));
     }
 
     public long getCurrentPosition() {
+        if (released) return 0L;
         return player.getCurrentPosition();
     }
 
     public long getDuration() {
+        if (released) return 0L;
         return Math.max(0, player.getDuration());
     }
 
     public boolean isPlaying() {
+        if (released) return false;
         return player.isPlaying();
     }
 
+    public boolean isReleased() {
+        return released;
+    }
+
     public void release() {
+        if (released) return;
+        released = true;
+        listener = null;
         stopTicking();
         player.release();
     }

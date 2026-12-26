@@ -95,10 +95,12 @@ public final class MessageCenterDialog {
 
         TextView[] tabViews = new TextView[tabLabels.length];
         final int[] activeIdx = {0};
+        final int[] reqGen = {0};
 
         Runnable[] loadTabRef = new Runnable[1];
         loadTabRef[0] = () -> {
-            int idx = activeIdx[0];
+            final int idx = activeIdx[0];
+            final int myGen = ++reqGen[0];
             for (int i = 0; i < tabViews.length; i++) {
                 boolean active = (i == idx);
                 tabViews[i].setBackgroundResource(active ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
@@ -117,6 +119,7 @@ public final class MessageCenterDialog {
             repo.getMessageFeed(tabKinds[idx], new BiliRepository.Callback<List<BiliModels.MessageItem>>() {
                 @Override
                 public void onSuccess(List<BiliModels.MessageItem> items) {
+                    if (!dialog.isShowing() || reqGen[0] != myGen) return;
                     listBox.removeAllViews();
                     if (items == null || items.isEmpty()) {
                         TextView empty = new TextView(ctx);
@@ -193,6 +196,7 @@ public final class MessageCenterDialog {
 
                 @Override
                 public void onError(String message) {
+                    if (!dialog.isShowing() || reqGen[0] != myGen) return;
                     listBox.removeAllViews();
                     TextView err = new TextView(ctx);
                     err.setText("加载失败：" + message);
@@ -222,8 +226,7 @@ public final class MessageCenterDialog {
             tabBar.addView(tv, lp);
         }
 
-        loadTabRef[0].run();
-
+        dialog.setOnDismissListener(di -> reqGen[0]++);
         dialog.setContentView(card);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -232,5 +235,6 @@ public final class MessageCenterDialog {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
+        loadTabRef[0].run();
     }
 }

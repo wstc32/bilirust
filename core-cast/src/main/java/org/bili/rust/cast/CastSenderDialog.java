@@ -1,5 +1,6 @@
 package org.bili.rust.cast;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.net.wifi.WifiManager;
@@ -28,6 +29,14 @@ import java.util.Locale;
  */
 public final class CastSenderDialog {
     private CastSenderDialog() {}
+
+    private static boolean isContextAlive(Context ctx) {
+        if (ctx instanceof Activity) {
+            Activity act = (Activity) ctx;
+            return !act.isFinishing() && !act.isDestroyed();
+        }
+        return ctx != null;
+    }
 
     public static void show(
             Context ctx,
@@ -98,6 +107,7 @@ public final class CastSenderDialog {
             @Override
             public void onSuccess(List<BiliModels.CastDevice> found) {
                 releaseMulticastLock(lock);
+                if (!dialog.isShowing() || !isContextAlive(ctx)) return;
                 devices.clear();
                 adapter.clear();
                 if (found.isEmpty()) {
@@ -117,6 +127,7 @@ public final class CastSenderDialog {
             @Override
             public void onError(String message) {
                 releaseMulticastLock(lock);
+                if (!dialog.isShowing() || !isContextAlive(ctx)) return;
                 status.setText("扫描出错: " + message);
             }
         });
@@ -176,7 +187,8 @@ public final class CastSenderDialog {
         repo.castSendCommand(dev.host, dev.port, cmd, new BiliRepository.Callback<String>() {
             @Override
             public void onSuccess(String data) {
-                parentDialog.dismiss();
+                if (!isContextAlive(ctx)) return;
+                if (parentDialog.isShowing()) parentDialog.dismiss();
                 if (onCastStarted != null) onCastStarted.run();
                 Toast.makeText(ctx, "已投屏至 " + dev.name, Toast.LENGTH_SHORT).show();
                 showRemoteController(ctx, dev, pin);
@@ -184,6 +196,7 @@ public final class CastSenderDialog {
 
             @Override
             public void onError(String message) {
+                if (!isContextAlive(ctx)) return;
                 Toast.makeText(ctx, "投屏失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -209,11 +222,13 @@ public final class CastSenderDialog {
         repo.getPlayUrlMp4(bvid, cid, qn, new BiliRepository.Callback<String>() {
             @Override
             public void onSuccess(String mp4Url) {
+                if (!isContextAlive(ctx)) return;
                 pushDlnaUrl(ctx, repo, parentDialog, dev, mp4Url, title, onCastStarted);
             }
 
             @Override
             public void onError(String message) {
+                if (!isContextAlive(ctx)) return;
                 Toast.makeText(ctx, "获取投屏地址失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -231,13 +246,15 @@ public final class CastSenderDialog {
         repo.castSendDlna(dev.controlUrl, mediaUrl, title, new BiliRepository.Callback<Boolean>() {
             @Override
             public void onSuccess(Boolean data) {
-                parentDialog.dismiss();
+                if (!isContextAlive(ctx)) return;
+                if (parentDialog.isShowing()) parentDialog.dismiss();
                 if (onCastStarted != null) onCastStarted.run();
                 Toast.makeText(ctx, "已推送至 " + dev.name, Toast.LENGTH_SHORT).show();
             }
 
             @Override
             public void onError(String message) {
+                if (!isContextAlive(ctx)) return;
                 Toast.makeText(ctx, "DLNA 推送失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -328,18 +345,21 @@ public final class CastSenderDialog {
                 .setNegativeButton("关闭遥控", (d, w) -> active[0] = false)
                 .create();
 
-        remoteDialog.setOnDismissListener(d -> active[0] = false);
+        remoteDialog.setOnDismissListener(d -> {
+            active[0] = false;
+            handler.removeCallbacksAndMessages(null);
+        });
         remoteDialog.show();
 
         final Runnable[] statusPoller = new Runnable[1];
         statusPoller[0] = new Runnable() {
             @Override
             public void run() {
-                if (!active[0]) return;
+                if (!active[0] || !remoteDialog.isShowing() || !isContextAlive(ctx)) return;
                 repo.castGetStatus(dev.host, dev.port, new BiliRepository.Callback<BiliModels.TvPlaybackStatus>() {
                     @Override
                     public void onSuccess(BiliModels.TvPlaybackStatus st) {
-                        if (!active[0]) return;
+                        if (!active[0] || !remoteDialog.isShowing() || !isContextAlive(ctx)) return;
                         String state = st.playing ? "播放中" : "已暂停";
                         String dm = st.danmakuEnabled ? "弹幕开" : "弹幕关";
                         tvStatus.setText(String.format(Locale.CHINA,
@@ -351,7 +371,7 @@ public final class CastSenderDialog {
 
                     @Override
                     public void onError(String message) {
-                        if (active[0]) {
+                        if (active[0] && remoteDialog.isShowing() && isContextAlive(ctx)) {
                             handler.postDelayed(statusPoller[0], 2500);
                         }
                     }

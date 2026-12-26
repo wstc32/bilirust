@@ -125,7 +125,7 @@ public final class DanmakuOverlayView extends View {
             merged.add(item);
         }
         for (BiliModels.DanmakuItem item : more) {
-            if (seenIds.add(item.id)) {
+            if (item != null && seenIds.add(item.id)) {
                 merged.add(item);
             }
         }
@@ -238,10 +238,13 @@ public final class DanmakuOverlayView extends View {
 
         // Scale scroll duration slightly on wider landscape screens so speed feels natural across the whole width
         float widthScale = Math.max(1.0f, Math.min(1.45f, width / (380f * getResources().getDisplayMetrics().density)));
-        int scrollDur = Math.round((BASE_SCROLL_DURATION_MS * widthScale) / speedFactor);
-        float lineHeight = textPaint.getTextSize() * 1.44f;
-        float safeBottomY = height * safeZoneRatio;
-        int maxRows = Math.max(3, Math.min(MAX_TRACKS, (int) (safeBottomY / lineHeight)));
+        int scrollDur = Math.max(1000, Math.round((BASE_SCROLL_DURATION_MS * widthScale) / speedFactor));
+        float lineHeight = Math.max(12f, textPaint.getTextSize() * 1.44f);
+        float safeBottomY = Math.max(lineHeight * 3f, height * safeZoneRatio);
+        int maxRows = Math.max(1, Math.min(MAX_TRACKS, (int) (safeBottomY / lineHeight)));
+        if (assignedTracks.size() > 4000) {
+            assignedTracks.clear();
+        }
         long windowStart = curPosMs - scrollDur;
         long windowEnd = curPosMs + 120;
 

@@ -75,16 +75,18 @@ public final class FloatingPlayerWindow {
     @SuppressLint("ClickableViewAccessibility")
     public static boolean show(Context ctx, BiliPlayerController controller,
                                Runnable onReturnToApp, Runnable onClosed) {
-        if (!canDrawOverlays(ctx) || controller == null) return false;
+        if (!canDrawOverlays(ctx) || controller == null || controller.isReleased()) return false;
         dismissActive();
         FloatingPlayerWindow win = new FloatingPlayerWindow(ctx, controller, onReturnToApp, onClosed);
-        win.attach();
+        if (!win.attach()) {
+            return false;
+        }
         activeInstance = win;
         return true;
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private void attach() {
+    private boolean attach() {
         DisplayMetrics dm = appCtx.getResources().getDisplayMetrics();
         float d = dm.density;
         int w = Math.min((int) (256 * d), (int) (dm.widthPixels * 0.72f));
@@ -146,12 +148,12 @@ public final class FloatingPlayerWindow {
         ((FrameLayout) controlsBar).addView(topRow, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
-        btnPlayPause = makeMiniBtn(controller.isPlaying() ? "暂停" : "播放", "播放或暂停", d);
+        btnPlayPause = makeMiniBtn(controller.isPlayWhenReady() ? "暂停" : "播放", "播放或暂停", d);
         btnPlayPause.setTextSize(14f);
         btnPlayPause.setPadding((int) (20 * d), (int) (10 * d), (int) (20 * d), (int) (10 * d));
         btnPlayPause.setOnClickListener(v -> {
             controller.togglePlayPause();
-            btnPlayPause.setText(controller.isPlaying() ? "暂停" : "播放");
+            btnPlayPause.setText(controller.isPlayWhenReady() ? "暂停" : "播放");
             scheduleAutoHide();
         });
         ((FrameLayout) controlsBar).addView(btnPlayPause, new FrameLayout.LayoutParams(
@@ -217,6 +219,7 @@ public final class FloatingPlayerWindow {
         } catch (Throwable ignored) {
             showing = false;
         }
+        return showing;
     }
 
     private void scheduleAutoHide() {

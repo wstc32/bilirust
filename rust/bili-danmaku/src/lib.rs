@@ -147,7 +147,7 @@ pub fn process_danmaku(elems: Vec<DanmakuElem>, cfg: &DanmakuFilterConfig) -> Ve
             let key = normalize_danmaku_key(&e.content);
             if !key.is_empty() {
                 if let Some((prev_time, idx)) = last_seen.get(&key).copied() {
-                    if (e.progress - prev_time).abs() <= cfg.merge_window_ms {
+                    if (e.progress as i64 - prev_time as i64).abs() <= cfg.merge_window_ms.max(0) as i64 {
                         merged[idx].0.repeat_count += 1;
                         if e.weight > merged[idx].1 {
                             merged[idx].1 = e.weight;
@@ -249,6 +249,23 @@ mod tests {
         assert_eq!(out[0].repeat_count, 2);
         assert_eq!(out[1].progress_ms, 25000);
         assert_eq!(out[1].repeat_count, 1);
+    }
+
+    #[test]
+    fn handles_extreme_progress_and_invalid_regex_safely() {
+        let elems = vec![
+            elem(1, i32::MIN, 1, 0xFFFFFF, "edge"),
+            elem(2, i32::MAX, 1, 0xFFFFFF, "edge"),
+            elem(3, -100, 1, 0xFFFFFF, "   "),
+        ];
+        let cfg = DanmakuFilterConfig {
+            block_regexes: vec!["[unclosed_regex".into()],
+            merge_duplicates: true,
+            merge_window_ms: -500,
+            ..Default::default()
+        };
+        let out = process_danmaku(elems, &cfg);
+        assert_eq!(out.len(), 2);
     }
 
     #[test]

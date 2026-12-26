@@ -150,6 +150,9 @@ pub fn encode_grpc_frame<M: Message>(msg: &M, compress_gzip: bool) -> Result<Vec
     Ok(frame)
 }
 
+/// Maximum allowed decompressed size for a single gRPC gzip frame (16 MiB).
+const MAX_GRPC_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+
 /// Decode a 5-byte gRPC frame into a protobuf message.
 pub fn decode_grpc_frame<M: Message + Default>(frame: &[u8]) -> Result<M, ProtoError> {
     if frame.len() < 5 {
@@ -160,18 +163,27 @@ pub fn decode_grpc_frame<M: Message + Default>(frame: &[u8]) -> Result<M, ProtoE
     }
     let compressed = frame[0];
     let len = u32::from_be_bytes([frame[1], frame[2], frame[3], frame[4]]) as usize;
-    if frame.len() < 5 + len {
+    let end = 5usize.checked_add(len).ok_or_else(|| {
+        ProtoError::InvalidFrame(format!("frame length overflow: {}", len))
+    })?;
+    if frame.len() < end {
         return Err(ProtoError::InvalidFrame(format!(
             "truncated frame: expected {}, got {}",
-            5 + len,
+            end,
             frame.len()
         )));
     }
-    let body = &frame[5..5 + len];
+    let body = &frame[5..end];
     if compressed == 1 {
-        let mut decoder = GzDecoder::new(body);
+        let mut decoder = GzDecoder::new(body).take((MAX_GRPC_DECOMPRESSED_BYTES + 1) as u64);
         let mut out = Vec::new();
         decoder.read_to_end(&mut out)?;
+        if out.len() > MAX_GRPC_DECOMPRESSED_BYTES {
+            return Err(ProtoError::InvalidFrame(format!(
+                "decompressed gzip payload exceeds {} bytes limit",
+                MAX_GRPC_DECOMPRESSED_BYTES
+            )));
+        }
         Ok(M::decode(out.as_slice())?)
     } else {
         Ok(M::decode(body)?)
@@ -212,6 +224,30 @@ mod tests {
     fn grpc_frame_rejects_truncated_input() {
         let err = decode_grpc_frame::<DmSegMobileReply>(&[0, 0, 0, 0, 10, 1, 2]);
         assert!(err.is_err());
+    }
+
+    #[test]
+    fn grpc_frame_rejects_u32_max_length_without_overflow() {
+        let err = decode_grpc_frame::<DmSegMobileReply>(&[0, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3]);
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn grpc_frame_rejects_oversized_gzip_bomb() {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+        let chunk = vec![0u8; 1024 * 1024];
+        for _ in 0..17 {
+            encoder.write_all(&chunk).expect("write zeros");
+        }
+        let payload = encoder.finish().expect("finish gzip");
+        let mut frame = Vec::with_capacity(5 + payload.len());
+        frame.push(1u8);
+        frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        frame.extend_from_slice(&payload);
+
+        let err = decode_grpc_frame::<DmSegMobileReply>(&frame);
+        assert!(err.is_err());
+        assert!(err.unwrap_err().to_string().contains("exceeds"));
     }
 
     #[test]

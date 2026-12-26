@@ -237,13 +237,24 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private List<BiliModels.VideoCard> filterBlocked(List<BiliModels.VideoCard> raw) {
         if (raw == null || raw.isEmpty()) return raw;
-        java.util.Set<Long> blocked = UiPrefs.get(this).getBlockedMids();
-        if (blocked.isEmpty()) return raw;
+        UiPrefs prefs = UiPrefs.get(this);
+        java.util.Set<Long> blocked = prefs.getBlockedMids();
+        boolean filterCommerce = prefs.isFilterCommerceEnabled();
+        if (blocked.isEmpty() && !filterCommerce) return raw;
         java.util.List<BiliModels.VideoCard> out = new java.util.ArrayList<>(raw.size());
         for (BiliModels.VideoCard c : raw) {
-            if (c.ownerMid <= 0 || !blocked.contains(c.ownerMid)) out.add(c);
+            if (c == null) continue;
+            if (c.ownerMid > 0 && blocked.contains(c.ownerMid)) continue;
+            if (filterCommerce && isCommerceCard(c)) continue;
+            out.add(c);
         }
         return out;
+    }
+
+    private static boolean isCommerceCard(BiliModels.VideoCard c) {
+        if (c.bvid == null || c.bvid.isEmpty()) return true;
+        String t = c.title != null ? c.title : "";
+        return t.contains("【广告】") || t.contains("[广告]") || t.contains("领券立减") || t.contains("限时特惠");
     }
 
     private void refreshUnreadBadge() {
@@ -257,6 +268,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
             @Override
             public void onSuccess(BiliModels.UnreadCount data) {
+                if (isFinishing() || isDestroyed()) return;
                 if (data != null && data.total > 0) {
                     String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
                     ((TextView) v).setText("消息中心 (" + badge + ")");
@@ -298,6 +310,8 @@ public final class TabletMainActivity extends AppCompatActivity {
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
             if (i > 0) lp.setMarginStart((int) (8 * d));
             tv.setOnClickListener(v -> {
+                viewingSearch = false;
+                viewingMineSublist = false;
                 selectedRegionRid = r.rid;
                 regionPage = 1;
                 rebuildTabletRegions();
@@ -387,7 +401,10 @@ public final class TabletMainActivity extends AppCompatActivity {
         BiliModels.AccountSession saved = repo.getSavedSession();
         if (saved != null && saved.sessdata != null && !saved.sessdata.isEmpty()) {
             repo.refreshProfile(new BiliRepository.Callback<BiliModels.AccountSession>() {
-                @Override public void onSuccess(BiliModels.AccountSession data) { refreshAccountUi(); }
+                @Override public void onSuccess(BiliModels.AccountSession data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    refreshAccountUi();
+                }
                 @Override public void onError(String message) {}
             });
         }
@@ -465,6 +482,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
             @Override
             public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (isFinishing() || isDestroyed()) return;
                 if (folders == null || folders.isEmpty()) return;
                 String[] names = new String[folders.size()];
                 for (int i = 0; i < folders.size(); i++) names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
@@ -637,12 +655,14 @@ public final class TabletMainActivity extends AppCompatActivity {
     private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoCallback =
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     List<BiliModels.VideoCard> filtered = currentListMode == org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED
                             ? filterBlocked(data) : data;
                     videoAdapter.setItems(filtered);
                 }
                 @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     Toast.makeText(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
@@ -651,10 +671,12 @@ public final class TabletMainActivity extends AppCompatActivity {
     private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveCallback =
             new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
                 @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     liveAdapter.setItems(data);
                 }
                 @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     Toast.makeText(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
@@ -663,6 +685,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoAppendCallback =
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
                     loadingMore = false;
                     List<BiliModels.VideoCard> filtered = currentListMode == org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED
                             ? filterBlocked(data) : data;
@@ -674,6 +697,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveAppendCallback =
             new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
                 @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
                     loadingMore = false;
                     liveAdapter.appendItems(data);
                 }

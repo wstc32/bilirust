@@ -52,6 +52,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private int currentQn = 80;
     private int currentAudioId = 0;
     private BiliModels.PlayStreamInfo lastStream;
+    private List<BiliModels.VideoPage> videoPages;
+    private TextView btnTvPages;
+    private long lastCastStatusSyncMs = 0L;
+    private boolean lastCastPlayingState = false;
     private boolean pollingCast = true;
 
     private final Runnable hideOsdRunnable = () -> {
@@ -64,10 +68,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private final Runnable castPollLoop = new Runnable() {
         @Override
         public void run() {
-            if (!pollingCast) return;
+            if (!pollingCast || isFinishing() || isDestroyed()) return;
             repo.tvReceiverPollCommand(new BiliRepository.Callback<BiliModels.CastCommand>() {
                 @Override
                 public void onSuccess(BiliModels.CastCommand cmd) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (cmd != null && cmd.cmd != null) handleRemoteCommand(cmd);
                 }
                 @Override public void onError(String message) {}
@@ -105,11 +110,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         btnTvQuality.setOnClickListener(v -> openQualitySheet());
         btnTvDanmaku.setOnClickListener(v -> {
-            if (liveRoomId > 0) return;
-            boolean next = !danmakuView.isDanmakuEnabled();
-            danmakuView.setDanmakuEnabled(next);
-            repo.setDanmakuEnabled(next);
-            btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
+            toggleDanmaku();
             showOsdBriefly();
         });
         currentSpeed = prefs.getSavedSpeed();
@@ -135,11 +136,34 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 },
                 target -> {
                     Intent ni = new Intent(this, TvPlayerActivity.class);
-                    if (target.liveRoomId > 0) ni.putExtra("live_room_id", target.liveRoomId);
-                    else ni.putExtra("bvid", target.bvid);
+                    if (target.liveRoomId > 0) {
+                        ni.putExtra("live_room_id", target.liveRoomId);
+                    } else {
+                        ni.putExtra("bvid", target.bvid);
+                        if (target.startMs > 0) ni.putExtra("pos_ms", target.startMs);
+                    }
                     startActivity(ni);
                     finish();
                 }));
+
+        // Dynamically add multi-P episode button inside OSD bottom chin (visible when pages.size() > 1)
+        if (osdBottomChin instanceof android.view.ViewGroup && btnTvJump != null && btnTvJump.getParent() instanceof android.widget.LinearLayout) {
+            android.widget.LinearLayout chinRow = (android.widget.LinearLayout) btnTvJump.getParent();
+            float d = getResources().getDisplayMetrics().density;
+            btnTvPages = new TextView(this);
+            btnTvPages.setText("选集");
+            btnTvPages.setTextColor(0xFFFFFFFF);
+            btnTvPages.setTextSize(13f);
+            btnTvPages.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+            btnTvPages.setPadding((int) (14 * d), (int) (7 * d), (int) (14 * d), (int) (7 * d));
+            btnTvPages.setFocusable(true);
+            btnTvPages.setVisibility(View.GONE);
+            btnTvPages.setOnClickListener(v -> showEpisodeSelector());
+            android.widget.LinearLayout.LayoutParams plp = new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.setMarginStart((int) (10 * d));
+            chinRow.addView(btnTvPages, plp);
+        }
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
         heatmapView.setVisibility(View.GONE);
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
@@ -159,21 +183,35 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
         controller.setSponsorBlockEnabled(repo.isSponsorBlockEnabled());
+        controller.setSpeed(currentSpeed);
         controller.setListener(new BiliPlayerController.Listener() {
             @Override
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
+                if (isFinishing() || isDestroyed()) return;
                 Toast.makeText(TvPlayerActivity.this, "已自动跳过推广片段", Toast.LENGTH_SHORT).show();
             }
             @Override
+            public void onPlaybackError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+            @Override
             public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {
-                BiliModels.TvPlaybackStatus st = new BiliModels.TvPlaybackStatus();
-                st.bvid = bvid != null ? bvid : "";
-                st.title = tvTitle.getText().toString();
-                st.posMs = posMs;
-                st.durationMs = durationMs;
-                st.playing = isPlaying;
-                st.danmakuEnabled = danmakuView.isDanmakuEnabled();
-                repo.tvReceiverUpdateStatus(st);
+                if (isFinishing() || isDestroyed()) return;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (isPlaying != lastCastPlayingState || now - lastCastStatusSyncMs >= 1000L) {
+                    lastCastPlayingState = isPlaying;
+                    lastCastStatusSyncMs = now;
+                    BiliModels.TvPlaybackStatus st = new BiliModels.TvPlaybackStatus();
+                    st.bvid = bvid != null ? bvid : "";
+                    st.title = tvTitle.getText().toString();
+                    st.posMs = posMs;
+                    st.durationMs = durationMs;
+                    st.playing = isPlaying;
+                    st.danmakuEnabled = danmakuView.isDanmakuEnabled();
+                    st.qn = currentQn;
+                    repo.tvReceiverUpdateStatus(st);
+                }
                 if (miniProgressBar != null && durationMs > 0) {
                     miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
                 }
@@ -182,7 +220,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
             public void onDanmakuSegmentNeeded(int segmentIndex) {
                 if (liveRoomId <= 0 && currentAid > 0 && currentCid > 0) {
                     repo.getDanmaku(currentAid, currentCid, segmentIndex, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
-                        @Override public void onSuccess(List<BiliModels.DanmakuItem> data) { danmakuView.appendDanmakuList(data); }
+                        @Override public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                            if (isFinishing() || isDestroyed()) return;
+                            danmakuView.appendDanmakuList(data);
+                        }
                         @Override public void onError(String message) {}
                     });
                 }
@@ -237,46 +278,115 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void loadLive(long roomId) {
+        if (btnTvPages != null) btnTvPages.setVisibility(View.GONE);
         repo.getLivePlayUrl(roomId, 10000, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) { controller.playLiveStream(stream); }
-            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show(); }
+            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                if (isFinishing() || isDestroyed()) return;
+                controller.playLiveStream(stream);
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
+            }
         });
     }
 
     private void loadVideo(long seekMs) {
+        final long effectiveSeekMs = seekMs > 0 ? seekMs : prefs.getVideoProgress(bvid);
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
+                if (isFinishing() || isDestroyed()) return;
                 currentAid = detail.aid;
-                currentCid = detail.cid;
+                long targetCid = currentCid > 0 ? currentCid : detail.cid;
+                currentCid = targetCid;
+                videoPages = detail.pages;
+                if (btnTvPages != null) {
+                    boolean multiP = videoPages != null && videoPages.size() > 1;
+                    btnTvPages.setVisibility(multiP ? View.VISIBLE : View.GONE);
+                    if (multiP) btnTvPages.setText("选集 (" + videoPages.size() + "P)");
+                }
                 tvTitle.setText(detail.title);
                 controller.resetDanmakuSegments();
-                fetchPlayUrl(detail.cid, seekMs);
-                repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                controller.setSpeed(currentSpeed);
+                fetchPlayUrl(targetCid, effectiveSeekMs);
+                repo.getDanmaku(detail.aid, targetCid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
                     @Override
                     public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                        if (isFinishing() || isDestroyed()) return;
                         danmakuView.setDanmakuList(data);
                         heatmapView.setDanmakuData(data, detail.duration * 1000L);
                     }
                     @Override public void onError(String message) {}
                 });
+                if (repo.isSponsorBlockEnabled()) {
+                    repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
+                        @Override
+                        public void onSuccess(List<BiliModels.SponsorSegment> segs) {
+                            if (isFinishing() || isDestroyed()) return;
+                            controller.setSponsorSegments(segs);
+                        }
+                        @Override public void onError(String message) {}
+                    });
+                }
             }
-            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show(); }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show();
+            }
         });
+    }
+
+    private void showEpisodeSelector() {
+        if (videoPages == null || videoPages.size() <= 1) return;
+        showOsdBriefly();
+        String[] labels = new String[videoPages.size()];
+        int checked = 0;
+        for (int i = 0; i < videoPages.size(); i++) {
+            BiliModels.VideoPage p = videoPages.get(i);
+            labels[i] = "P" + p.page + "  " + (p.part != null && !p.part.isEmpty() ? p.part : ("分P " + p.page));
+            if (p.cid == currentCid) checked = i;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("选择分P")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    BiliModels.VideoPage chosen = videoPages.get(which);
+                    currentCid = chosen.cid;
+                    controller.resetDanmakuSegments();
+                    fetchPlayUrl(chosen.cid, 0L);
+                    if (currentAid > 0) {
+                        repo.getDanmaku(currentAid, chosen.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                            @Override public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                                if (isFinishing() || isDestroyed()) return;
+                                danmakuView.setDanmakuList(data);
+                            }
+                            @Override public void onError(String message) {}
+                        });
+                    }
+                    Toast.makeText(this, "已切换到 " + labels[which], Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void fetchPlayUrl(long cid, long seekMs) {
         repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
+                if (isFinishing() || isDestroyed()) return;
                 lastStream = stream;
                 if (stream.quality > 0) {
                     currentQn = stream.quality;
                     btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
                 }
                 controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+                controller.setSpeed(currentSpeed);
             }
-            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show(); }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show();
+            }
         });
     }
 
@@ -318,6 +428,15 @@ public final class TvPlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void toggleDanmaku() {
+        if (liveRoomId > 0) return;
+        boolean next = !danmakuView.isDanmakuEnabled();
+        danmakuView.setDanmakuEnabled(next);
+        repo.setDanmakuEnabled(next);
+        if (btnTvDanmaku != null) btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
+        Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+    }
+
     private void handleRemoteCommand(BiliModels.CastCommand cmd) {
         showOsdBriefly();
         switch (cmd.cmd) {
@@ -328,6 +447,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     currentCid = cmd.cid;
                     currentQn = cmd.qn > 0 ? cmd.qn : 80;
                     danmakuView.setDanmakuEnabled(cmd.danmaku);
+                    if (btnTvDanmaku != null) btnTvDanmaku.setText(cmd.danmaku ? "弹幕：开" : "弹幕：关");
                     loadVideo(cmd.posMs);
                 }
                 break;
@@ -335,13 +455,45 @@ public final class TvPlayerActivity extends AppCompatActivity {
             case "resume": controller.play(); break;
             case "seek": if (liveRoomId <= 0) controller.seekTo(cmd.posMs); break;
             case "seek_delta": if (liveRoomId <= 0) controller.seekBy(cmd.posMs); break;
-            case "toggle_danmaku": if (liveRoomId <= 0) danmakuView.setDanmakuEnabled(!danmakuView.isDanmakuEnabled()); break;
+            case "toggle_danmaku": toggleDanmaku(); break;
             case "stop": finish(); break;
         }
     }
 
+    private boolean isFocusInsideOsdChin() {
+        if (osdBottomChin == null || osdBottomChin.getVisibility() != View.VISIBLE) return false;
+        View focused = getCurrentFocus();
+        if (focused == null) return false;
+        android.view.ViewParent p = focused.getParent();
+        while (p instanceof View) {
+            if (p == osdBottomChin) return true;
+            p = p.getParent();
+        }
+        return focused == osdBottomChin;
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        boolean osdVisible = osdBottomChin != null && osdBottomChin.getVisibility() == View.VISIBLE;
+        boolean osdFocused = isFocusInsideOsdChin();
+
+        // Allow D-Pad navigation & click when user is interacting with OSD bottom chin controls
+        if (osdVisible && osdFocused) {
+            showOsdBriefly();
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                    || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                return super.onKeyDown(keyCode, event);
+            }
+        }
+
+        // Pressing DPAD_DOWN when OSD is hidden brings up OSD and focuses the bottom control bar
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !osdFocused) {
+            showOsdBriefly();
+            if (btnTvQuality != null) btnTvQuality.requestFocus();
+            return true;
+        }
+
         showOsdBriefly();
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
@@ -359,9 +511,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             return true;
         }
         if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) && liveRoomId <= 0) {
-            boolean next = !danmakuView.isDanmakuEnabled();
-            danmakuView.setDanmakuEnabled(next);
-            Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+            toggleDanmaku();
             return true;
         }
         if ((keyCode == KeyEvent.KEYCODE_BUTTON_Y || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_SETTINGS) && liveRoomId <= 0) {

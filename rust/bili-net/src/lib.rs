@@ -1859,8 +1859,12 @@ impl BiliClient {
             };
             self.set_session(session.clone()).await;
             if let Ok(nav) = self.fetch_nav_profile().await {
-                session.uname = nav.0;
-                session.face = nav.1;
+                if !nav.0.is_empty() {
+                    session.uname = nav.0;
+                }
+                if !nav.1.is_empty() {
+                    session.face = nav.1;
+                }
                 self.set_session(session.clone()).await;
             }
             return Ok(QrPollResult {
@@ -1880,7 +1884,7 @@ impl BiliClient {
     }
 
     async fn fetch_nav_profile(&self) -> Result<(String, String), NetError> {
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self
             .http
             .get("https://api.bilibili.com/x/web-interface/nav")
@@ -2026,12 +2030,16 @@ fn extract_cookie_val(header: &str, name: &str) -> Option<String> {
 
 fn extract_bvid_from_str(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
-    for i in 0..bytes.len().saturating_sub(11) {
+    if bytes.len() < 12 {
+        return None;
+    }
+    for i in 0..=bytes.len() - 12 {
         if bytes[i] == b'B' && bytes[i + 1] == b'V' && bytes[i + 2] == b'1' {
-            let end = (i + 12).min(bytes.len());
-            let cand = &s[i..end];
-            if cand.len() == 12 && cand.chars().all(|c| c.is_ascii_alphanumeric()) {
-                return Some(cand.to_string());
+            let slice = &bytes[i..i + 12];
+            if slice.iter().all(|b| b.is_ascii_alphanumeric()) {
+                if let Ok(cand) = std::str::from_utf8(slice) {
+                    return Some(cand.to_string());
+                }
             }
         }
     }
@@ -2281,8 +2289,10 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
     let mut hls_fmp4_urls: Vec<String> = Vec::new();
     let mut hls_ts_urls: Vec<String> = Vec::new();
     let mut flv_urls: Vec<String> = Vec::new();
+    let mut hls_fmp4_qn: Option<i32> = None;
+    let mut hls_ts_qn: Option<i32> = None;
+    let mut flv_qn: Option<i32> = None;
     let mut accept_qn: Vec<i32> = Vec::new();
-    let mut current_qn = req_qn;
 
     for stream in streams {
         let protocol_name = stream["protocol_name"].as_str().unwrap_or("");
@@ -2297,9 +2307,7 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
                 continue;
             };
             for codec in codecs {
-                if let Some(q) = codec["current_qn"].as_i64() {
-                    current_qn = q as i32;
-                }
+                let codec_qn = codec["current_qn"].as_i64().map(|q| q as i32);
                 if let Some(arr) = codec["accept_qn"].as_array() {
                     for v in arr {
                         if let Some(q) = v.as_i64() {
@@ -2326,11 +2334,20 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
                     let full = format!("{}{}{}", host, base_url, extra);
                     if is_hls_proto || base_url.contains(".m3u8") {
                         if is_fmp4 {
+                            if hls_fmp4_qn.is_none() {
+                                hls_fmp4_qn = codec_qn;
+                            }
                             hls_fmp4_urls.push(full);
                         } else {
+                            if hls_ts_qn.is_none() {
+                                hls_ts_qn = codec_qn;
+                            }
                             hls_ts_urls.push(full);
                         }
                     } else {
+                        if flv_qn.is_none() {
+                            flv_qn = codec_qn;
+                        }
                         flv_urls.push(full);
                     }
                 }
@@ -2342,6 +2359,14 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
     if accept_qn.is_empty() {
         accept_qn = vec![10000, 400, 250, 150];
     }
+
+    let chosen_qn = if !hls_fmp4_urls.is_empty() {
+        hls_fmp4_qn.unwrap_or(req_qn)
+    } else if !hls_ts_urls.is_empty() {
+        hls_ts_qn.unwrap_or(req_qn)
+    } else {
+        flv_qn.unwrap_or(req_qn)
+    };
 
     let mut ordered_hls = hls_fmp4_urls;
     ordered_hls.extend(hls_ts_urls);
@@ -2361,7 +2386,7 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
         backup_urls: chosen,
         is_hls,
         is_portrait,
-        qn: current_qn,
+        qn: chosen_qn,
         accept_qn,
         referer: format!("https://live.bilibili.com/{}", room_id),
         user_agent: DEFAULT_UA.to_string(),
@@ -2839,6 +2864,57 @@ mod tests {
         assert_eq!(sub.items.len(), 1);
         assert!(!sub.is_end);
         assert_eq!(sub.next_offset, "2");
+    }
+
+    #[test]
+    fn extract_bvid_handles_utf8_cjk_and_emoji_without_panic() {
+        // Multi-byte UTF-8 boundary right inside a false "BV1" prefix
+        assert_eq!(extract_bvid_from_str("BV1中文测试🎉🚀"), None);
+        assert_eq!(extract_bvid_from_str("前缀BV1🔥视频BV1xx411c7mD结尾"), Some("BV1xx411c7mD".into()));
+        assert_eq!(extract_bvid_from_str("BV1short"), None);
+        assert_eq!(extract_bvid_from_str("BV1xx411c7mD"), Some("BV1xx411c7mD".into()));
+    }
+
+    #[test]
+    fn live_stream_parser_uses_chosen_codec_qn() {
+        let json = serde_json::json!({
+            "data": {
+                "is_portrait": false,
+                "playurl_info": {
+                    "playurl": {
+                        "stream": [
+                            {
+                                "protocol_name": "http_hls",
+                                "format": [{
+                                    "format_name": "fmp4",
+                                    "codec": [{
+                                        "current_qn": 10000,
+                                        "accept_qn": [10000, 400],
+                                        "base_url": "/live/master.m3u8",
+                                        "url_info": [{ "host": "https://hls.example.com", "extra": "?k=1" }]
+                                    }]
+                                }]
+                            },
+                            {
+                                "protocol_name": "http_stream",
+                                "format": [{
+                                    "format_name": "flv",
+                                    "codec": [{
+                                        "current_qn": 150,
+                                        "accept_qn": [150],
+                                        "base_url": "/live/stream.flv",
+                                        "url_info": [{ "host": "https://flv.example.com", "extra": "" }]
+                                    }]
+                                }]
+                            }
+                        ]
+                    }
+                }
+            }
+        });
+        let info = parse_live_stream_info(12345, 400, &json).expect("live parse");
+        assert!(info.is_hls);
+        assert_eq!(info.qn, 10000, "must preserve chosen HLS fMP4 current_qn, not later FLV qn");
     }
 
     #[tokio::test]

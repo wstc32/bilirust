@@ -51,6 +51,7 @@ public final class BiliModels {
     public static final class DashTrack {
         public int id;
         public String baseUrl = "";
+        public final List<String> backupUrls = new ArrayList<>();
         public long bandwidth;
         public String mimeType = "";
         public String codecs = "";

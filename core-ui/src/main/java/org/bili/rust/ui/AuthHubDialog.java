@@ -148,10 +148,16 @@ public final class AuthHubDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final boolean[] qrActive = {true};
-        dialog.setOnDismissListener(di -> qrActive[0] = false);
+        final int[] qrPollToken = {0};
+        final Handler qrHandler = new Handler(Looper.getMainLooper());
+        dialog.setOnDismissListener(di -> {
+            qrActive[0] = false;
+            qrPollToken[0]++;
+            qrHandler.removeCallbacksAndMessages(null);
+        });
 
         if (!loggedIn) {
-            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive);
+            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive, qrPollToken, qrHandler);
         } else {
             buildLoggedInAccountCard(ctx, body, repo, cur, anon, d, ultraCompact, dialog, onSuccess);
         }
@@ -169,7 +175,8 @@ public final class AuthHubDialog {
     private static void buildGuestSegmentedLogin(
             Context ctx, LinearLayout body, BiliRepository repo, boolean anon,
             float d, boolean ultraCompact, Dialog dialog,
-            QrLoginDialog.OnLoginSuccess onSuccess, boolean[] qrActive) {
+            QrLoginDialog.OnLoginSuccess onSuccess, boolean[] qrActive,
+            int[] qrPollToken, Handler handler) {
         // Segmented Tabs: 密码/短信 | 扫码 | Cookie
         LinearLayout tabRow = new LinearLayout(ctx);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -257,30 +264,35 @@ public final class AuthHubDialog {
         qrBtns.setOrientation(LinearLayout.HORIZONTAL);
         final String[] currentUrl = {""};
         final boolean[] qrLoaded = {false};
-        Handler handler = new Handler(Looper.getMainLooper());
         Runnable[] loadQrRef = new Runnable[1];
         loadQrRef[0] = () -> {
+            if (!dialog.isShowing()) return;
+            qrActive[0] = true;
+            final int myToken = ++qrPollToken[0];
+            handler.removeCallbacksAndMessages(null);
             qrStatus.setText("正在获取官方二维码...");
             repo.qrGenerate(new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
                 @Override
                 public void onSuccess(BiliModels.QrCodeInfo qr) {
-                    if (!qrActive[0]) return;
+                    if (!qrActive[0] || !dialog.isShowing() || qrPollToken[0] != myToken) return;
                     currentUrl[0] = qr.url;
                     qrStatus.setText("请使用哔哩哔哩手机端扫码");
                     repo.qrRenderMatrix(qr.url, new BiliRepository.Callback<BiliModels.QrMatrix>() {
                         @Override
                         public void onSuccess(BiliModels.QrMatrix m) {
-                            if (!qrActive[0] || m == null || m.size <= 0) return;
+                            if (!qrActive[0] || !dialog.isShowing() || qrPollToken[0] != myToken || m == null || m.size <= 0) return;
                             Bitmap bmp = QrLoginDialog.renderQrBitmap(m);
                             if (bmp != null) qrImg.setImageBitmap(bmp);
                         }
                         @Override public void onError(String message) {}
                     });
-                    QrLoginDialog.pollLoop(repo, handler, qr.qrcodeKey, qrStatus, qrActive, dialog, onSuccess);
+                    QrLoginDialog.pollLoop(repo, handler, qr.qrcodeKey, qrStatus, qrActive, qrPollToken, myToken, dialog, onSuccess);
                 }
                 @Override
                 public void onError(String message) {
-                    if (qrActive[0]) qrStatus.setText("获取失败，点击刷新重试");
+                    if (qrActive[0] && dialog.isShowing() && qrPollToken[0] == myToken) {
+                        qrStatus.setText("获取失败，点击刷新重试");
+                    }
                 }
             });
         };
@@ -346,7 +358,7 @@ public final class AuthHubDialog {
                 public void onSuccess(BiliModels.AccountSession data) {
                     Toast.makeText(ctx, "登录成功：" + (data.uname != null && !data.uname.isEmpty() ? data.uname : "已同步"), Toast.LENGTH_SHORT).show();
                     if (onSuccess != null) onSuccess.onSuccess(data);
-                    dialog.dismiss();
+                    if (dialog.isShowing()) dialog.dismiss();
                 }
                 @Override
                 public void onError(String message) {
@@ -522,6 +534,15 @@ public final class AuthHubDialog {
         wv.loadUrl("https://passport.bilibili.com/h5-app/passport/login");
         root.addView(wv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        dialog.setOnDismissListener(di -> {
+            try {
+                wv.stopLoading();
+                wv.setWebViewClient(new WebViewClient());
+                root.removeView(wv);
+                wv.removeAllViews();
+                wv.destroy();
+            } catch (Throwable ignored) {}
+        });
         dialog.setContentView(root);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -553,12 +574,14 @@ public final class AuthHubDialog {
             public void onSuccess(BiliModels.AccountSession data) {
                 Toast.makeText(ctx, "登录成功：" + data.uname, Toast.LENGTH_SHORT).show();
                 if (onSuccess != null) onSuccess.onSuccess(data);
-                dialog.dismiss();
+                if (dialog.isShowing()) dialog.dismiss();
             }
             @Override
             public void onError(String message) {
                 synced[0] = false;
-                Toast.makeText(ctx, "同步登录态失败: " + message, Toast.LENGTH_SHORT).show();
+                if (dialog.isShowing()) {
+                    Toast.makeText(ctx, "同步登录态失败: " + message, Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }
@@ -628,7 +651,7 @@ public final class AuthHubDialog {
                 @Override
                 public void onSuccess(String data) {
                     Toast.makeText(ctx, data, Toast.LENGTH_LONG).show();
-                    dialog.dismiss();
+                    if (dialog.isShowing()) dialog.dismiss();
                 }
                 @Override public void onError(String message) { Toast.makeText(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show(); }
             });

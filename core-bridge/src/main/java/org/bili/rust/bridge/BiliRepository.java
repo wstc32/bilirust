@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class BiliRepository {
     public interface Callback<T> {
@@ -29,6 +30,8 @@ public final class BiliRepository {
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
+    private final Object nativeSessionLock = new Object();
+    private final AtomicLong sessionEpoch = new AtomicLong(0);
 
     private BiliRepository(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -49,12 +52,15 @@ public final class BiliRepository {
     private void restoreState() {
         final String saved = prefs.getString(KEY_SESSION, "");
         final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
+        final long capturedEpoch = sessionEpoch.get();
         executor.execute(() -> {
             try {
-                if (saved != null && !saved.isEmpty()) {
-                    BiliNative.nativeSetSession(saved);
+                synchronized (nativeSessionLock) {
+                    if (sessionEpoch.get() == capturedEpoch && saved != null && !saved.isEmpty()) {
+                        BiliNative.nativeSetSession(saved);
+                    }
+                    BiliNative.nativeSetIncognito(incognito);
                 }
-                BiliNative.nativeSetIncognito(incognito);
             } catch (Throwable ignored) {
             }
         });
@@ -96,6 +102,13 @@ public final class BiliRepository {
     }
 
     public void saveSession(BiliModels.AccountSession session) {
+        final String json = persistSessionToPrefs(session);
+        if (json == null) return;
+        final long myEpoch = sessionEpoch.incrementAndGet();
+        executor.execute(() -> applyNativeSessionIfLatest(json, myEpoch));
+    }
+
+    private String persistSessionToPrefs(BiliModels.AccountSession session) {
         try {
             JSONObject obj = new JSONObject();
             obj.put("mid", session.mid);
@@ -107,14 +120,24 @@ public final class BiliRepository {
             obj.put("buvid3", session.buvid3);
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
-            executor.execute(() -> BiliNative.nativeSetSession(json));
+            return json;
         } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void applyNativeSessionIfLatest(String json, long myEpoch) {
+        synchronized (nativeSessionLock) {
+            if (sessionEpoch.get() == myEpoch) {
+                BiliNative.nativeSetSession(json);
+            }
         }
     }
 
     public void clearSession() {
         prefs.edit().remove(KEY_SESSION).apply();
-        executor.execute(() -> BiliNative.nativeSetSession("{}"));
+        final long myEpoch = sessionEpoch.incrementAndGet();
+        executor.execute(() -> applyNativeSessionIfLatest("{}", myEpoch));
     }
 
     public void getVersion(Callback<String> cb) {
@@ -446,10 +469,20 @@ public final class BiliRepository {
             s.biliJct = biliJct != null ? biliJct : "";
             s.dedeUserid = dedeUserId != null ? dedeUserId : "";
             try { s.mid = Long.parseLong(s.dedeUserid); } catch (Exception ignored) {}
-            saveSession(s);
+            String initialJson = persistSessionToPrefs(s);
+            if (initialJson != null) {
+                long epoch1 = sessionEpoch.incrementAndGet();
+                applyNativeSessionIfLatest(initialJson, epoch1);
+            }
             JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
             BiliModels.AccountSession full = parseSession(o);
-            if (full.mid > 0) saveSession(full);
+            if (full.mid > 0) {
+                String fullJson = persistSessionToPrefs(full);
+                if (fullJson != null) {
+                    long epoch2 = sessionEpoch.incrementAndGet();
+                    applyNativeSessionIfLatest(fullJson, epoch2);
+                }
+            }
             return full;
         }, cb);
     }
@@ -574,13 +607,27 @@ public final class BiliRepository {
         return info;
     }
 
-    private static void parseDashArray(JSONArray arr, List<BiliModels.DashTrack> out) throws Exception {
+    static void parseDashArray(JSONArray arr, List<BiliModels.DashTrack> out) throws Exception {
         if (arr == null) return;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject t = arr.getJSONObject(i);
             BiliModels.DashTrack dt = new BiliModels.DashTrack();
             dt.id = t.optInt("id");
             dt.baseUrl = t.optString("base_url");
+            if (dt.baseUrl.isEmpty()) {
+                dt.baseUrl = t.optString("baseUrl");
+            }
+            JSONArray backups = t.optJSONArray("backup_urls");
+            if (backups == null) backups = t.optJSONArray("backupUrl");
+            if (backups == null) backups = t.optJSONArray("backup_url");
+            if (backups != null) {
+                for (int j = 0; j < backups.length(); j++) {
+                    String u = backups.optString(j, "");
+                    if (!u.isEmpty() && !u.equals(dt.baseUrl) && !dt.backupUrls.contains(u)) {
+                        dt.backupUrls.add(u);
+                    }
+                }
+            }
             dt.bandwidth = t.optLong("bandwidth");
             dt.mimeType = t.optString("mime_type");
             dt.codecs = t.optString("codecs");

@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -23,7 +24,9 @@ import java.util.concurrent.Executors;
  * and circular avatar cropping (with hdslb CDN small-avatar optimization).
  */
 public final class ImageLoader {
-    private static final int CACHE_KB = (int) (Runtime.getRuntime().maxMemory() / 1024 / 12);
+    private static final int MAX_CACHE_KB = 48 * 1024;
+    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+    private static final int CACHE_KB = Math.min(MAX_CACHE_KB, (int) (Runtime.getRuntime().maxMemory() / 1024 / 12));
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(Math.max(4096, CACHE_KB)) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
@@ -94,7 +97,7 @@ public final class ImageLoader {
         });
     }
 
-    private static Bitmap fetchBitmap(String urlStr, boolean needAlpha) {
+    private static Bitmap fetchBitmap(String urlStr, boolean circle) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -103,16 +106,46 @@ public final class ImageLoader {
             conn.setRequestProperty("Referer", "https://www.bilibili.com/");
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
             try (InputStream is = conn.getInputStream()) {
+                byte[] bytes = readBoundedBytes(is, MAX_IMAGE_BYTES);
+                if (bytes == null || bytes.length == 0) return null;
+
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+                int maxDim = circle ? 256 : 1280;
+                int sample = 1;
+                while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+                    sample *= 2;
+                }
+
                 BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
                 // Always decode ARGB_8888 to avoid 16-bit RGB_565 color banding on large screens
                 opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                return BitmapFactory.decodeStream(is, null, opts);
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static byte[] readBoundedBytes(InputStream is, int maxBytes) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            total += n;
+            if (total > maxBytes) {
+                return null;
+            }
+            bos.write(buf, 0, n);
+        }
+        return bos.toByteArray();
     }
 
     private static Bitmap cropCircle(Bitmap src) {

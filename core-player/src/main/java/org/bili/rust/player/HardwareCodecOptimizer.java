@@ -108,7 +108,8 @@ public final class HardwareCodecOptimizer {
         return new DeviceCodecProfile(family, raw.trim(), hwAvc, hwHevc, safeAv1, preferAsync, preferAvc);
     }
 
-    private static SocFamily detectSoc(String raw) {
+    static SocFamily detectSoc(String raw) {
+        if (raw == null) return SocFamily.GENERIC;
         if (raw.contains("unisoc") || raw.contains("sprd") || raw.contains("ums")
                 || raw.contains("sp98") || raw.contains("sc98") || raw.contains("tiger")
                 || raw.contains("t606") || raw.contains("t610") || raw.contains("t612")
@@ -122,12 +123,17 @@ public final class HardwareCodecOptimizer {
                 || raw.contains("taro") || raw.contains("lahaina")) {
             return SocFamily.QUALCOMM;
         }
-        if (raw.contains("mediatek") || raw.contains("mt69") || raw.contains("mt689")
-                || raw.contains("mt688") || raw.contains("dimensity")) {
+        // Match mid/low-end MediaTek SoCs BEFORE broad "mediatek" / flagship rules
+        if (raw.contains("helio") || raw.contains("mt67") || raw.contains("mt6833")
+                || raw.contains("mt6853") || raw.contains("mt6855") || raw.contains("mt6873")
+                || raw.contains("mt6877") || raw.contains("mt81") || raw.contains("mt87")) {
+            return SocFamily.MEDIATEK_MID_LOW;
+        }
+        if (raw.contains("mt69") || raw.contains("mt689") || raw.contains("mt688")
+                || raw.contains("dimensity")) {
             return SocFamily.MEDIATEK_FLAGSHIP;
         }
-        if (raw.contains("mt67") || raw.contains("mt68") || raw.contains("mt81")
-                || raw.contains("mt87") || raw.contains("helio") || raw.contains("mtk")) {
+        if (raw.contains("mediatek") || raw.contains("mt68") || raw.contains("mtk")) {
             return SocFamily.MEDIATEK_MID_LOW;
         }
         if (raw.contains("kirin") || raw.contains("hisilicon") || raw.contains("hi36") || raw.contains("hi62")

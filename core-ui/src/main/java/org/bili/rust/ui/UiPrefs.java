@@ -98,6 +98,8 @@ public final class UiPrefs {
     public float getSavedSpeed() { return sp.getFloat("saved_speed", 1.0f); }
     public void setSavedSpeed(float s) { sp.edit().putFloat("saved_speed", s).apply(); }
 
+    private static final int MAX_PROGRESS_ENTRIES = 200;
+
     public long getVideoProgress(String bvid) {
         if (bvid == null || bvid.isEmpty()) return 0L;
         return sp.getLong("prog_" + bvid, 0L);
@@ -105,7 +107,27 @@ public final class UiPrefs {
 
     public void saveVideoProgress(String bvid, long posMs) {
         if (bvid == null || bvid.isEmpty() || posMs < 3000L) return;
-        sp.edit().putLong("prog_" + bvid, posMs).apply();
+        String cleanKey = bvid.trim().replace(",", "");
+        if (cleanKey.isEmpty()) return;
+        String rawIndex = sp.getString("prog_keys_v1", "");
+        java.util.LinkedList<String> keys = new java.util.LinkedList<>();
+        if (rawIndex != null && !rawIndex.isEmpty()) {
+            for (String k : rawIndex.split(",")) {
+                if (!k.isEmpty() && !k.equals(cleanKey)) keys.add(k);
+            }
+        }
+        keys.addFirst(cleanKey);
+        SharedPreferences.Editor ed = sp.edit().putLong("prog_" + cleanKey, posMs);
+        while (keys.size() > MAX_PROGRESS_ENTRIES) {
+            String evicted = keys.removeLast();
+            ed.remove("prog_" + evicted);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < keys.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(keys.get(i));
+        }
+        ed.putString("prog_keys_v1", sb.toString()).apply();
     }
 
     // Search history (ordered newest first, up to 12 items)

@@ -245,15 +245,29 @@ public final class SettingsCenterDialog {
                         });
                 addChoiceRow(ctx, host, "弹幕安全区占比", Math.round(prefs.getDanmakuSafeZone() * 100) + "%",
                         "底部区域永久避让双语字幕与进度条", d, tv -> {
+                            float[] vals = {0.55f, 0.72f, 0.85f};
                             float cur = prefs.getDanmakuSafeZone();
-                            float next = cur > 0.70f ? 0.55f : (cur < 0.60f ? 0.85f : 0.72f);
+                            float next = 0.72f;
+                            for (int i = 0; i < vals.length; i++) {
+                                if (Math.abs(vals[i] - cur) < 0.05f) {
+                                    next = vals[(i + 1) % vals.length];
+                                    break;
+                                }
+                            }
                             prefs.setDanmakuSafeZone(next);
                             tv.setText(Math.round(next * 100) + "%");
                         });
                 addChoiceRow(ctx, host, "弹幕不透明度", Math.round(prefs.getDanmakuAlpha() * 100) + "%",
                         "兼顾弹幕可读性与视频画面通透感", d, tv -> {
+                            float[] vals = {0.65f, 0.85f, 1.0f};
                             float cur = prefs.getDanmakuAlpha();
-                            float next = cur > 0.80f ? 0.65f : (cur < 0.70f ? 1.0f : 0.85f);
+                            float next = 0.85f;
+                            for (int i = 0; i < vals.length; i++) {
+                                if (Math.abs(vals[i] - cur) < 0.05f) {
+                                    next = vals[(i + 1) % vals.length];
+                                    break;
+                                }
+                            }
                             prefs.setDanmakuAlpha(next);
                             tv.setText(Math.round(next * 100) + "%");
                         });
@@ -284,7 +298,10 @@ public final class SettingsCenterDialog {
                             });
                         });
                 addSwitchRow(ctx, host, "屏蔽带货卡片与推广内容", "自动过滤商业推广卡片",
-                        prefs.isFilterCommerceEnabled(), prefs::setFilterCommerceEnabled, d);
+                        prefs.isFilterCommerceEnabled(), v -> {
+                            prefs.setFilterCommerceEnabled(v);
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        }, d);
                 int blockedCnt = prefs.getBlockedMids().size();
                 addChoiceRow(ctx, host, "已屏蔽 UP 主名单", blockedCnt > 0 ? ("共 " + blockedCnt + " 人 · 清空") : "空",
                         "长按视频卡片或在 UP 主空间可屏蔽不想看到的创作者", d, tv -> {
@@ -312,23 +329,24 @@ public final class SettingsCenterDialog {
                         }, d);
                 addSwitchRow(ctx, host, "长辈 / 防误触关怀模式", "关闭双指缩放与易误触滑动，增大防抖阈值",
                         prefs.isCareModeEnabled(), prefs::setCareModeEnabled, d);
-                BiliModels.AccountSession sess = repo.getSavedSession();
-                String accLabel = (sess != null && sess.mid > 0) ? sess.uname : "当前未登录";
-                addChoiceRow(ctx, host, "账号状态", (sess != null && sess.mid > 0) ? "退出登录" : "去登录", accLabel, d, tv -> {
-                    if (sess != null && sess.mid > 0) {
+                BiliModels.AccountSession initSess = repo.getSavedSession();
+                String accLabel = (initSess != null && initSess.mid > 0) ? initSess.uname : "当前未登录";
+                addChoiceRow(ctx, host, "账号状态", (initSess != null && initSess.mid > 0) ? "退出登录" : "去登录", accLabel, d, tv -> {
+                    BiliModels.AccountSession latestSess = repo.getSavedSession();
+                    if (latestSess != null && latestSess.mid > 0) {
                         new android.app.AlertDialog.Builder(ctx)
                                 .setTitle("退出登录")
                                 .setMessage("确定要退出当前账号吗？")
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("确定退出", (di, w) -> {
                                     repo.clearSession();
-                                    tv.setText("已退出");
+                                    tv.setText("去登录");
                                     if (onAccountChanged != null) onAccountChanged.run();
                                     Toast.makeText(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
                                 }).show();
                     } else {
                         QrLoginDialog.show(ctx, s -> {
-                            tv.setText(s.uname);
+                            tv.setText("退出登录");
                             if (onAccountChanged != null) onAccountChanged.run();
                         });
                     }

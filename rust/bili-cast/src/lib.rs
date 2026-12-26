@@ -88,6 +88,8 @@ pub struct TvCastReceiver {
     running: Arc<RwLock<bool>>,
     control_port: Arc<RwLock<u16>>,
     shutdown: Arc<Notify>,
+    start_lock: Arc<Mutex<()>>,
+    tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
 impl Default for TvCastReceiver {
@@ -104,10 +106,13 @@ impl TvCastReceiver {
             running: Arc::new(RwLock::new(false)),
             control_port: Arc::new(RwLock::new(BILICAST_CONTROL_DEFAULT_PORT)),
             shutdown: Arc::new(Notify::new()),
+            start_lock: Arc::new(Mutex::new(())),
+            tasks: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
     pub async fn start(&self, device_name: String, pin: String, port: u16) -> Result<u16, CastError> {
+        let _start_guard = self.start_lock.lock().await;
         {
             let running = self.running.read().await;
             if *running {
@@ -122,6 +127,18 @@ impl TvCastReceiver {
         };
         let listener = TcpListener::bind(("0.0.0.0", listen_port)).await?;
         let bound_port = listener.local_addr()?.port();
+        // Bind UDP discovery socket synchronously so failures are visible immediately
+        let udp_socket = match UdpSocket::bind(("0.0.0.0", BILICAST_DISCOVERY_PORT)).await {
+            Ok(sock) => Some(sock),
+            Err(err) => {
+                eprintln!(
+                    "bili-cast: UDP discovery bind on port {} failed (continuing with HTTP control): {}",
+                    BILICAST_DISCOVERY_PORT, err
+                );
+                None
+            }
+        };
+
         *self.control_port.write().await = bound_port;
         *self.running.write().await = true;
 
@@ -131,7 +148,7 @@ impl TvCastReceiver {
         let shutdown_http = self.shutdown.clone();
         let pin_http = pin.clone();
 
-        tokio::spawn(async move {
+        let http_handle = tokio::spawn(async move {
             loop {
                 if !*running_http.read().await {
                     break;
@@ -163,22 +180,22 @@ impl TvCastReceiver {
                                 if !expected_pin.is_empty() && cmd.pin != expected_pin {
                                     (
                                         "HTTP/1.1 403 Forbidden",
-                                        "{\"ok\":false,\"error\":\"invalid_pin\"}".to_string(),
+                                        serde_json::json!({"ok": false, "error": "invalid_pin"}).to_string(),
                                     )
                                 } else {
                                     cmds_c.lock().await.push_back(cmd);
-                                    ("HTTP/1.1 200 OK", "{\"ok\":true}".to_string())
+                                    ("HTTP/1.1 200 OK", serde_json::json!({"ok": true}).to_string())
                                 }
                             }
                             Err(e) => (
                                 "HTTP/1.1 400 Bad Request",
-                                format!("{{\"ok\":false,\"error\":\"{}\"}}", e),
+                                serde_json::json!({"ok": false, "error": e.to_string()}).to_string(),
                             ),
                         }
                     } else {
                         (
                             "HTTP/1.1 404 Not Found",
-                            "{\"ok\":false,\"error\":\"not_found\"}".to_string(),
+                            serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
                         )
                     };
 
@@ -193,17 +210,19 @@ impl TvCastReceiver {
             }
         });
 
-        let running_udp = self.running.clone();
-        let shutdown_udp = self.shutdown.clone();
-        let dev_name_udp = if device_name.trim().is_empty() {
-            "BiliRust TV".to_string()
-        } else {
-            device_name
-        };
-        let pin_required = !pin.is_empty();
+        let mut handles = vec![http_handle];
 
-        tokio::spawn(async move {
-            if let Ok(udp) = UdpSocket::bind(("0.0.0.0", BILICAST_DISCOVERY_PORT)).await {
+        if let Some(udp) = udp_socket {
+            let running_udp = self.running.clone();
+            let shutdown_udp = self.shutdown.clone();
+            let dev_name_udp = if device_name.trim().is_empty() {
+                "BiliRust TV".to_string()
+            } else {
+                device_name
+            };
+            let pin_required = !pin.is_empty();
+
+            let udp_handle = tokio::spawn(async move {
                 let mut buf = [0u8; 1024];
                 loop {
                     if !*running_udp.read().await {
@@ -227,15 +246,28 @@ impl TvCastReceiver {
                         }
                     }
                 }
-            }
-        });
+            });
+            handles.push(udp_handle);
+        }
+
+        let mut task_guard = self.tasks.lock().await;
+        task_guard.extend(handles);
 
         Ok(bound_port)
     }
 
     pub async fn stop(&self) {
+        let _start_guard = self.start_lock.lock().await;
         *self.running.write().await = false;
         self.shutdown.notify_waiters();
+        let handles: Vec<_> = {
+            let mut task_guard = self.tasks.lock().await;
+            task_guard.drain(..).collect()
+        };
+        for h in handles {
+            h.abort();
+            let _ = h.await;
+        }
     }
 
     pub async fn poll_command(&self) -> Option<CastCommand> {
@@ -779,6 +811,37 @@ mod tests {
         assert!(seen[0].starts_with("GET /desc.xml"));
         assert!(seen[1].starts_with("POST /upnp/avt"));
         assert!(seen[2].starts_with("POST /upnp/avt"));
+    }
+
+    #[tokio::test]
+    async fn tv_receiver_returns_valid_json_on_malformed_post_and_handles_concurrent_start() {
+        let receiver = Arc::new(TvCastReceiver::new());
+        let r1 = receiver.clone();
+        let r2 = receiver.clone();
+        let (p1, p2) = tokio::join!(
+            r1.start("Conc TV".into(), "".into(), 19289),
+            r2.start("Conc TV".into(), "".into(), 19289)
+        );
+        let port = p1.expect("start 1");
+        assert_eq!(port, p2.expect("start 2"));
+
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+        let bad_body = "{\"cmd\": \"unterminated";
+        let req = format!(
+            "POST /cast/command HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{}",
+            bad_body.len(),
+            bad_body
+        );
+        stream.write_all(req.as_bytes()).await.expect("write");
+        let mut resp_buf = Vec::new();
+        stream.read_to_end(&mut resp_buf).await.expect("read");
+        let resp_str = String::from_utf8_lossy(&resp_buf);
+        let json_body = resp_str.split("\r\n\r\n").nth(1).unwrap_or("");
+        let parsed: serde_json::Value = serde_json::from_str(json_body).expect("error response must be valid JSON");
+        assert_eq!(parsed["ok"], serde_json::json!(false));
+        assert!(parsed["error"].is_string());
+
+        receiver.stop().await;
     }
 
     #[test]

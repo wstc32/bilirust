@@ -179,7 +179,10 @@ public final class TvMainActivity extends AppCompatActivity {
         BiliModels.AccountSession saved = repo.getSavedSession();
         if (saved != null && saved.sessdata != null && !saved.sessdata.isEmpty()) {
             repo.refreshProfile(new BiliRepository.Callback<BiliModels.AccountSession>() {
-                @Override public void onSuccess(BiliModels.AccountSession data) { refreshAccountUi(); }
+                @Override public void onSuccess(BiliModels.AccountSession data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    refreshAccountUi();
+                }
                 @Override public void onError(String message) {}
             });
         }
@@ -346,6 +349,7 @@ public final class TvMainActivity extends AppCompatActivity {
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
             @Override
             public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (isFinishing() || isDestroyed()) return;
                 if (folders == null || folders.isEmpty()) return;
                 String[] names = new String[folders.size()];
                 for (int i = 0; i < folders.size(); i++) names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
@@ -355,7 +359,10 @@ public final class TvMainActivity extends AppCompatActivity {
                     repo.getFavResources(f.id, 1, 20, videoCallback);
                 }).show();
             }
-            @Override public void onError(String message) { Toast.makeText(TvMainActivity.this, message, Toast.LENGTH_SHORT).show(); }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvMainActivity.this, message, Toast.LENGTH_SHORT).show();
+            }
         });
     }
 
@@ -400,15 +407,22 @@ public final class TvMainActivity extends AppCompatActivity {
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override
                 public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
                     videoAdapter.setItems(data);
                     if (data != null && !data.isEmpty()) updateHeroVideo(data.get(0));
                 }
-                @Override public void onError(String message) { Toast.makeText(TvMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show(); }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(TvMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
             };
 
     private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveCallback =
             new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
-                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) { liveAdapter.setItems(data); }
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    liveAdapter.setItems(data);
+                }
                 @Override public void onError(String message) {}
             };
 

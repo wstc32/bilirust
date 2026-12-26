@@ -81,7 +81,7 @@ public final class AudioKeepAliveService extends Service {
             lastTitle = intent.getStringExtra(EXTRA_TITLE);
             lastSub = intent.getStringExtra(EXTRA_SUB);
         }
-        boolean playing = ctrl == null || ctrl.isPlaying();
+        boolean playing = ctrl == null || ctrl.isPlayWhenReady();
         ensureChannel();
 
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
