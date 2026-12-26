@@ -295,6 +295,15 @@ public final class TvMainActivity extends AppCompatActivity {
             repo.getLiveRooms(tvLivePage, 20, liveCallback);
             tvLivePage = (tvLivePage % 10) + 1;
         } else if (idx == 4) {
+            BiliModels.AccountSession s = repo.getSavedSession();
+            if (s == null || s.mid <= 0) {
+                Toast.makeText(this, "请先扫码登录查看观看历史", Toast.LENGTH_SHORT).show();
+                QrLoginDialog.show(this, ns -> {
+                    refreshAccountUi();
+                    if (ns != null && ns.mid > 0) selectTab(4);
+                });
+                return;
+            }
             tvLane1Title.setText("观看历史");
             repo.getHistory(20, videoCallback);
         } else if (idx == 5) {
@@ -325,6 +334,10 @@ public final class TvMainActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先扫码登录查看收藏夹", Toast.LENGTH_SHORT).show();
+            QrLoginDialog.show(this, ns -> {
+                refreshAccountUi();
+                if (ns != null && ns.mid > 0) openFavorites();
+            });
             return;
         }
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {

@@ -19,7 +19,9 @@ import org.bili.rust.bridge.BiliRepository;
 import org.bili.rust.player.BiliPlayerController;
 import org.bili.rust.player.DanmakuHeatmapView;
 import org.bili.rust.player.DanmakuOverlayView;
+import org.bili.rust.ui.DeepLinkHelper;
 import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.FormatUtils;
 import org.bili.rust.ui.QualitySheetDialog;
 import org.bili.rust.ui.UiPrefs;
 
@@ -37,8 +39,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private DanmakuHeatmapView heatmapView;
     private ProgressBar miniProgressBar;
     private View osdTop;
+    private View osdBottomChin;
     private TextView tvTitle;
-    private TextView btnTvQuality;
+    private TextView btnTvQuality, btnTvDanmaku, btnTvSpeed, btnTvJump;
+    private float currentSpeed = 1.0f;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private String bvid = "";
@@ -53,6 +57,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private final Runnable hideOsdRunnable = () -> {
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
                 .withEndAction(() -> osdTop.setVisibility(View.GONE)).start();
+        if (osdBottomChin != null) osdBottomChin.animate().alpha(0f).setDuration(300)
+                .withEndAction(() -> osdBottomChin.setVisibility(View.GONE)).start();
     };
 
     private final Runnable castPollLoop = new Runnable() {
@@ -89,9 +95,50 @@ public final class TvPlayerActivity extends AppCompatActivity {
         heatmapView = findViewById(R.id.tv_heatmap_view);
         miniProgressBar = findViewById(R.id.tv_mini_progress_bar);
         osdTop = findViewById(R.id.tv_osd_top);
+        osdBottomChin = findViewById(R.id.tv_osd_bottom_chin);
         tvTitle = findViewById(R.id.tv_player_title);
         btnTvQuality = findViewById(R.id.btn_tv_quality);
+        btnTvDanmaku = findViewById(R.id.btn_tv_danmaku);
+        btnTvSpeed = findViewById(R.id.btn_tv_speed);
+        btnTvJump = findViewById(R.id.btn_tv_jump);
+
         btnTvQuality.setOnClickListener(v -> openQualitySheet());
+        btnTvDanmaku.setOnClickListener(v -> {
+            if (liveRoomId > 0) return;
+            boolean next = !danmakuView.isDanmakuEnabled();
+            danmakuView.setDanmakuEnabled(next);
+            repo.setDanmakuEnabled(next);
+            btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
+            showOsdBriefly();
+        });
+        currentSpeed = prefs.getSavedSpeed();
+        btnTvSpeed.setText("倍速：" + currentSpeed + "x");
+        btnTvSpeed.setOnClickListener(v -> {
+            float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+            int idx = 2;
+            for (int i = 0; i < speeds.length; i++) if (Math.abs(speeds[i] - currentSpeed) < 0.05f) { idx = i; break; }
+            currentSpeed = speeds[(idx + 1) % speeds.length];
+            prefs.setSavedSpeed(currentSpeed);
+            controller.setSpeed(currentSpeed);
+            btnTvSpeed.setText("倍速：" + currentSpeed + "x");
+            showOsdBriefly();
+        });
+        btnTvJump.setOnClickListener(v -> DeepLinkHelper.showQuickJumpDialog(
+                this,
+                controller != null ? controller.getDuration() : 0L,
+                targetMs -> {
+                    if (controller != null) {
+                        controller.seekTo(targetMs);
+                        Toast.makeText(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
+                    }
+                },
+                target -> {
+                    Intent ni = new Intent(this, TvPlayerActivity.class);
+                    if (target.liveRoomId > 0) ni.putExtra("live_room_id", target.liveRoomId);
+                    else ni.putExtra("bvid", target.bvid);
+                    startActivity(ni);
+                    finish();
+                }));
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
         heatmapView.setVisibility(View.GONE);
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
@@ -161,6 +208,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
             osdTop.setVisibility(View.VISIBLE);
             osdTop.setAlpha(1f);
         }
+        if (osdBottomChin != null) {
+            osdBottomChin.animate().cancel();
+            osdBottomChin.setVisibility(View.VISIBLE);
+            osdBottomChin.setAlpha(1f);
+        }
         handler.postDelayed(hideOsdRunnable, 4500);
     }
 
@@ -176,6 +228,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         tvTitle.setText(title != null && !title.isEmpty() ? title : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
         danmakuView.setDanmakuEnabled(liveRoomId <= 0 && dm);
+        if (btnTvDanmaku != null) btnTvDanmaku.setText((liveRoomId <= 0 && dm) ? "弹幕：开" : "弹幕：关");
         heatmapView.setVisibility(View.GONE);
 
         if (liveRoomId > 0) loadLive(liveRoomId);
@@ -237,6 +290,18 @@ public final class TvPlayerActivity extends AppCompatActivity {
             public void onQualitySelected(int qn, String desc) {
                 currentQn = qn;
                 btnTvQuality.setText(desc);
+                if (lastStream != null && lastStream.dashVideos != null) {
+                    boolean found = false;
+                    for (BiliModels.DashTrack t : lastStream.dashVideos) {
+                        if (t.id == qn) { found = true; break; }
+                    }
+                    if (found) {
+                        lastStream.quality = qn;
+                        controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
+                        Toast.makeText(TvPlayerActivity.this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                }
                 if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
                 Toast.makeText(TvPlayerActivity.this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
             }
