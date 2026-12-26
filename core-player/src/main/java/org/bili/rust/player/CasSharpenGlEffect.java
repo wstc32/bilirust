@@ -58,7 +58,7 @@ public final class CasSharpenGlEffect implements GlEffect {
                 "  vec3 mxRGB = max(max(max(d, e), max(f, b)), h);\n" +
                 "  vec3 amp = clamp(min(mnRGB, 1.0 - mxRGB) / max(mxRGB, vec3(0.0001)), 0.0, 1.0);\n" +
                 "  amp = sqrt(amp);\n" +
-                "  float peak = mix(-0.125, -0.20, uSharpness);\n" +
+                "  float peak = -1.0 / mix(8.0, 5.0, uSharpness);\n" +
                 "  vec3 w = amp * peak;\n" +
                 "  vec3 rcpW = 1.0 / (1.0 + 4.0 * w);\n" +
                 "  vec3 outColor = clamp((e + (b + d + f + h) * w) * rcpW, 0.0, 1.0);\n" +
@@ -90,11 +90,11 @@ public final class CasSharpenGlEffect implements GlEffect {
         public Size configure(int inputWidth, int inputHeight) {
             invW = 1.0f / Math.max(1, inputWidth);
             invH = 1.0f / Math.max(1, inputHeight);
-            // Adaptive strength: stronger for <=720p upscaling, gentle for 1080p, subtle for native 4K
+            // Adaptive strength: crisp upscaling for <=720p, clear 1080p, gentle native 4K
             if (inputHeight <= 760) {
-                effectiveSharpness = Math.min(0.75f, baseSharpness * 1.25f);
+                effectiveSharpness = Math.min(0.85f, Math.max(0.76f, baseSharpness * 1.45f));
             } else if (inputHeight <= 1120) {
-                effectiveSharpness = baseSharpness;
+                effectiveSharpness = Math.max(0.52f, baseSharpness);
             } else {
                 effectiveSharpness = baseSharpness * 0.35f;
             }

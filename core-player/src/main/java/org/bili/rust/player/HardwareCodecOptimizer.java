@@ -29,8 +29,11 @@ public final class HardwareCodecOptimizer {
         MEDIATEK_FLAGSHIP,
         MEDIATEK_MID_LOW,
         UNISOC,
-        KIRIN,
-        EXYNOS,
+        KIRIN_FLAGSHIP,
+        KIRIN_LEGACY,
+        EXYNOS_FLAGSHIP,
+        EXYNOS_LEGACY,
+        X86_GENERIC,
         TV_BOX_CHIP,
         GENERIC
     }
@@ -86,19 +89,21 @@ public final class HardwareCodecOptimizer {
         boolean hwHevc = hasHardwareDecoder(MimeTypes.VIDEO_H265);
         boolean hwAv1 = hasHardwareDecoder(MimeTypes.VIDEO_AV1);
 
-        // Conservative driver protection for Unisoc / Spreadtrum / low-end MTK / Allwinner / Rockchip:
-        // Disable aggressive async MediaCodec queueing & prefer rock-solid AVC first to prevent
-        // green-screen, OMX/C2 deadlocks, or unsupported 10-bit/AV1 stalls.
+        // Conservative driver protection for Unisoc / Spreadtrum / legacy Kirin / legacy Exynos /
+        // low-end MTK / x86 / TV box chips: disable aggressive async MediaCodec queueing & prefer
+        // rock-solid AVC first to prevent green-screen, OMX/C2 deadlocks, or unsupported 10-bit/AV1 stalls.
         boolean isNicheOrConservative = (family == SocFamily.UNISOC
                 || family == SocFamily.MEDIATEK_MID_LOW
+                || family == SocFamily.KIRIN_LEGACY
+                || family == SocFamily.EXYNOS_LEGACY
+                || family == SocFamily.X86_GENERIC
                 || family == SocFamily.TV_BOX_CHIP);
 
         boolean preferAsync = !isNicheOrConservative && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         boolean preferAvc = isNicheOrConservative || !hwHevc;
 
-        // Unisoc / low-end MTK often advertise flaky AV1 decoders or software-wrapped AV1;
-        // treat AV1 as hardware-safe only on flagship Qualcomm/MTK/Exynos/Kirin.
-        boolean safeAv1 = hwAv1 && !isNicheOrConservative;
+        // Treat AV1 as hardware-safe only on flagship Qualcomm/MTK/Exynos/Kirin with modern Android.
+        boolean safeAv1 = hwAv1 && !isNicheOrConservative && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
 
         return new DeviceCodecProfile(family, raw.trim(), hwAvc, hwHevc, safeAv1, preferAsync, preferAvc);
     }
@@ -125,14 +130,26 @@ public final class HardwareCodecOptimizer {
                 || raw.contains("mt87") || raw.contains("helio") || raw.contains("mtk")) {
             return SocFamily.MEDIATEK_MID_LOW;
         }
-        if (raw.contains("kirin") || raw.contains("hisilicon") || raw.contains("hi36") || raw.contains("hi62")) {
-            return SocFamily.KIRIN;
+        if (raw.contains("kirin") || raw.contains("hisilicon") || raw.contains("hi36") || raw.contains("hi62")
+                || raw.contains("balong") || raw.contains("baltimore") || raw.contains("charlotte")) {
+            if (raw.contains("9000") || raw.contains("990") || raw.contains("9010") || raw.contains("9020")) {
+                return SocFamily.KIRIN_FLAGSHIP;
+            }
+            return SocFamily.KIRIN_LEGACY;
         }
-        if (raw.contains("exynos") || raw.contains("s5e") || raw.contains("universal")) {
-            return SocFamily.EXYNOS;
+        if (raw.contains("exynos") || raw.contains("s5e") || raw.contains("universal") || raw.contains("erd")) {
+            if (raw.contains("2100") || raw.contains("2200") || raw.contains("2400") || raw.contains("1480") || raw.contains("1580")) {
+                return SocFamily.EXYNOS_FLAGSHIP;
+            }
+            return SocFamily.EXYNOS_LEGACY;
         }
-        if (raw.contains("amlogic") || raw.contains("meson") || raw.contains("rk3")
-                || raw.contains("rockchip") || raw.contains("sun50i") || raw.contains("allwinner")) {
+        if (raw.contains("x86") || raw.contains("intel") || raw.contains("amd") || raw.contains("atom")
+                || raw.contains("goldfish") || raw.contains("ranchu") || raw.contains("vbox")) {
+            return SocFamily.X86_GENERIC;
+        }
+        if (raw.contains("amlogic") || raw.contains("meson") || raw.contains("rk3") || raw.contains("rk2")
+                || raw.contains("rockchip") || raw.contains("sun50i") || raw.contains("allwinner")
+                || raw.contains("mstar") || raw.contains("hisilicon_tv")) {
             return SocFamily.TV_BOX_CHIP;
         }
         return SocFamily.GENERIC;
@@ -199,13 +216,15 @@ public final class HardwareCodecOptimizer {
             boolean isHevc = c.startsWith("hev") || c.startsWith("hvc");
             boolean isAv1 = c.startsWith("av01");
 
-            if (isAvc && anyAvc == null) anyAvc = t;
+            if (isAvc && (anyAvc == null || t.id > anyAvc.id || (t.id == anyAvc.id && t.bandwidth > anyAvc.bandwidth))) {
+                anyAvc = t;
+            }
 
             if (t.id == targetQn) {
-                if (anyQnMatch == null) anyQnMatch = t;
-                if (isAvc && avcMatch == null) avcMatch = t;
-                else if (isHevc && hevcMatch == null) hevcMatch = t;
-                else if (isAv1 && av1Match == null) av1Match = t;
+                if (anyQnMatch == null || t.bandwidth > anyQnMatch.bandwidth) anyQnMatch = t;
+                if (isAvc && (avcMatch == null || t.bandwidth > avcMatch.bandwidth)) avcMatch = t;
+                else if (isHevc && (hevcMatch == null || t.bandwidth > hevcMatch.bandwidth)) hevcMatch = t;
+                else if (isAv1 && (av1Match == null || t.bandwidth > av1Match.bandwidth)) av1Match = t;
             }
         }
 

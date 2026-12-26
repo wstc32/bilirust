@@ -302,12 +302,22 @@ impl BiliClient {
     }
 
     async fn build_headers(&self) -> HeaderMap {
+        self.build_headers_internal(false).await
+    }
+
+    /// Always attaches the logged-in SESSDATA even in incognito mode (used for read-only
+    /// personal library: History, Watch Later, Favorites, Dynamics, and entitled PlayURL streams).
+    async fn build_authed_headers(&self) -> HeaderMap {
+        self.build_headers_internal(true).await
+    }
+
+    async fn build_headers_internal(&self, force_session: bool) -> HeaderMap {
         self.ensure_buvid3().await;
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
         headers.insert(REFERER, HeaderValue::from_static(DEFAULT_REFERER));
         let session = self.session.read().await;
-        let incognito = *self.incognito.read().await;
+        let incognito = if force_session { false } else { *self.incognito.read().await };
         let cookie = session.cookie_header(incognito);
         if !cookie.is_empty() {
             if let Ok(val) = HeaderValue::from_str(&cookie) {
@@ -369,7 +379,16 @@ impl BiliClient {
         base_url: &str,
         params: BTreeMap<String, String>,
     ) -> Result<Value, NetError> {
-        self.get_wbi_json_with_referer(base_url, params, DEFAULT_REFERER)
+        self.get_wbi_json_internal(base_url, params, DEFAULT_REFERER, false)
+            .await
+    }
+
+    async fn get_wbi_json_authed(
+        &self,
+        base_url: &str,
+        params: BTreeMap<String, String>,
+    ) -> Result<Value, NetError> {
+        self.get_wbi_json_internal(base_url, params, DEFAULT_REFERER, true)
             .await
     }
 
@@ -379,10 +398,21 @@ impl BiliClient {
         params: BTreeMap<String, String>,
         referer: &str,
     ) -> Result<Value, NetError> {
+        self.get_wbi_json_internal(base_url, params, referer, false)
+            .await
+    }
+
+    async fn get_wbi_json_internal(
+        &self,
+        base_url: &str,
+        params: BTreeMap<String, String>,
+        referer: &str,
+        force_session: bool,
+    ) -> Result<Value, NetError> {
         let (img_key, sub_key) = self.ensure_wbi_keys().await?;
         let query = wbi::sign_params(params, &img_key, &sub_key);
         let url = format!("{}?{}", base_url, query);
-        let headers = self.build_headers().await;
+        let headers = self.build_headers_internal(force_session).await;
         let json: Value = self
             .http
             .get(&url)
@@ -534,7 +564,7 @@ impl BiliClient {
         params.insert("fourk".into(), "1".into());
 
         let json = self
-            .get_wbi_json("https://api.bilibili.com/x/player/wbi/playurl", params)
+            .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
             .await?;
         let d = &json["data"];
 
@@ -614,7 +644,7 @@ impl BiliClient {
         params.insert("platform".into(), "html5".into());
 
         let json = self
-            .get_wbi_json("https://api.bilibili.com/x/player/wbi/playurl", params)
+            .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
             .await?;
         let durl = json["data"]["durl"]
             .as_array()
@@ -791,7 +821,7 @@ impl BiliClient {
             "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
             ps.clamp(5, 30)
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let list = json["data"]["list"]
@@ -803,7 +833,7 @@ impl BiliClient {
 
     /// Fetch logged-in user's watch-later list.
     pub async fn get_watch_later(&self) -> Result<Vec<VideoCard>, NetError> {
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self
             .http
             .get("https://api.bilibili.com/x/v2/history/toview/web")
@@ -838,7 +868,7 @@ impl BiliClient {
             "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid={}",
             target_mid
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let folders = json["data"]["list"]
@@ -871,7 +901,7 @@ impl BiliClient {
             pn.max(1),
             ps.clamp(5, 20)
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let list = json["data"]["medias"]
@@ -889,7 +919,7 @@ impl BiliClient {
             url.push_str("&offset=");
             url.push_str(&urlencoding::encode(offset.trim()));
         }
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         Ok(parse_dynamic_feed_page(&json))
