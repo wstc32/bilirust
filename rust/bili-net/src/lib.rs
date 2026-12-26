@@ -607,13 +607,52 @@ impl BiliClient {
         }
 
         let json = self
-            .get_wbi_json("https://api.bilibili.com/x/web-interface/wbi/search/type", params)
+            .get_wbi_json_with_referer(
+                "https://api.bilibili.com/x/web-interface/wbi/search/type",
+                params,
+                "https://search.bilibili.com/all",
+            )
             .await?;
 
-        let list = json["data"]["result"]
+        let list: Vec<VideoCard> = json["data"]["result"]
             .as_array()
             .map(|arr| arr.iter().filter_map(parse_search_card).collect())
             .unwrap_or_default();
+        if !list.is_empty() {
+            return Ok(list);
+        }
+
+        // Fallback to classic web search endpoint when WBI returns empty/voucher
+        let mut fallback_url = format!(
+            "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page={}&page_size=20",
+            urlencoding::encode(keyword.trim()),
+            page.max(1)
+        );
+        if ord != "totalrank" {
+            fallback_url.push_str("&order=");
+            fallback_url.push_str(ord);
+        }
+        let headers = self.build_headers().await;
+        if let Ok(resp) = self
+            .http
+            .get(&fallback_url)
+            .headers(headers)
+            .header(REFERER, "https://search.bilibili.com/all")
+            .send()
+            .await
+        {
+            if let Ok(fb_json) = resp.json::<Value>().await {
+                if check_api_code(&fb_json).is_ok() {
+                    let fb_list: Vec<VideoCard> = fb_json["data"]["result"]
+                        .as_array()
+                        .map(|arr| arr.iter().filter_map(parse_search_card).collect())
+                        .unwrap_or_default();
+                    if !fb_list.is_empty() {
+                        return Ok(fb_list);
+                    }
+                }
+            }
+        }
         Ok(list)
     }
 
@@ -1394,22 +1433,58 @@ impl BiliClient {
         Ok(parse_user_card_info(&json, mid))
     }
 
-    /// Fetch UP space uploaded videos via WBI endpoint.
+    /// Fetch UP space uploaded videos via official web space archives endpoint with WBI fallback.
     pub async fn get_user_videos(
         &self,
         mid: i64,
         pn: i32,
         ps: i32,
     ) -> Result<Vec<VideoCard>, NetError> {
+        let page_num = pn.max(1);
+        let page_size = ps.clamp(6, 30);
+        let referer = format!("https://space.bilibili.com/{}/video", mid);
+
+        // Primary: official web space archives endpoint (try authed headers first, then clean guest headers)
+        let primary_url = format!(
+            "https://api.bilibili.com/x/series/recArchivesByKeywords?mid={}&keywords=&ps={}&pn={}",
+            mid, page_size, page_num
+        );
+        for attempt in 0..2 {
+            let mut req = self.http.get(&primary_url).header(REFERER, &referer);
+            if attempt == 0 {
+                req = req.headers(self.build_authed_headers().await);
+            } else {
+                req = req.header(USER_AGENT, DEFAULT_UA);
+            }
+            if let Ok(resp) = req.send().await {
+                if let Ok(json) = resp.json::<Value>().await {
+                    if check_api_code(&json).is_ok() {
+                        let vids = parse_series_space_videos(&json, mid);
+                        if !vids.is_empty() || page_num > 1 {
+                            return Ok(vids);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fallback: WBI space arc/search
         let mut params = BTreeMap::new();
         params.insert("mid".into(), mid.to_string());
-        params.insert("pn".into(), pn.max(1).to_string());
-        params.insert("ps".into(), ps.clamp(6, 30).to_string());
+        params.insert("pn".into(), page_num.to_string());
+        params.insert("ps".into(), page_size.to_string());
         params.insert("order".into(), "pubdate".into());
         params.insert("tid".into(), "0".into());
+        params.insert("platform".into(), "web".into());
+        params.insert("web_location".into(), "1550101".into());
 
         let json = self
-            .get_wbi_json("https://api.bilibili.com/x/space/wbi/arc/search", params)
+            .get_wbi_json_internal(
+                "https://api.bilibili.com/x/space/wbi/arc/search",
+                params,
+                &referer,
+                true,
+            )
             .await?;
         Ok(parse_space_videos(&json))
     }
@@ -2449,6 +2524,36 @@ fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
         .unwrap_or_default()
 }
 
+fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> {
+    json["data"]["archives"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let bvid = v["bvid"].as_str().unwrap_or("").to_string();
+                    if bvid.is_empty() {
+                        return None;
+                    }
+                    Some(VideoCard {
+                        bvid,
+                        aid: v["aid"].as_i64().unwrap_or(0),
+                        cid: 0,
+                        title: v["title"].as_str().unwrap_or("").to_string(),
+                        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
+                        owner_name: String::new(),
+                        owner_mid: v["upMid"].as_i64().unwrap_or(fallback_mid),
+                        owner_face: String::new(),
+                        duration: v["duration"].as_i64().unwrap_or(0),
+                        view: v["stat"]["view"].as_i64().unwrap_or(0),
+                        danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
+                        pubdate: v["pubdate"].as_i64().or_else(|| v["ctime"].as_i64()).unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn parse_relation_users(json: &Value) -> Vec<RelationUser> {
     json["data"]["list"]
         .as_array()
@@ -2676,6 +2781,26 @@ mod tests {
         assert_eq!(vids[0].duration, 920);
         assert_eq!(vids[0].view, 88888);
 
+        let series_json = serde_json::json!({
+            "data": {
+                "archives": [{
+                    "bvid": "BV1knSMzvEic",
+                    "aid": 117845749012376_i64,
+                    "title": "徒步三天",
+                    "pic": "http://i0.hdslb.com/a.jpg",
+                    "duration": 3877,
+                    "pubdate": 1798189200,
+                    "upMid": 946974,
+                    "stat": { "view": 2398731 }
+                }]
+            }
+        });
+        let svids = parse_series_space_videos(&series_json, 946974);
+        assert_eq!(svids.len(), 1);
+        assert_eq!(svids[0].bvid, "BV1knSMzvEic");
+        assert_eq!(svids[0].view, 2398731);
+        assert_eq!(svids[0].owner_mid, 946974);
+
         let rel_json = serde_json::json!({
             "data": {
                 "list": [{
@@ -2728,5 +2853,42 @@ mod tests {
             .await;
         client.set_incognito(true).await;
         assert!(!client.report_heartbeat(123, 456, 30).await.expect("incognito skip"));
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_api_piliplus_smoke() {
+        let client = BiliClient::new().expect("client");
+        let hot = client.get_hot_search().await;
+        println!("HOT_SEARCH: {:?}", hot.as_ref().map(|v| v.len()));
+        let card = client.get_user_card(946974).await;
+        println!("USER_CARD: {:?}", card.as_ref().map(|c| (&c.name, c.fans, c.archive_count)));
+        let vids = client.get_user_videos(946974, 1, 10).await;
+        println!("USER_VIDEOS_P1: {:?}", vids.as_ref().map(|v| v.len()));
+        let vids2 = client.get_user_videos(946974, 2, 10).await;
+        println!("USER_VIDEOS_P2: {:?}", vids2.as_ref().map(|v| v.len()));
+        if let Err(e) = &vids {
+            println!("USER_VIDEOS_ERR: {:?}", e);
+        }
+        let search = client.search_videos_ordered("Rust", 1, "click").await;
+        println!("SEARCH_ORDERED: {:?}", search.as_ref().map(|v| v.len()));
+        if let Err(e) = &search {
+            println!("SEARCH_ORDERED_ERR: {:?}", e);
+        }
+        let replies = client.get_replies_with_mode(170001, "", 3).await;
+        println!("REPLIES_HOT: {:?}", replies.as_ref().map(|p| p.items.len()));
+        if let Ok(p) = &replies {
+            if let Some(r) = p.items.iter().find(|r| r.rcount > 0) {
+                let sub = client.get_sub_replies(170001, r.rpid, 1, 10).await;
+                println!("SUB_REPLIES: {:?}", sub.as_ref().map(|sp| (sp.items.len(), sp.is_end)));
+                if let Err(e) = &sub {
+                    println!("SUB_REPLIES_ERR: {:?}", e);
+                }
+            }
+        }
+        assert!(hot.is_ok() && !hot.unwrap().is_empty());
+        assert!(card.is_ok());
+        assert!(vids.is_ok() && !vids.unwrap().is_empty());
+        assert!(search.is_ok() && !search.unwrap().is_empty());
     }
 }

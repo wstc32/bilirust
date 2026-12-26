@@ -67,7 +67,7 @@ public final class SearchHubDialog {
 
         TextView btnGo = new TextView(ctx);
         btnGo.setText("搜索");
-        btnGo.setTextColor(0xFFFFFFFF);
+        btnGo.setTextColor(ThemeHelper.ctaText(ctx));
         btnGo.setTextSize(13f);
         btnGo.setTypeface(null, android.graphics.Typeface.BOLD);
         btnGo.setBackgroundResource(R.drawable.bg_chip_selected);
@@ -211,6 +211,7 @@ public final class SearchHubDialog {
         repo.getHotSearch(new BiliRepository.Callback<List<BiliModels.HotSearchItem>>() {
             @Override
             public void onSuccess(List<BiliModels.HotSearchItem> items) {
+                if (!dialog.isShowing()) return;
                 hotBox.removeAllViews();
                 if (items == null || items.isEmpty()) {
                     TextView empty = new TextView(ctx);
@@ -238,6 +239,7 @@ public final class SearchHubDialog {
 
             @Override
             public void onError(String message) {
+                if (!dialog.isShowing()) return;
                 hotBox.removeAllViews();
                 TextView err = new TextView(ctx);
                 err.setText("热搜加载失败");

@@ -197,7 +197,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 Toast.makeText(this, "屏幕已锁定，请先点击右上角锁图标解锁", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (isLandscapeFullscreen) {
+            if (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen) {
+                portraitLiveFullScreen = false;
+                applyOrientationLayout();
+            } else if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             } else {
                 finish();
@@ -216,7 +219,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             btnQuality.setText("原画");
         }
         btnFullscreen.setOnClickListener(v -> {
-            if (isLandscapeFullscreen) {
+            if (liveRoomId > 0 && isPortraitLive) {
+                portraitLiveFullScreen = !portraitLiveFullScreen;
+                applyOrientationLayout();
+            } else if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             } else {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);

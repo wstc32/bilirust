@@ -149,7 +149,7 @@ public final class SubReplySheetDialog {
 
         TextView btnSend = new TextView(ctx);
         btnSend.setText("发送");
-        btnSend.setTextColor(0xFFFFFFFF);
+        btnSend.setTextColor(ThemeHelper.ctaText(ctx));
         btnSend.setTextSize(13f);
         btnSend.setTypeface(null, android.graphics.Typeface.BOLD);
         btnSend.setBackgroundResource(R.drawable.bg_chip_selected);
@@ -177,6 +177,7 @@ public final class SubReplySheetDialog {
                 @Override
                 public void onSuccess(BiliModels.ReplyPage page) {
                     loading[0] = false;
+                    if (!dialog.isShowing()) return;
                     if (pn[0] == 1) {
                         adapter.setItems(page.items);
                     } else {
@@ -194,6 +195,7 @@ public final class SubReplySheetDialog {
                 @Override
                 public void onError(String message) {
                     loading[0] = false;
+                    if (!dialog.isShowing()) return;
                     btnMore.setVisibility(View.VISIBLE);
                     btnMore.setText("加载失败，点击重试");
                 }
@@ -208,6 +210,7 @@ public final class SubReplySheetDialog {
             repo.postReply(aid, msg, rootItem.rpid, targetParentRpid[0], new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean ok) {
+                    if (!dialog.isShowing()) return;
                     btnSend.setEnabled(true);
                     etReply.setText("");
                     targetParentRpid[0] = rootItem.rpid;
@@ -219,6 +222,7 @@ public final class SubReplySheetDialog {
 
                 @Override
                 public void onError(String message) {
+                    if (!dialog.isShowing()) return;
                     btnSend.setEnabled(true);
                     Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
                 }

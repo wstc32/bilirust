@@ -185,6 +185,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private boolean isWideFeed = false;
     private List<BiliModels.VideoCard> cachedVideos;
     private VideoActionSheetHelper.ContextMode currentListMode = VideoActionSheetHelper.ContextMode.FEED;
+    private boolean viewingSearch = false;
+    private int searchPage = 1;
     private String lastSearchQuery = "";
     private String lastSearchOrder = "totalrank";
 
@@ -378,9 +380,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void setupChips() {
-        chipRcmd.setOnClickListener(v -> { homeFilter = 0; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
-        chipPopular.setOnClickListener(v -> { homeFilter = 1; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
-        chipLive.setOnClickListener(v -> { homeFilter = 2; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipRcmd.setOnClickListener(v -> { viewingSearch = false; homeFilter = 0; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
+        chipPopular.setOnClickListener(v -> { viewingSearch = false; homeFilter = 1; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
+        chipLive.setOnClickListener(v -> { viewingSearch = false; homeFilter = 2; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
         bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
         bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
         bindLongPressColumnPicker(chipLive, "phone_live", "直播");
@@ -419,11 +421,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
             lp.setMarginStart((int) (8 * d));
             tv.setOnClickListener(v -> {
+                viewingSearch = false;
                 homeFilter = 3;
                 selectedRegionRid = r.rid;
                 regionPage = 1;
                 styleChips();
                 applyResponsiveFeedLayout(cachedVideos);
+                updateTabVisibility();
                 reloadCurrentTab();
             });
             bindLongPressColumnPicker(tv, "phone_home", r.name + "分区");
@@ -570,6 +574,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             });
             return;
         }
+        viewingSearch = false;
         viewingMineSublist = true;
         lastMineLoader = loader;
         tvBrand.setText(title);
@@ -658,6 +663,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void updateTabVisibility() {
+        viewingSearch = false;
         if (currentTab == R.id.nav_mine && !viewingMineSublist) {
             minePanel.setVisibility(View.VISIBLE);
             swipeRefresh.setVisibility(View.GONE);
@@ -688,6 +694,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void reloadCurrentTab() {
         loadingMore = false;
+        if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
+            searchPage = 1;
+            currentListMode = VideoActionSheetHelper.ContextMode.FEED;
+            rvVideos.setAdapter(videoAdapter);
+            repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, videoCallback);
+            return;
+        }
         if (!viewingMineSublist) {
             currentListMode = VideoActionSheetHelper.ContextMode.FEED;
         }
@@ -743,6 +756,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void loadMoreCurrentTab() {
         loadingMore = true;
+        if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
+            searchPage++;
+            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, videoAppendCallback);
+            return;
+        }
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
                 livePage++;
@@ -790,6 +808,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         kw = kw.trim();
         lastSearchQuery = kw;
         lastSearchOrder = order != null ? order : "totalrank";
+        viewingSearch = true;
+        viewingMineSublist = false;
+        searchPage = 1;
         currentListMode = VideoActionSheetHelper.ContextMode.FEED;
         searchBar.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
@@ -838,7 +859,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                     loadingMore = false;
-                    videoAdapter.appendItems(data);
+                    List<BiliModels.VideoCard> filtered = currentListMode == VideoActionSheetHelper.ContextMode.FEED
+                            ? filterBlocked(data) : data;
+                    videoAdapter.appendItems(filtered);
                     cachedVideos = videoAdapter.snapshotItems();
                 }
                 @Override public void onError(String message) { loadingMore = false; }
@@ -872,6 +895,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
             drawerLayout.closeDrawers();
+            return;
+        }
+        if (viewingSearch) {
+            viewingSearch = false;
+            updateTabVisibility();
+            reloadCurrentTab();
             return;
         }
         if (viewingMineSublist) {

@@ -62,6 +62,8 @@ public final class TabletMainActivity extends AppCompatActivity {
     private boolean dynamicHasMore = true;
     private boolean loadingMore = false;
     private boolean viewingMineSublist = false;
+    private boolean viewingSearch = false;
+    private int searchPage = 1;
     private Runnable lastMineLoader;
 
     @Override
@@ -439,6 +441,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             });
             return;
         }
+        viewingSearch = false;
         viewingMineSublist = true;
         lastMineLoader = loader;
         tvHeader.setText(title);
@@ -475,6 +478,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private void updateVisibility() {
+        viewingSearch = false;
         if (currentTab == R.id.rail_mine && !viewingMineSublist) {
             minePanel.setVisibility(View.VISIBLE);
             swipeRefresh.setVisibility(View.GONE);
@@ -506,6 +510,13 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void reloadCurrent() {
         loadingMore = false;
+        if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
+            searchPage = 1;
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+            rvVideos.setAdapter(videoAdapter);
+            repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, videoCallback);
+            return;
+        }
         if (!viewingMineSublist) {
             currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
         }
@@ -556,6 +567,11 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void loadMoreCurrent() {
         loadingMore = true;
+        if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
+            searchPage++;
+            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, videoAppendCallback);
+            return;
+        }
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid > 0) {
                 regionPage++;
@@ -599,6 +615,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         kw = kw.trim();
         lastSearchQuery = kw;
         lastSearchOrder = order != null ? order : "totalrank";
+        viewingSearch = true;
+        viewingMineSublist = false;
+        searchPage = 1;
         currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
         etSearch.setText(kw);
         minePanel.setVisibility(View.GONE);
@@ -645,7 +664,9 @@ public final class TabletMainActivity extends AppCompatActivity {
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                     loadingMore = false;
-                    videoAdapter.appendItems(data);
+                    List<BiliModels.VideoCard> filtered = currentListMode == org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED
+                            ? filterBlocked(data) : data;
+                    videoAdapter.appendItems(filtered);
                 }
                 @Override public void onError(String message) { loadingMore = false; }
             };
@@ -676,6 +697,12 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
+        if (viewingSearch) {
+            viewingSearch = false;
+            updateVisibility();
+            reloadCurrent();
+            return;
+        }
         if (viewingMineSublist) {
             viewingMineSublist = false;
             updateVisibility();

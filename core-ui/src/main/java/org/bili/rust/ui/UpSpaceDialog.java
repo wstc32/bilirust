@@ -133,7 +133,7 @@ public final class UpSpaceDialog {
         final boolean[] isFollowing = {false};
         TextView btnFollow = new TextView(ctx);
         btnFollow.setText("+ 关注");
-        btnFollow.setTextColor(0xFFFFFFFF);
+        btnFollow.setTextColor(ThemeHelper.ctaText(ctx));
         btnFollow.setTextSize(13f);
         btnFollow.setTypeface(null, android.graphics.Typeface.BOLD);
         btnFollow.setGravity(Gravity.CENTER);
@@ -151,7 +151,7 @@ public final class UpSpaceDialog {
             } else {
                 btnFollow.setText("+ 关注");
                 btnFollow.setBackgroundResource(R.drawable.bg_chip_selected);
-                btnFollow.setTextColor(0xFFFFFFFF);
+                btnFollow.setTextColor(ThemeHelper.ctaText(ctx));
             }
         };
 
@@ -161,6 +161,7 @@ public final class UpSpaceDialog {
             repo.modifyRelation(mid, act, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean ok) {
+                    if (!dialog.isShowing()) return;
                     btnFollow.setEnabled(true);
                     isFollowing[0] = (act == 1);
                     syncFollowUi.run();
@@ -169,6 +170,7 @@ public final class UpSpaceDialog {
 
                 @Override
                 public void onError(String message) {
+                    if (!dialog.isShowing()) return;
                     btnFollow.setEnabled(true);
                     Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
                 }
@@ -229,6 +231,7 @@ public final class UpSpaceDialog {
 
         final int[] page = {1};
         final boolean[] loading = {false};
+        final String[] resolvedUpName = {hintName != null ? hintName : ""};
         Runnable loadVideos = () -> {
             if (loading[0]) return;
             loading[0] = true;
@@ -237,6 +240,14 @@ public final class UpSpaceDialog {
                 @Override
                 public void onSuccess(List<BiliModels.VideoCard> data) {
                     loading[0] = false;
+                    if (!dialog.isShowing()) return;
+                    if (data != null && !resolvedUpName[0].isEmpty()) {
+                        for (BiliModels.VideoCard c : data) {
+                            if (c.ownerName == null || c.ownerName.isEmpty()) {
+                                c.ownerName = resolvedUpName[0];
+                            }
+                        }
+                    }
                     if (page[0] == 1) {
                         adapter.setItems(data);
                     } else {
@@ -257,6 +268,7 @@ public final class UpSpaceDialog {
                 @Override
                 public void onError(String message) {
                     loading[0] = false;
+                    if (!dialog.isShowing()) return;
                     btnLoadMore.setText("重试加载投稿");
                     btnLoadMore.setVisibility(View.VISIBLE);
                 }
@@ -268,9 +280,11 @@ public final class UpSpaceDialog {
         repo.getUserCard(mid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
             @Override
             public void onSuccess(BiliModels.UserCardInfo info) {
-                if (info == null) return;
+                if (!dialog.isShowing() || info == null) return;
+                String name = info.name != null && !info.name.isEmpty() ? info.name : "UP主";
+                resolvedUpName[0] = name;
                 String lv = info.level > 0 ? ("  LV" + info.level) : "";
-                tvName.setText((info.name != null && !info.name.isEmpty() ? info.name : "UP主") + lv);
+                tvName.setText(name + lv);
                 tvStats.setText("粉丝 " + FormatUtils.formatCount(info.fans)
                         + " · 关注 " + FormatUtils.formatCount(info.attention)
                         + " · 投稿 " + FormatUtils.formatCount(info.archiveCount));
