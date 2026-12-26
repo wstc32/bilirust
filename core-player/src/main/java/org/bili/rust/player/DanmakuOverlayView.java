@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.LongSparseArray;
 import android.view.View;
@@ -22,18 +23,17 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Next-Gen Cinema Danmaku Renderer (Rust-preprocessed + Zero-GC Canvas):
- * - Rounded double-layer cinema outline + soft drop shadow for ultra-crisp legibility
- * - Separate collision-free track pools for Scroll (1/2/3/6), Top (5), and Bottom (4)
- * - Bottom fixed danmaku strictly respects subtitle safeZoneRatio (never covers subtitles)
- * - Viral duplicate merge badge (e.g. sleek sakura pill "×18")
- * - Local sent-danmaku instant render with glowing sakura border
- * - Adjustable font scale & scroll speed factor
+ * Next-Gen Cinema Danmaku Renderer (Zero-Flicker Full-Width 60fps Canvas):
+ * - Continuous monotonic clock interpolation between ExoPlayer ticks (zero stutter/flicker)
+ * - Full-width track scheduling across both portrait and landscape (never leaves right half empty)
+ * - Stable track assignment so active danmaku never flicker out mid-flight
+ * - Rounded double-layer cinema outline, sakura "×N" viral merge pill, local sent sakura border
+ * - Bottom fixed danmaku strictly respects subtitle safeZoneRatio
  */
 public final class DanmakuOverlayView extends View {
-    private static final int BASE_SCROLL_DURATION_MS = 7600;
+    private static final int BASE_SCROLL_DURATION_MS = 8200;
     private static final int FIXED_DURATION_MS = 4000;
-    private static final int MAX_TRACKS = 12;
+    private static final int MAX_TRACKS = 14;
 
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,7 +48,12 @@ public final class DanmakuOverlayView extends View {
     private final float[] scrollTrackLastRight = new float[MAX_TRACKS];
     private final boolean[] topTrackUsed = new boolean[MAX_TRACKS];
     private final boolean[] bottomTrackUsed = new boolean[MAX_TRACKS];
-    private long currentPositionMs = 0;
+
+    private long anchorPosMs = 0;
+    private long anchorUptimeMs = 0;
+    private boolean playing = false;
+    private float playbackSpeed = 1.0f;
+
     private boolean enabled = true;
     private float textScale = 1.0f;
     private float speedFactor = 1.0f;
@@ -90,6 +95,15 @@ public final class DanmakuOverlayView extends View {
         selfBorderPaint.setColor(0xFFFB7299);
     }
 
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w != oldw || h != oldh) {
+            assignedTracks.clear();
+            postInvalidateOnAnimation();
+        }
+    }
+
     public void setDanmakuList(List<BiliModels.DanmakuItem> list) {
         if (list != null) {
             List<BiliModels.DanmakuItem> copy = new ArrayList<>(list);
@@ -99,7 +113,7 @@ public final class DanmakuOverlayView extends View {
             this.items = Collections.emptyList();
         }
         assignedTracks.clear();
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     public void appendDanmakuList(List<BiliModels.DanmakuItem> more) {
@@ -117,15 +131,16 @@ public final class DanmakuOverlayView extends View {
         }
         merged.sort(Comparator.comparingInt(a -> a.progressMs));
         this.items = merged;
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     /** Instantly display a newly sent user danmaku with a subtle sakura border. */
     public void addLocalDanmaku(String text, int mode, int color) {
         if (text == null || text.trim().isEmpty()) return;
+        long nowPos = getInterpolatedPositionMs();
         BiliModels.DanmakuItem item = new BiliModels.DanmakuItem();
         item.id = -System.nanoTime();
-        item.progressMs = (int) Math.max(0, currentPositionMs + 50);
+        item.progressMs = (int) Math.max(0, nowPos + 40);
         item.mode = mode;
         item.fontsize = 25;
         item.color = color == 0 ? 0xFFFFFF : color;
@@ -145,7 +160,7 @@ public final class DanmakuOverlayView extends View {
     public void setDanmakuEnabled(boolean enabled) {
         this.enabled = enabled;
         setVisibility(enabled ? VISIBLE : GONE);
-        invalidate();
+        if (enabled) postInvalidateOnAnimation();
     }
 
     public boolean isDanmakuEnabled() {
@@ -155,33 +170,51 @@ public final class DanmakuOverlayView extends View {
     public void setTextScale(float scale) {
         this.textScale = Math.max(0.75f, Math.min(1.8f, scale));
         assignedTracks.clear();
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     public void setSpeedFactor(float factor) {
         this.speedFactor = Math.max(0.65f, Math.min(1.6f, factor));
         assignedTracks.clear();
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     public void setSafeZoneRatio(float ratio) {
         this.safeZoneRatio = Math.max(0.4f, Math.min(0.95f, ratio));
         assignedTracks.clear();
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     public void setDanmakuAlpha(float alpha) {
         this.danmakuAlpha = Math.max(80, Math.min(255, Math.round(alpha * 255f)));
         strokePaint.setAlpha((int) (this.danmakuAlpha * 0.85f));
         badgeBgPaint.setAlpha((int) (this.danmakuAlpha * 0.92f));
-        invalidate();
+        postInvalidateOnAnimation();
     }
 
     public void updatePosition(long posMs) {
-        this.currentPositionMs = posMs;
+        syncClock(posMs, playing, playbackSpeed);
+    }
+
+    public void syncClock(long posMs, boolean isPlaying, float speed) {
+        long now = SystemClock.uptimeMillis();
+        long prev = getInterpolatedPositionMs();
+        // Avoid tiny clock jitter when playing smoothly; snap immediately on seek or pause
+        if (!isPlaying || !this.playing || Math.abs(posMs - prev) > 180 || Math.abs(speed - this.playbackSpeed) > 0.05f) {
+            this.anchorPosMs = posMs;
+            this.anchorUptimeMs = now;
+        }
+        this.playing = isPlaying;
+        this.playbackSpeed = Math.max(0.25f, speed);
         if (enabled && !items.isEmpty()) {
             postInvalidateOnAnimation();
         }
+    }
+
+    private long getInterpolatedPositionMs() {
+        if (!playing || anchorUptimeMs <= 0) return anchorPosMs;
+        long delta = Math.max(0L, SystemClock.uptimeMillis() - anchorUptimeMs);
+        return anchorPosMs + Math.round(delta * playbackSpeed);
     }
 
     @Override
@@ -193,8 +226,9 @@ public final class DanmakuOverlayView extends View {
         int height = getHeight();
         if (width <= 0 || height <= 0) return;
 
+        long curPosMs = getInterpolatedPositionMs();
         float sp = getResources().getDisplayMetrics().scaledDensity;
-        float adaptiveBase = Math.min(28f * sp, Math.max(10f * sp, height * 0.048f)) * textScale;
+        float adaptiveBase = Math.min(26f * sp, Math.max(10f * sp, height * 0.046f)) * textScale;
         if (Math.abs(textPaint.getTextSize() - adaptiveBase) > 0.5f) {
             textPaint.setTextSize(adaptiveBase);
             strokePaint.setTextSize(adaptiveBase);
@@ -202,29 +236,29 @@ public final class DanmakuOverlayView extends View {
             badgeTextPaint.setTextSize(adaptiveBase * 0.68f);
         }
 
-        int scrollDur = Math.round(BASE_SCROLL_DURATION_MS / speedFactor);
+        // Scale scroll duration slightly on wider landscape screens so speed feels natural across the whole width
+        float widthScale = Math.max(1.0f, Math.min(1.45f, width / (380f * getResources().getDisplayMetrics().density)));
+        int scrollDur = Math.round((BASE_SCROLL_DURATION_MS * widthScale) / speedFactor);
         float lineHeight = textPaint.getTextSize() * 1.44f;
         float safeBottomY = height * safeZoneRatio;
         int maxRows = Math.max(3, Math.min(MAX_TRACKS, (int) (safeBottomY / lineHeight)));
-        long windowStart = currentPositionMs - scrollDur;
-        long windowEnd = currentPositionMs + 150;
+        long windowStart = curPosMs - scrollDur;
+        long windowEnd = curPosMs + 120;
 
         for (int t = 0; t < maxRows; t++) {
             scrollTrackLastRight[t] = Float.NEGATIVE_INFINITY;
             topTrackUsed[t] = false;
             bottomTrackUsed[t] = false;
         }
-        float minGap = textPaint.getTextSize() * 2.0f;
+        float minGap = textPaint.getTextSize() * 1.8f;
 
-        int drawn = 0;
         int startIdx = findFirstIndex(items, windowStart);
         for (int i = startIdx; i < items.size(); i++) {
             BiliModels.DanmakuItem d = items.get(i);
             if (d.progressMs < windowStart) continue;
             if (d.progressMs > windowEnd) break;
-            if (drawn >= 30) break;
 
-            long elapsed = currentPositionMs - d.progressMs;
+            long elapsed = curPosMs - d.progressMs;
             if (elapsed < 0) continue;
 
             String text = d.content != null ? d.content : "";
@@ -246,28 +280,25 @@ public final class DanmakuOverlayView extends View {
                 float x = (width - totalW) * 0.5f;
                 float y = lineHeight * (track + 1);
                 drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
-                drawn++;
             } else if (d.mode == 4) {
                 if (elapsed > FIXED_DURATION_MS) continue;
                 int track = pickFixedTrack(key, bottomTrackUsed, maxRows);
                 if (track < 0) continue;
                 bottomTrackUsed[track] = true;
                 float x = (width - totalW) * 0.5f;
-                // Strictly respect safeZoneRatio so bottom danmaku never obscures subtitles
                 float y = safeBottomY - lineHeight * track;
                 drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
-                drawn++;
             } else if (d.mode == 6) {
-                // Reverse scroll (left -> right)
                 float progress = elapsed / (float) scrollDur;
+                if (progress > 1.0f) continue;
                 float x = -totalW + progress * (width + totalW);
                 int track = pickScrollTrack(key, x, minGap, maxRows);
                 if (track < 0) continue;
                 float y = lineHeight * (track + 1);
                 drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
-                drawn++;
             } else {
                 float progress = elapsed / (float) scrollDur;
+                if (progress > 1.0f) continue;
                 float x = width - progress * (width + totalW);
                 float rightEdge = x + totalW;
                 int track = pickScrollTrack(key, x, minGap, maxRows);
@@ -277,8 +308,12 @@ public final class DanmakuOverlayView extends View {
                 }
                 float y = lineHeight * (track + 1);
                 drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
-                drawn++;
             }
+        }
+
+        // Keep driving smooth 60/120fps animation while playing
+        if (playing) {
+            postInvalidateOnAnimation();
         }
     }
 
@@ -306,10 +341,8 @@ public final class DanmakuOverlayView extends View {
     private int pickScrollTrack(long key, float x, float minGap, int maxRows) {
         Integer cached = assignedTracks.get(key);
         if (cached != null && cached >= 0 && cached < maxRows) {
-            if (scrollTrackLastRight[cached] + minGap <= x) {
-                return cached;
-            }
-            return -1;
+            // Keep assigned danmaku stable across frames so it NEVER flickers mid-flight
+            return cached;
         }
         for (int t = 0; t < maxRows; t++) {
             if (scrollTrackLastRight[t] + minGap <= x) {

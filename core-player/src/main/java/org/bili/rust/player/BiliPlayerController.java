@@ -75,7 +75,8 @@ public final class BiliPlayerController {
             boolean playing = player.isPlaying();
             if (!liveMode && !audioOnlyMode) {
                 if (danmakuView != null) {
-                    danmakuView.updatePosition(pos);
+                    float spd = player.getPlaybackParameters().speed;
+                    danmakuView.syncClock(pos, playing, spd);
                 }
                 checkSponsorSkip(pos);
 
@@ -86,11 +87,11 @@ public final class BiliPlayerController {
             }
 
             long now = android.os.SystemClock.elapsedRealtime();
-            if (listener != null && (now - lastStatusDispatchMs >= 500)) {
+            if (listener != null && (now - lastStatusDispatchMs >= 220)) {
                 lastStatusDispatchMs = now;
                 listener.onPositionTick(pos, dur, playing);
             }
-            handler.postDelayed(this, playing ? (audioOnlyMode ? 250 : 33) : 150);
+            handler.postDelayed(this, playing ? (audioOnlyMode ? 250 : 120) : 200);
         }
     };
 

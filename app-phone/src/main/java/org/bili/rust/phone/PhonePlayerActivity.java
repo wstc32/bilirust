@@ -5,6 +5,7 @@ import android.app.PictureInPictureParams;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,7 +13,9 @@ import android.provider.Settings;
 import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -36,6 +39,7 @@ import org.bili.rust.player.FloatingPlayerWindow;
 import org.bili.rust.player.PlayerGestureOverlay;
 import org.bili.rust.ui.ThemeHelper;
 import org.bili.rust.ui.AspectRatioFrameLayout;
+import org.bili.rust.ui.DeepLinkHelper;
 import org.bili.rust.ui.DisplaySafeAreaHelper;
 import org.bili.rust.ui.FormatUtils;
 import org.bili.rust.ui.QualitySheetDialog;
@@ -51,6 +55,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
     private DanmakuHeatmapView heatmapView;
+    private ProgressBar miniProgressBar;
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
     private View rootView;
@@ -80,6 +85,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         setContentView(R.layout.activity_phone_player);
 
         rootView = findViewById(R.id.player_root);
@@ -100,12 +110,20 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         currentQn = prefs.getDefaultWifiQn();
         bvid = getIntent().getStringExtra("bvid");
         liveRoomId = getIntent().getLongExtra("live_room_id", 0);
+        if ((bvid == null || bvid.isEmpty()) && liveRoomId <= 0) {
+            DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(getIntent());
+            if (deep != null && deep.isValid()) {
+                bvid = deep.bvid;
+                liveRoomId = deep.liveRoomId;
+            }
+        }
         String initTitle = getIntent().getStringExtra("title");
         String liveUname = getIntent().getStringExtra("live_uname");
 
         playerView = findViewById(R.id.player_view);
         danmakuView = findViewById(R.id.danmaku_view);
         heatmapView = findViewById(R.id.heatmap_view);
+        miniProgressBar = findViewById(R.id.mini_progress_bar);
         gestureOverlay = findViewById(R.id.gesture_overlay);
         tvTitle = findViewById(R.id.tv_video_title);
         tvStats = findViewById(R.id.tv_video_stats);
@@ -120,7 +138,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         btnLoadMoreReplies = findViewById(R.id.btn_load_more_replies);
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
-        heatmapView.setVisibility(prefs.isHeatmapEnabled() && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+        heatmapView.setVisibility(View.GONE);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            boolean shown = visibility == View.VISIBLE;
+            if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
+                heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (btnFullscreen != null) {
+                btnFullscreen.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (miniProgressBar != null) {
+                miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            }
+        });
         danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
         danmakuView.setDanmakuAlpha(prefs.getDanmakuAlpha());
         danmakuView.setTextScale(prefs.getDanmakuScale());
@@ -165,7 +195,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
                 Toast.makeText(PhonePlayerActivity.this, "已自动跳过广告片段", Toast.LENGTH_SHORT).show();
             }
-            @Override public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {}
+            @Override
+            public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {
+                if (miniProgressBar != null && durationMs > 0) {
+                    miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
+                }
+            }
             @Override
             public void onDanmakuSegmentNeeded(int segmentIndex) {
                 if (liveRoomId <= 0 && currentAid > 0 && currentCid > 0) {
@@ -191,6 +226,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 @Override public void onSuccess(Boolean data) { onSuccessUi.run(); }
                 @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
             });
+        });
+        replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
+            if (controller != null && liveRoomId <= 0) {
+                controller.seekTo(targetMs);
+                Toast.makeText(PhonePlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
+            }
         });
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
@@ -399,6 +440,29 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             openSendDanmakuDialog();
             return true;
         });
+        View btnSendDm = findViewById(R.id.btn_send_danmaku);
+        if (btnSendDm != null) {
+            btnSendDm.setOnClickListener(v -> openSendDanmakuDialog());
+        }
+        View btnJump = findViewById(R.id.btn_jump_time);
+        if (btnJump != null) {
+            btnJump.setOnClickListener(v -> DeepLinkHelper.showQuickJumpDialog(
+                    this,
+                    controller != null ? controller.getDuration() : 0L,
+                    targetMs -> {
+                        if (controller != null) {
+                            controller.seekTo(targetMs);
+                            Toast.makeText(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
+                        }
+                    },
+                    target -> {
+                        Intent ni = new Intent(this, PhonePlayerActivity.class);
+                        if (target.liveRoomId > 0) ni.putExtra("live_room_id", target.liveRoomId);
+                        else ni.putExtra("bvid", target.bvid);
+                        startActivity(ni);
+                        finish();
+                    }));
+        }
         currentSpeed = prefs.getSavedSpeed();
         btnSpeed.setText(currentSpeed + "x");
         btnSpeed.setOnClickListener(v -> {
@@ -708,7 +772,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             playerContainer.setLayoutParams(lp);
-            rootView.setPadding(safeLeft, 0, safeRight, 0);
+            rootView.setBackgroundColor(Color.BLACK);
+            rootView.setPadding(0, 0, 0, 0);
             btnFullscreen.setText("退出全屏");
             if (ctrl != null) {
                 ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -720,6 +785,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             playerContainer.setLayoutParams(lp);
+            rootView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
             rootView.setPadding(safeLeft, safeTop, safeRight, safeBottom);
             btnFullscreen.setText("全屏");
             if (ctrl != null) {

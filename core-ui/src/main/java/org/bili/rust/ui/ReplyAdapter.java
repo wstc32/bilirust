@@ -20,13 +20,24 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         void onLikeClick(BiliModels.ReplyItem item, boolean nextLike, Runnable onSuccessUi);
     }
 
+    public interface OnTimestampClickListener {
+        void onTimestampClick(long targetMs, String label);
+    }
+
+    private static final java.util.regex.Pattern TS_PATTERN =
+            java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)");
     private static final int[] COLORS = {0xFFFB7299, 0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFD97706};
     private final List<BiliModels.ReplyItem> items = new ArrayList<>();
     private final java.util.Set<Long> likedRpids = new java.util.HashSet<>();
     private OnReplyLikeListener likeListener;
+    private OnTimestampClickListener timestampListener;
 
     public void setOnReplyLikeListener(OnReplyLikeListener l) {
         this.likeListener = l;
+    }
+
+    public void setOnTimestampClickListener(OnTimestampClickListener l) {
+        this.timestampListener = l;
     }
 
     public void setItems(List<BiliModels.ReplyItem> list) {
@@ -54,7 +65,48 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         BiliModels.ReplyItem item = items.get(position);
         String uname = item.uname != null && !item.uname.isEmpty() ? item.uname : "用户";
         h.user.setText(uname);
-        h.msg.setText(item.message != null ? item.message : "");
+        String rawMsg = item.message != null ? item.message : "";
+        if (timestampListener != null && rawMsg.contains(":")) {
+            android.text.SpannableString ss = new android.text.SpannableString(rawMsg);
+            java.util.regex.Matcher m = TS_PATTERN.matcher(rawMsg);
+            boolean matched = false;
+            while (m.find()) {
+                String g1 = m.group(1);
+                String g2 = m.group(2);
+                String g3 = m.group(3);
+                long sec;
+                if (g3 != null) {
+                    sec = Long.parseLong(g1) * 3600L + Long.parseLong(g2) * 60L + Long.parseLong(g3);
+                } else {
+                    sec = Long.parseLong(g1) * 60L + Long.parseLong(g2);
+                }
+                final long targetMs = sec * 1000L;
+                final String label = m.group(0);
+                matched = true;
+                ss.setSpan(new android.text.style.ClickableSpan() {
+                    @Override
+                    public void onClick(@NonNull View widget) {
+                        timestampListener.onTimestampClick(targetMs, label);
+                    }
+                    @Override
+                    public void updateDrawState(@NonNull android.text.TextPaint ds) {
+                        ds.setColor(0xFFD81B60);
+                        ds.setUnderlineText(false);
+                        ds.setFakeBoldText(true);
+                    }
+                }, m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (matched) {
+                h.msg.setText(ss);
+                h.msg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            } else {
+                h.msg.setText(rawMsg);
+                h.msg.setMovementMethod(null);
+            }
+        } else {
+            h.msg.setText(rawMsg);
+            h.msg.setMovementMethod(null);
+        }
         boolean isLiked = likedRpids.contains(item.rpid);
         h.stats.setText((isLiked ? "已赞 " : "赞 ") + FormatUtils.formatCount(item.like) + " · " + item.rcount + " 条回复");
         h.stats.setTextColor(isLiked

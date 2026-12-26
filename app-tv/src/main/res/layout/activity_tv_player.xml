@@ -25,7 +25,19 @@
         android:layout_gravity="bottom"
         android:layout_marginStart="42dp"
         android:layout_marginEnd="42dp"
-        android:layout_marginBottom="46dp" />
+        android:layout_marginBottom="46dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/tv_mini_progress_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2.5dp"
+        android:layout_gravity="bottom"
+        android:max="1000"
+        android:progress="0"
+        android:progressBackgroundTint="#28FFFFFF"
+        android:progressTint="#AAFB7299" />
 
     <!-- Netflix/YouTube TV Top Gradient OSD (auto-fades after 4.5s) -->
     <LinearLayout

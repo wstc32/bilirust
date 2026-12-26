@@ -17,12 +17,14 @@
         android:fillViewport="true">
 
         <LinearLayout
+            android:id="@+id/left_primary_inner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="10dp">
 
             <androidx.cardview.widget.CardView
+                android:id="@+id/player_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 app:cardBackgroundColor="#000000"
@@ -30,6 +32,7 @@
                 app:cardElevation="0dp">
 
                 <org.bili.rust.ui.AspectRatioFrameLayout
+                    android:id="@+id/tablet_player_container"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content">
 
@@ -51,7 +54,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="24dp"
                         android:layout_gravity="bottom"
-                        android:layout_marginBottom="40dp" />
+                        android:layout_marginBottom="40dp"
+                        android:visibility="gone" />
+
+                    <ProgressBar
+                        android:id="@+id/mini_progress_bar"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="2.5dp"
+                        android:layout_gravity="bottom"
+                        android:max="1000"
+                        android:progress="0"
+                        android:progressBackgroundTint="#28FFFFFF"
+                        android:progressTint="#AAFB7299" />
 
                     <org.bili.rust.player.PlayerGestureOverlay
                         android:id="@+id/gesture_overlay"
@@ -69,43 +84,40 @@
                         android:padding="10dp"
                         android:src="@drawable/ic_bili_back" />
 
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                    <ImageView
+                        android:id="@+id/btn_lock"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
                         android:layout_gravity="top|end"
                         android:layout_margin="10dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:background="@drawable/bg_player_overlay_btn"
+                        android:contentDescription="锁屏防误触"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_action_lock" />
 
-                        <ImageView
-                            android:id="@+id/btn_lock"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
-                            android:layout_marginEnd="8dp"
-                            android:background="@drawable/bg_player_overlay_btn"
-                            android:contentDescription="锁屏防误触"
-                            android:padding="11dp"
-                            android:src="@drawable/ic_action_lock" />
-
-                        <TextView
-                            android:id="@+id/btn_tablet_fullscreen"
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:background="@drawable/bg_player_overlay_btn"
-                            android:contentDescription="切换全屏"
-                            android:drawableStart="@drawable/ic_action_fullscreen"
-                            android:drawablePadding="4dp"
-                            android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
-                            android:text="全屏"
-                            android:textColor="#FFFFFF"
-                            android:textSize="12.5sp" />
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/btn_tablet_fullscreen"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_gravity="bottom|end"
+                        android:layout_marginEnd="10dp"
+                        android:layout_marginBottom="46dp"
+                        android:background="@drawable/bg_player_overlay_btn"
+                        android:contentDescription="切换全屏"
+                        android:drawableStart="@drawable/ic_action_fullscreen"
+                        android:drawablePadding="4dp"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="全屏"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
                 </org.bili.rust.ui.AspectRatioFrameLayout>
             </androidx.cardview.widget.CardView>
 
             <FrameLayout
+                android:id="@+id/tablet_below_video"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -236,6 +248,35 @@
                                 android:paddingEnd="14dp"
                                 android:text="弹幕"
                                 android:textColor="@color/bili_pink"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/btn_send_danmaku"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:minHeight="44dp"
+                                android:background="@drawable/bg_ghost_pill_active"
+                                android:gravity="center"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="14dp"
+                                android:text="发弹幕"
+                                android:textColor="@color/bili_pink"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btn_jump_time"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:minHeight="44dp"
+                                android:background="@drawable/bg_ghost_pill"
+                                android:gravity="center"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="14dp"
+                                android:text="空降跳转"
+                                android:textColor="@color/cinema_text_primary"
                                 android:textSize="13sp" />
 
                             <TextView

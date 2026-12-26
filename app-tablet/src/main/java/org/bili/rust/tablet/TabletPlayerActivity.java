@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,7 +13,9 @@ import android.util.Rational;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,6 +35,8 @@ import org.bili.rust.player.DanmakuHeatmapView;
 import org.bili.rust.player.DanmakuOverlayView;
 import org.bili.rust.player.FloatingPlayerWindow;
 import org.bili.rust.player.PlayerGestureOverlay;
+import org.bili.rust.ui.AspectRatioFrameLayout;
+import org.bili.rust.ui.DeepLinkHelper;
 import org.bili.rust.ui.DisplaySafeAreaHelper;
 import org.bili.rust.ui.FormatUtils;
 import org.bili.rust.ui.QualitySheetDialog;
@@ -48,11 +53,15 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
     private DanmakuHeatmapView heatmapView;
+    private ProgressBar miniProgressBar;
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
     private RecyclerView rvReplies;
     private LinearLayout rootPane;
-    private View leftPrimaryPane, paneDivider, rightSupportPane;
+    private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
+    private androidx.cardview.widget.CardView playerCard;
+    private AspectRatioFrameLayout tabletPlayerContainer;
+    private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
     private View infoPane;
     private TextView tvTitle, tvStats, tvDesc, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies, tabReplies, tabInfo;
     private boolean bgAudioEnabled = false;
@@ -75,13 +84,25 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         setContentView(R.layout.activity_tablet_player);
 
         rootPane = findViewById(R.id.tablet_player_root);
         leftPrimaryPane = findViewById(R.id.left_primary_pane);
+        leftPrimaryInner = findViewById(R.id.left_primary_inner);
+        tabletBelowVideo = findViewById(R.id.tablet_below_video);
+        playerCard = findViewById(R.id.player_card);
+        tabletPlayerContainer = findViewById(R.id.tablet_player_container);
         paneDivider = findViewById(R.id.pane_divider);
         rightSupportPane = findViewById(R.id.right_support_pane);
-        DisplaySafeAreaHelper.applySafePadding(rootPane);
+        DisplaySafeAreaHelper.listenSafeInsets(rootPane, (l, t, r, b) -> {
+            safeLeft = l; safeTop = t; safeRight = r; safeBottom = b;
+            if (!isTabletFullscreen) rootPane.setPadding(l, t, r, b);
+        });
         applyResponsivePaneLayout();
 
         repo = BiliRepository.get(this);
@@ -89,12 +110,20 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         currentQn = prefs.getDefaultWifiQn();
         bvid = getIntent().getStringExtra("bvid");
         liveRoomId = getIntent().getLongExtra("live_room_id", 0);
+        if ((bvid == null || bvid.isEmpty()) && liveRoomId <= 0) {
+            DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(getIntent());
+            if (deep != null && deep.isValid()) {
+                bvid = deep.bvid;
+                liveRoomId = deep.liveRoomId;
+            }
+        }
         String initTitle = getIntent().getStringExtra("title");
         String liveUname = getIntent().getStringExtra("live_uname");
 
         playerView = findViewById(R.id.player_view);
         danmakuView = findViewById(R.id.danmaku_view);
         heatmapView = findViewById(R.id.heatmap_view);
+        miniProgressBar = findViewById(R.id.mini_progress_bar);
         gestureOverlay = findViewById(R.id.gesture_overlay);
         rvReplies = findViewById(R.id.rv_replies);
         infoPane = findViewById(R.id.info_pane);
@@ -114,7 +143,20 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         tabInfo = findViewById(R.id.tab_info);
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
-        heatmapView.setVisibility(prefs.isHeatmapEnabled() && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+        heatmapView.setVisibility(View.GONE);
+        View btnTabletFs = findViewById(R.id.btn_tablet_fullscreen);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            boolean shown = visibility == View.VISIBLE;
+            if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
+                heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (btnTabletFs != null) {
+                btnTabletFs.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (miniProgressBar != null) {
+                miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            }
+        });
         danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
         danmakuView.setDanmakuAlpha(prefs.getDanmakuAlpha());
         danmakuView.setTextScale(prefs.getDanmakuScale());
@@ -148,7 +190,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
                 Toast.makeText(TabletPlayerActivity.this, "已自动跳过广告片段", Toast.LENGTH_SHORT).show();
             }
-            @Override public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {}
+            @Override
+            public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {
+                if (miniProgressBar != null && durationMs > 0) {
+                    miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
+                }
+            }
             @Override
             public void onDanmakuSegmentNeeded(int segmentIndex) {
                 if (liveRoomId <= 0 && currentAid > 0 && currentCid > 0) {
@@ -173,6 +220,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 @Override public void onSuccess(Boolean data) { onSuccessUi.run(); }
                 @Override public void onError(String message) { Toast.makeText(TabletPlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
             });
+        });
+        replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
+            if (controller != null && liveRoomId <= 0) {
+                controller.seekTo(targetMs);
+                Toast.makeText(TabletPlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
+            }
         });
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
@@ -216,8 +269,39 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
     private void setTabletFullscreen(boolean full) {
         isTabletFullscreen = full;
+        float d = getResources().getDisplayMetrics().density;
         if (rightSupportPane != null) rightSupportPane.setVisibility(full ? View.GONE : View.VISIBLE);
         if (paneDivider != null) paneDivider.setVisibility(full ? View.GONE : View.VISIBLE);
+        if (tabletBelowVideo != null) tabletBelowVideo.setVisibility(full ? View.GONE : View.VISIBLE);
+        if (leftPrimaryInner != null) {
+            int p = full ? 0 : (int) (10 * d);
+            leftPrimaryInner.setPadding(p, p, p, p);
+        }
+        if (playerCard != null) {
+            playerCard.setRadius(full ? 0f : 14f * d);
+            ViewGroup.LayoutParams clp = playerCard.getLayoutParams();
+            clp.height = full ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+            playerCard.setLayoutParams(clp);
+        }
+        if (tabletPlayerContainer != null) {
+            tabletPlayerContainer.setFullBleed(full);
+            ViewGroup.LayoutParams tlp = tabletPlayerContainer.getLayoutParams();
+            tlp.height = full ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT;
+            tabletPlayerContainer.setLayoutParams(tlp);
+        }
+        if (rootPane != null) {
+            if (full) {
+                rootPane.setBackgroundColor(Color.BLACK);
+                rootPane.setPadding(0, 0, 0, 0);
+            } else {
+                rootPane.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
+                rootPane.setPadding(safeLeft, safeTop, safeRight, safeBottom);
+            }
+        }
+        if (full && leftPrimaryPane != null) {
+            leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         View btnFs = findViewById(R.id.btn_tablet_fullscreen);
         if (btnFs instanceof TextView) ((TextView) btnFs).setText(full ? "退出全屏" : "全屏");
         androidx.core.view.WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
@@ -406,6 +490,29 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             openSendDanmakuDialog();
             return true;
         });
+        View btnSendDm = findViewById(R.id.btn_send_danmaku);
+        if (btnSendDm != null) {
+            btnSendDm.setOnClickListener(v -> openSendDanmakuDialog());
+        }
+        View btnJump = findViewById(R.id.btn_jump_time);
+        if (btnJump != null) {
+            btnJump.setOnClickListener(v -> DeepLinkHelper.showQuickJumpDialog(
+                    this,
+                    controller != null ? controller.getDuration() : 0L,
+                    targetMs -> {
+                        if (controller != null) {
+                            controller.seekTo(targetMs);
+                            Toast.makeText(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
+                        }
+                    },
+                    target -> {
+                        Intent ni = new Intent(this, TabletPlayerActivity.class);
+                        if (target.liveRoomId > 0) ni.putExtra("live_room_id", target.liveRoomId);
+                        else ni.putExtra("bvid", target.bvid);
+                        startActivity(ni);
+                        finish();
+                    }));
+        }
         currentSpeed = prefs.getSavedSpeed();
         btnSpeed.setText(currentSpeed + "x");
         btnSpeed.setOnClickListener(v -> {

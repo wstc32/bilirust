@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,6 +35,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private BiliPlayerController controller;
     private DanmakuOverlayView danmakuView;
     private DanmakuHeatmapView heatmapView;
+    private ProgressBar miniProgressBar;
     private View osdTop;
     private TextView tvTitle;
     private TextView btnTvQuality;
@@ -85,11 +87,22 @@ public final class TvPlayerActivity extends AppCompatActivity {
         PlayerView playerView = findViewById(R.id.tv_player_view);
         danmakuView = findViewById(R.id.tv_danmaku_view);
         heatmapView = findViewById(R.id.tv_heatmap_view);
+        miniProgressBar = findViewById(R.id.tv_mini_progress_bar);
         osdTop = findViewById(R.id.tv_osd_top);
         tvTitle = findViewById(R.id.tv_player_title);
         btnTvQuality = findViewById(R.id.btn_tv_quality);
         btnTvQuality.setOnClickListener(v -> openQualitySheet());
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
+        heatmapView.setVisibility(View.GONE);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            boolean shown = visibility == View.VISIBLE;
+            if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
+                heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
+            }
+            if (miniProgressBar != null) {
+                miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            }
+        });
 
         danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
         danmakuView.setDanmakuAlpha(prefs.getDanmakuAlpha());
@@ -113,6 +126,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 st.playing = isPlaying;
                 st.danmakuEnabled = danmakuView.isDanmakuEnabled();
                 repo.tvReceiverUpdateStatus(st);
+                if (miniProgressBar != null && durationMs > 0) {
+                    miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
+                }
             }
             @Override
             public void onDanmakuSegmentNeeded(int segmentIndex) {
@@ -160,7 +176,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         tvTitle.setText(title != null && !title.isEmpty() ? title : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
         danmakuView.setDanmakuEnabled(liveRoomId <= 0 && dm);
-        heatmapView.setVisibility(prefs.isHeatmapEnabled() && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+        heatmapView.setVisibility(View.GONE);
 
         if (liveRoomId > 0) loadLive(liveRoomId);
         else if (!bvid.isEmpty()) loadVideo(initPos);
