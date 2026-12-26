@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "bili-rust-suite"
+include(
+    ":core-bridge",
+    ":core-ui",
+    ":core-player",
+    ":core-cast",
+    ":app-phone",
+    ":app-tablet",
+    ":app-tv"
+)

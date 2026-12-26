@@ -1,0 +1,794 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, VecDeque};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::sync::Arc;
+use std::time::Duration;
+use thiserror::Error;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::{Mutex, Notify, RwLock};
+
+pub const BILICAST_DISCOVERY_PORT: u16 = 19088;
+pub const BILICAST_CONTROL_DEFAULT_PORT: u16 = 19089;
+const DISCOVER_MAGIC: &str = "BILICAST_DISCOVER_V1";
+const ANNOUNCE_PREFIX: &str = "BILICAST_ANNOUNCE_V1:";
+
+#[derive(Debug, Error)]
+pub enum CastError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("protocol error: {0}")]
+    Protocol(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CastDevice {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    /// "bilicast" (native TV edition with danmaku & remote) or "dlna" (UPnP MediaRenderer)
+    pub protocol: String,
+    pub control_url: String,
+    pub pin_required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CastCommand {
+    /// "play" | "pause" | "resume" | "seek" | "volume" | "toggle_danmaku" | "switch_qn" | "stop"
+    pub cmd: String,
+    #[serde(default)]
+    pub bvid: String,
+    #[serde(default)]
+    pub cid: i64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub pos_ms: i64,
+    #[serde(default)]
+    pub qn: i32,
+    #[serde(default = "default_true")]
+    pub danmaku: bool,
+    #[serde(default = "default_speed")]
+    pub speed: f32,
+    #[serde(default)]
+    pub volume: i32,
+    #[serde(default)]
+    pub pin: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_speed() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TvPlaybackStatus {
+    pub playing: bool,
+    pub bvid: String,
+    pub title: String,
+    pub pos_ms: i64,
+    pub duration_ms: i64,
+    pub danmaku_enabled: bool,
+    pub qn: i32,
+}
+
+/// TV-side Cast Receiver runtime (UDP responder + HTTP JSON control server).
+pub struct TvCastReceiver {
+    pending_commands: Arc<Mutex<VecDeque<CastCommand>>>,
+    status: Arc<RwLock<TvPlaybackStatus>>,
+    running: Arc<RwLock<bool>>,
+    control_port: Arc<RwLock<u16>>,
+    shutdown: Arc<Notify>,
+}
+
+impl Default for TvCastReceiver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TvCastReceiver {
+    pub fn new() -> Self {
+        Self {
+            pending_commands: Arc::new(Mutex::new(VecDeque::new())),
+            status: Arc::new(RwLock::new(TvPlaybackStatus::default())),
+            running: Arc::new(RwLock::new(false)),
+            control_port: Arc::new(RwLock::new(BILICAST_CONTROL_DEFAULT_PORT)),
+            shutdown: Arc::new(Notify::new()),
+        }
+    }
+
+    pub async fn start(&self, device_name: String, pin: String, port: u16) -> Result<u16, CastError> {
+        {
+            let running = self.running.read().await;
+            if *running {
+                return Ok(*self.control_port.read().await);
+            }
+        }
+
+        let listen_port = if port == 0 {
+            BILICAST_CONTROL_DEFAULT_PORT
+        } else {
+            port
+        };
+        let listener = TcpListener::bind(("0.0.0.0", listen_port)).await?;
+        let bound_port = listener.local_addr()?.port();
+        *self.control_port.write().await = bound_port;
+        *self.running.write().await = true;
+
+        let cmds = self.pending_commands.clone();
+        let status = self.status.clone();
+        let running_http = self.running.clone();
+        let shutdown_http = self.shutdown.clone();
+        let pin_http = pin.clone();
+
+        tokio::spawn(async move {
+            loop {
+                if !*running_http.read().await {
+                    break;
+                }
+                let accepted = tokio::select! {
+                    _ = shutdown_http.notified() => break,
+                    res = listener.accept() => res,
+                };
+                let Ok((mut stream, _addr)) = accepted else {
+                    continue;
+                };
+                let cmds_c = cmds.clone();
+                let status_c = status.clone();
+                let expected_pin = pin_http.clone();
+                tokio::spawn(async move {
+                    let Some((first_line, body)) = read_http_request(&mut stream).await else {
+                        return;
+                    };
+
+                    let (status_line, resp_json) = if first_line.starts_with("GET /cast/status") {
+                        let st = status_c.read().await.clone();
+                        (
+                            "HTTP/1.1 200 OK",
+                            serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()),
+                        )
+                    } else if first_line.starts_with("POST /cast/") {
+                        match serde_json::from_str::<CastCommand>(&body) {
+                            Ok(cmd) => {
+                                if !expected_pin.is_empty() && cmd.pin != expected_pin {
+                                    (
+                                        "HTTP/1.1 403 Forbidden",
+                                        "{\"ok\":false,\"error\":\"invalid_pin\"}".to_string(),
+                                    )
+                                } else {
+                                    cmds_c.lock().await.push_back(cmd);
+                                    ("HTTP/1.1 200 OK", "{\"ok\":true}".to_string())
+                                }
+                            }
+                            Err(e) => (
+                                "HTTP/1.1 400 Bad Request",
+                                format!("{{\"ok\":false,\"error\":\"{}\"}}", e),
+                            ),
+                        }
+                    } else {
+                        (
+                            "HTTP/1.1 404 Not Found",
+                            "{\"ok\":false,\"error\":\"not_found\"}".to_string(),
+                        )
+                    };
+
+                    let resp = format!(
+                        "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        status_line,
+                        resp_json.len(),
+                        resp_json
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let running_udp = self.running.clone();
+        let shutdown_udp = self.shutdown.clone();
+        let dev_name_udp = if device_name.trim().is_empty() {
+            "BiliRust TV".to_string()
+        } else {
+            device_name
+        };
+        let pin_required = !pin.is_empty();
+
+        tokio::spawn(async move {
+            if let Ok(udp) = UdpSocket::bind(("0.0.0.0", BILICAST_DISCOVERY_PORT)).await {
+                let mut buf = [0u8; 1024];
+                loop {
+                    if !*running_udp.read().await {
+                        break;
+                    }
+                    let recv = tokio::select! {
+                        _ = shutdown_udp.notified() => break,
+                        res = udp.recv_from(&mut buf) => res,
+                    };
+                    if let Ok((n, src)) = recv {
+                        let msg = String::from_utf8_lossy(&buf[..n]);
+                        if msg.trim() == DISCOVER_MAGIC {
+                            let info = serde_json::json!({
+                                "name": dev_name_udp,
+                                "port": bound_port,
+                                "protocol": "bilicast",
+                                "pin_required": pin_required
+                            });
+                            let reply = format!("{}{}", ANNOUNCE_PREFIX, info);
+                            let _ = udp.send_to(reply.as_bytes(), src).await;
+                        }
+                    }
+                }
+            }
+        });
+
+        Ok(bound_port)
+    }
+
+    pub async fn stop(&self) {
+        *self.running.write().await = false;
+        self.shutdown.notify_waiters();
+    }
+
+    pub async fn poll_command(&self) -> Option<CastCommand> {
+        self.pending_commands.lock().await.pop_front()
+    }
+
+    pub async fn update_status(&self, new_status: TvPlaybackStatus) {
+        *self.status.write().await = new_status;
+    }
+}
+
+/// Discover both native BiliRust TV receivers and standard DLNA MediaRenderers on the LAN.
+pub async fn discover_devices(timeout_ms: u64) -> Result<Vec<CastDevice>, CastError> {
+    let wait = Duration::from_millis(timeout_ms.clamp(400, 5000));
+    let (native_res, dlna_res) = tokio::join!(
+        discover_bilicast_tvs(wait),
+        discover_dlna_renderers(wait)
+    );
+
+    let mut map: HashMap<String, CastDevice> = HashMap::new();
+    if let Ok(list) = native_res {
+        for dev in list {
+            map.insert(dev.id.clone(), dev);
+        }
+    }
+    if let Ok(list) = dlna_res {
+        for dev in list {
+            map.entry(dev.id.clone()).or_insert(dev);
+        }
+    }
+
+    let mut devices: Vec<CastDevice> = map.into_values().collect();
+    devices.sort_by(|a, b| a.protocol.cmp(&b.protocol).then(a.name.cmp(&b.name)));
+    Ok(devices)
+}
+
+async fn discover_bilicast_tvs(wait: Duration) -> Result<Vec<CastDevice>, CastError> {
+    let socket = UdpSocket::bind("0.0.0.0:0").await?;
+    socket.set_broadcast(true)?;
+    let bcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, BILICAST_DISCOVERY_PORT);
+    let _ = socket.send_to(DISCOVER_MAGIC.as_bytes(), bcast).await;
+
+    let mut found = Vec::new();
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut buf = [0u8; 2048];
+
+    while tokio::time::Instant::now() < deadline {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(rem, socket.recv_from(&mut buf)).await {
+            Ok(Ok((n, src))) => {
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(json_part) = text.strip_prefix(ANNOUNCE_PREFIX) {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_part) {
+                        let host = src.ip().to_string();
+                        let port = val["port"]
+                            .as_u64()
+                            .unwrap_or(BILICAST_CONTROL_DEFAULT_PORT as u64)
+                            as u16;
+                        let name = val["name"]
+                            .as_str()
+                            .unwrap_or("BiliRust TV")
+                            .to_string();
+                        let pin_required = val["pin_required"].as_bool().unwrap_or(false);
+                        found.push(CastDevice {
+                            id: format!("bilicast:{}:{}", host, port),
+                            name,
+                            host: host.clone(),
+                            port,
+                            protocol: "bilicast".into(),
+                            control_url: format!("http://{}:{}/cast/command", host, port),
+                            pin_required,
+                        });
+                    }
+                }
+            }
+            _ => break,
+        }
+    }
+    Ok(found)
+}
+
+async fn discover_dlna_renderers(wait: Duration) -> Result<Vec<CastDevice>, CastError> {
+    let socket = UdpSocket::bind("0.0.0.0:0").await?;
+    let ssdp_addr = SocketAddrV4::new(Ipv4Addr::new(239, 255, 255, 250), 1900);
+    let msearch = concat!(
+        "M-SEARCH * HTTP/1.1\r\n",
+        "HOST: 239.255.255.250:1900\r\n",
+        "MAN: \"ssdp:discover\"\r\n",
+        "MX: 2\r\n",
+        "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+    );
+    let _ = socket.send_to(msearch.as_bytes(), ssdp_addr).await;
+
+    let mut found = Vec::new();
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut buf = [0u8; 4096];
+
+    while tokio::time::Instant::now() < deadline {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(rem, socket.recv_from(&mut buf)).await {
+            Ok(Ok((n, src))) => {
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(loc) = extract_header(&text, "LOCATION") {
+                    let host = src.ip().to_string();
+                    let server = extract_header(&text, "SERVER").unwrap_or_else(|| "DLNA TV".into());
+                    found.push(CastDevice {
+                        id: format!("dlna:{}", loc),
+                        name: format!("DLNA ({})", server.split('/').next().unwrap_or("Renderer")),
+                        host,
+                        port: 0,
+                        protocol: "dlna".into(),
+                        control_url: loc,
+                        pin_required: false,
+                    });
+                }
+            }
+            _ => break,
+        }
+    }
+    Ok(found)
+}
+
+/// Send a command to a native BiliRust TV receiver.
+pub async fn send_bilicast_command(
+    host: &str,
+    port: u16,
+    cmd: &CastCommand,
+) -> Result<String, CastError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    let url = format!("http://{}:{}/cast/command", host, port);
+    let resp = client.post(&url).json(cmd).send().await?;
+    let status = resp.status();
+    let text = resp.text().await?;
+    if !status.is_success() {
+        return Err(CastError::Protocol(format!("http {}: {}", status.as_u16(), text)));
+    }
+    Ok(text)
+}
+
+/// Query current playback status from a native BiliRust TV receiver.
+pub async fn fetch_bilicast_status(host: &str, port: u16) -> Result<TvPlaybackStatus, CastError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .build()?;
+    let url = format!("http://{}:{}/cast/status", host, port);
+    let status = client.get(&url).send().await?.json::<TvPlaybackStatus>().await?;
+    Ok(status)
+}
+
+/// Standard DLNA AVTransport SetAVTransportURI + Play fallback for third-party TVs.
+/// Accepts either an SSDP LOCATION device description XML URL or a direct AVTransport controlURL.
+pub async fn send_dlna_play(location_or_control_url: &str, media_url: &str, title: &str) -> Result<(), CastError> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .build()?;
+
+    let av_transport_url = resolve_if_device_description(&client, location_or_control_url).await;
+
+    let escaped_url = xml_escape(media_url);
+    let escaped_title = xml_escape(title);
+
+    let set_uri_soap = format!(
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" ",
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">",
+            "<s:Body><u:SetAVTransportURI xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">",
+            "<InstanceID>0</InstanceID>",
+            "<CurrentURI>{}</CurrentURI>",
+            "<CurrentURIMetaData>&lt;DIDL-Lite xmlns=&quot;urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/&quot; ",
+            "xmlns:dc=&quot;http://purl.org/dc/elements/1.1/&quot;&gt;&lt;item id=&quot;0&quot; parentID=&quot;-1&quot;&gt;",
+            "&lt;dc:title&gt;{}&lt;/dc:title&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>",
+            "</u:SetAVTransportURI></s:Body></s:Envelope>"
+        ),
+        escaped_url, escaped_title
+    );
+
+    let set_resp = client
+        .post(&av_transport_url)
+        .header("Content-Type", "text/xml; charset=\"utf-8\"")
+        .header(
+            "SOAPACTION",
+            "\"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI\"",
+        )
+        .body(set_uri_soap)
+        .send()
+        .await?;
+    if !set_resp.status().is_success() {
+        return Err(CastError::Protocol(format!(
+            "DLNA SetAVTransportURI failed with HTTP {}",
+            set_resp.status().as_u16()
+        )));
+    }
+
+    let play_soap = concat!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+        "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" ",
+        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">",
+        "<s:Body><u:Play xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">",
+        "<InstanceID>0</InstanceID><Speed>1</Speed>",
+        "</u:Play></s:Body></s:Envelope>"
+    );
+
+    let play_resp = client
+        .post(&av_transport_url)
+        .header("Content-Type", "text/xml; charset=\"utf-8\"")
+        .header(
+            "SOAPACTION",
+            "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"",
+        )
+        .body(play_soap)
+        .send()
+        .await?;
+    if !play_resp.status().is_success() {
+        return Err(CastError::Protocol(format!(
+            "DLNA Play failed with HTTP {}",
+            play_resp.status().as_u16()
+        )));
+    }
+
+    Ok(())
+}
+
+async fn resolve_if_device_description(client: &reqwest::Client, url: &str) -> String {
+    if let Ok(resp) = client.get(url).send().await {
+        if resp.status().is_success() {
+            if let Ok(xml) = resp.text().await {
+                if let Some(ctrl) = resolve_dlna_control_url(url, &xml) {
+                    return ctrl;
+                }
+            }
+        }
+    }
+    url.to_string()
+}
+
+/// Parse UPnP MediaRenderer device description XML and extract the resolved AVTransport controlURL.
+pub fn resolve_dlna_control_url(location_url: &str, xml: &str) -> Option<String> {
+    let mut cursor = xml;
+    while let Some(s_start) = cursor.find("<service>") {
+        let after = &cursor[s_start + "<service>".len()..];
+        let s_end = after.find("</service>")?;
+        let block = &after[..s_end];
+        if block.contains("urn:schemas-upnp-org:service:AVTransport:1") {
+            if let Some(ctrl_raw) = extract_xml_tag(block, "controlURL") {
+                return Some(resolve_relative_url(location_url, ctrl_raw.trim()));
+            }
+        }
+        cursor = &after[s_end + "</service>".len()..];
+    }
+    None
+}
+
+fn extract_xml_tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{}>", tag);
+    let close = format!("</{}>", tag);
+    let start = xml.find(&open)? + open.len();
+    let rest = &xml[start..];
+    let end = rest.find(&close)?;
+    Some(&rest[..end])
+}
+
+fn resolve_relative_url(base_url: &str, target: &str) -> String {
+    if target.starts_with("http://") || target.starts_with("https://") {
+        return target.to_string();
+    }
+    if let Some(scheme_end) = base_url.find("://") {
+        let after_scheme = &base_url[scheme_end + 3..];
+        let origin = match after_scheme.find('/') {
+            Some(slash) => &base_url[..scheme_end + 3 + slash],
+            None => base_url,
+        };
+        if target.starts_with('/') {
+            return format!("{}{}", origin, target);
+        }
+        let base_dir = match base_url.rfind('/') {
+            Some(pos) if pos >= scheme_end + 3 => &base_url[..=pos],
+            _ => return format!("{}/{}", origin, target),
+        };
+        return format!("{}{}", base_dir, target);
+    }
+    target.to_string()
+}
+
+async fn read_http_request(stream: &mut TcpStream) -> Option<(String, String)> {
+    const MAX_REQ_BYTES: usize = 65536;
+    let mut data = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    let header_end: usize;
+
+    loop {
+        let n = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut chunk))
+            .await
+            .ok()?
+            .ok()?;
+        if n == 0 {
+            return None;
+        }
+        data.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = find_header_end(&data) {
+            header_end = pos;
+            break;
+        }
+        if data.len() >= MAX_REQ_BYTES {
+            return None;
+        }
+    }
+
+    let header_str = String::from_utf8_lossy(&data[..header_end]).to_string();
+    let first_line = header_str.lines().next().unwrap_or("").to_string();
+    let content_length = extract_header(&header_str, "content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(MAX_REQ_BYTES);
+
+    let body_start = header_end + 4;
+    while data.len().saturating_sub(body_start) < content_length {
+        let n = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut chunk))
+            .await
+            .ok()?
+            .ok()?;
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..n]);
+        if data.len() >= MAX_REQ_BYTES {
+            break;
+        }
+    }
+
+    let body_slice = if content_length > 0 && data.len() >= body_start + content_length {
+        &data[body_start..body_start + content_length]
+    } else if data.len() > body_start {
+        &data[body_start..]
+    } else {
+        &[]
+    };
+
+    Some((
+        first_line,
+        String::from_utf8_lossy(body_slice).trim().to_string(),
+    ))
+}
+
+fn find_header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn extract_header(resp: &str, name: &str) -> Option<String> {
+    let target = name.to_lowercase();
+    for line in resp.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().to_lowercase() == target {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn tv_receiver_accepts_play_command_and_serves_status() {
+        let receiver = TvCastReceiver::new();
+        let port = receiver
+            .start("Test Living Room TV".into(), "1234".into(), 0)
+            .await
+            .expect("start receiver");
+
+        // Reject wrong PIN
+        let bad_cmd = CastCommand {
+            cmd: "play".into(),
+            bvid: "BV1xx411c7mD".into(),
+            cid: 1001,
+            title: "Demo".into(),
+            pos_ms: 15000,
+            qn: 80,
+            danmaku: true,
+            speed: 1.0,
+            volume: 80,
+            pin: "9999".into(),
+        };
+        let bad_resp = send_bilicast_command("127.0.0.1", port, &bad_cmd).await;
+        assert!(bad_resp.is_err());
+        assert!(bad_resp.unwrap_err().to_string().contains("invalid_pin"));
+        assert!(receiver.poll_command().await.is_none());
+
+        // Accept valid PIN
+        let mut ok_cmd = bad_cmd;
+        ok_cmd.pin = "1234".into();
+        let ok_resp = send_bilicast_command("127.0.0.1", port, &ok_cmd)
+            .await
+            .expect("send valid pin");
+        assert!(ok_resp.contains("\"ok\":true"));
+
+        let polled = receiver.poll_command().await.expect("command queued");
+        assert_eq!(polled.bvid, "BV1xx411c7mD");
+        assert_eq!(polled.pos_ms, 15000);
+
+        receiver
+            .update_status(TvPlaybackStatus {
+                playing: true,
+                bvid: "BV1xx411c7mD".into(),
+                title: "Demo".into(),
+                pos_ms: 20000,
+                duration_ms: 120000,
+                danmaku_enabled: true,
+                qn: 80,
+            })
+            .await;
+
+        let st = fetch_bilicast_status("127.0.0.1", port)
+            .await
+            .expect("fetch status");
+        assert!(st.playing);
+        assert_eq!(st.pos_ms, 20000);
+
+        receiver.stop().await;
+    }
+
+    #[tokio::test]
+    async fn tv_receiver_handles_split_tcp_packets_and_clean_restart() {
+        let receiver = TvCastReceiver::new();
+        let port = receiver
+            .start("Split Test TV".into(), "".into(), 19189)
+            .await
+            .expect("start receiver");
+
+        // Send HTTP headers in packet 1 and JSON body in packet 2
+        let mut stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect");
+        let body = r#"{"cmd":"pause"}"#;
+        let headers = format!(
+            "POST /cast/command HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(headers.as_bytes()).await.expect("write hdrs");
+        stream.flush().await.expect("flush hdrs");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        stream.write_all(body.as_bytes()).await.expect("write body");
+        stream.flush().await.expect("flush body");
+
+        let mut resp_buf = Vec::new();
+        stream.read_to_end(&mut resp_buf).await.expect("read resp");
+        let resp_str = String::from_utf8_lossy(&resp_buf);
+        assert!(resp_str.contains("200 OK"), "unexpected resp: {}", resp_str);
+
+        let cmd = receiver.poll_command().await.expect("pause cmd queued");
+        assert_eq!(cmd.cmd, "pause");
+
+        // Stop and verify we can immediately re-bind the exact same port
+        receiver.stop().await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        let restarted_port = receiver
+            .start("Split Test TV".into(), "".into(), port)
+            .await
+            .expect("restart on same port");
+        assert_eq!(restarted_port, port);
+        receiver.stop().await;
+    }
+
+    #[test]
+    fn resolve_dlna_control_url_handles_relative_and_absolute_paths() {
+        let xml = r#"
+            <root><device><serviceList>
+                <service>
+                    <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+                    <controlURL>/upnp/control/RenderingControl1</controlURL>
+                </service>
+                <service>
+                    <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                    <controlURL>/upnp/control/AVTransport1</controlURL>
+                </service>
+            </serviceList></device></root>
+        "#;
+        let resolved = resolve_dlna_control_url("http://192.168.1.9:49152/desc.xml", xml);
+        assert_eq!(
+            resolved.as_deref(),
+            Some("http://192.168.1.9:49152/upnp/control/AVTransport1")
+        );
+
+        let xml_rel = xml.replace("/upnp/control/AVTransport1", "AVTransport/ctrl");
+        let resolved_rel =
+            resolve_dlna_control_url("http://192.168.1.9:49152/upnp/desc.xml", &xml_rel);
+        assert_eq!(
+            resolved_rel.as_deref(),
+            Some("http://192.168.1.9:49152/upnp/AVTransport/ctrl")
+        );
+    }
+
+    #[tokio::test]
+    async fn send_dlna_play_resolves_device_xml_and_sends_soap() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let soap_actions = Arc::new(Mutex::new(Vec::<String>::new()));
+        let soap_actions_srv = soap_actions.clone();
+
+        tokio::spawn(async move {
+            for _ in 0..3 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let Some((first_line, _body)) = read_http_request(&mut stream).await else {
+                    continue;
+                };
+                soap_actions_srv.lock().await.push(first_line.clone());
+                let resp_body = if first_line.starts_with("GET /desc.xml") {
+                    "<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/avt</controlURL></service></serviceList></device></root>"
+                } else {
+                    "<ok/>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp_body.len(),
+                    resp_body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let loc = format!("http://127.0.0.1:{}/desc.xml", port);
+        send_dlna_play(&loc, "https://example.com/video.mp4", "Demo & Test")
+            .await
+            .expect("dlna play");
+
+        let seen = soap_actions.lock().await;
+        assert_eq!(seen.len(), 3);
+        assert!(seen[0].starts_with("GET /desc.xml"));
+        assert!(seen[1].starts_with("POST /upnp/avt"));
+        assert!(seen[2].starts_with("POST /upnp/avt"));
+    }
+
+    #[test]
+    fn tv_playback_status_deserializes_with_missing_bvid() {
+        let st: TvPlaybackStatus =
+            serde_json::from_str(r#"{"playing":true,"title":"Live Room","pos_ms":0,"duration_ms":0,"danmaku_enabled":false,"qn":10000}"#)
+                .expect("should allow missing bvid in live mode");
+        assert!(st.playing);
+        assert!(st.bvid.is_empty());
+        assert_eq!(st.title, "Live Room");
+        assert_eq!(st.qn, 10000);
+    }
+}

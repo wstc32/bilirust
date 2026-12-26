@@ -1,0 +1,29 @@
+# Gradle & Android
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.keystore
+*.jks
+captures/
+.idea/
+*.iml
+
+# Rust build artifacts & prebuilt binaries
+rust/target/
+core-bridge/src/main/jniLibs/
+dist/
+
+# Local E2E / QA scratch outputs
+e2e_*/
+blackbox_sim/
+e2e_test.py
+e2e_deep.py
+
+# OS
+.DS_Store
+Thumbs.db

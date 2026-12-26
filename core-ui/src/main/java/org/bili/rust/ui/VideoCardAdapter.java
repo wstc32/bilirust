@@ -1,0 +1,185 @@
+package org.bili.rust.ui;
+
+import android.graphics.drawable.GradientDrawable;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.bili.rust.bridge.BiliModels;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Multi-form-factor video card adapter supporting:
+ * - PHONE_FULL_BLEED (YouTube 2025 0dp edge-to-edge 16:9 card)
+ * - TABLET_BORDERLESS (YouTube Tablet 12dp rounded borderless card)
+ * - TV_SWIMLANE (Netflix 2025 horizontal swimlane card with Double-Ring pure white focus)
+ */
+public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapter.Holder> {
+    public enum CardStyle {
+        PHONE_FULL_BLEED,
+        TABLET_BORDERLESS,
+        TV_SWIMLANE
+    }
+
+    public interface OnVideoClickListener {
+        void onVideoClick(BiliModels.VideoCard card);
+    }
+
+    public interface OnVideoFocusListener {
+        void onVideoFocused(BiliModels.VideoCard card, int position);
+    }
+
+    private static final int[] AVATAR_COLORS = {
+            0xFF2563EB, 0xFFDB2777, 0xFF7C3AED, 0xFF059669, 0xFF0284C7, 0xFFD97706
+    };
+    private static final PathInterpolator EMPHASIZED = new PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
+
+    private final List<BiliModels.VideoCard> items = new ArrayList<>();
+    private final OnVideoClickListener clickListener;
+    private final CardStyle style;
+    private OnVideoFocusListener focusListener;
+
+    public VideoCardAdapter(OnVideoClickListener listener, CardStyle style) {
+        this.clickListener = listener;
+        this.style = style;
+    }
+
+    public VideoCardAdapter(OnVideoClickListener listener, boolean tvFocusMode) {
+        this(listener, tvFocusMode ? CardStyle.TV_SWIMLANE : CardStyle.TABLET_BORDERLESS);
+    }
+
+    public void setOnVideoFocusListener(OnVideoFocusListener listener) {
+        this.focusListener = listener;
+    }
+
+    public void setItems(List<BiliModels.VideoCard> list) {
+        items.clear();
+        if (list != null) {
+            items.addAll(list);
+        }
+        notifyDataSetChanged();
+    }
+
+    public int appendItems(List<BiliModels.VideoCard> list) {
+        if (list == null || list.isEmpty()) return 0;
+        java.util.HashSet<String> seen = new java.util.HashSet<>(items.size() * 2);
+        for (BiliModels.VideoCard existing : items) {
+            if (existing.bvid != null && !existing.bvid.isEmpty()) seen.add(existing.bvid);
+        }
+        int start = items.size();
+        int added = 0;
+        for (BiliModels.VideoCard c : list) {
+            if (c.bvid != null && !c.bvid.isEmpty() && !seen.add(c.bvid)) continue;
+            items.add(c);
+            added++;
+        }
+        if (added > 0) notifyItemRangeInserted(start, added);
+        return added;
+    }
+
+    public List<BiliModels.VideoCard> snapshotItems() {
+        return new ArrayList<>(items);
+    }
+
+    public BiliModels.VideoCard getItem(int pos) {
+        if (pos >= 0 && pos < items.size()) return items.get(pos);
+        return null;
+    }
+
+    @NonNull
+    @Override
+    public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        int layoutId;
+        if (style == CardStyle.PHONE_FULL_BLEED) {
+            layoutId = R.layout.item_video_phone;
+        } else if (style == CardStyle.TV_SWIMLANE) {
+            layoutId = R.layout.item_video_tv;
+        } else {
+            layoutId = R.layout.item_video_tablet;
+        }
+        View v = LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false);
+        return new Holder(v);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder h, int position) {
+        BiliModels.VideoCard card = items.get(position);
+        h.title.setText(card.title != null ? card.title : "");
+        String owner = card.ownerName != null && !card.ownerName.isEmpty() ? card.ownerName : "UP主";
+        h.meta.setText(owner + " · " + FormatUtils.formatCount(card.view) + "次观看");
+
+        if (h.badge != null) {
+            if (card.duration > 0) {
+                h.badge.setVisibility(View.VISIBLE);
+                h.badge.setText(FormatUtils.formatDuration(card.duration));
+            } else {
+                h.badge.setVisibility(View.GONE);
+            }
+        }
+
+        if (h.avatar != null) {
+            h.avatar.setText(owner.substring(0, 1));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(AVATAR_COLORS[Math.abs(owner.hashCode()) % AVATAR_COLORS.length]);
+            h.avatar.setBackground(bg);
+        }
+
+        if (h.ivAvatar != null) {
+            ImageLoader.loadCircle(h.ivAvatar, card.ownerFace);
+        }
+
+        ImageLoader.load(h.cover, card.pic);
+
+        h.itemView.setOnClickListener(v -> {
+            if (clickListener != null) clickListener.onVideoClick(card);
+        });
+
+        if (style == CardStyle.TV_SWIMLANE) {
+            h.itemView.setFocusable(true);
+            h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
+                float scale = hasFocus ? 1.07f : 1.0f;
+                v.animate().scaleX(scale).scaleY(scale).setDuration(190).setInterpolator(EMPHASIZED).start();
+                v.setElevation(hasFocus ? 18f : 2f);
+                if (hasFocus && focusListener != null) {
+                    int adapterPos = h.getBindingAdapterPosition();
+                    if (adapterPos != RecyclerView.NO_POSITION) {
+                        focusListener.onVideoFocused(card, adapterPos);
+                    }
+                }
+            });
+        }
+    }
+
+    @Override
+    public int getItemCount() {
+        return items.size();
+    }
+
+    static final class Holder extends RecyclerView.ViewHolder {
+        final ImageView cover;
+        final TextView title;
+        final TextView meta;
+        final TextView badge;
+        final TextView avatar;
+        final ImageView ivAvatar;
+
+        Holder(@NonNull View itemView) {
+            super(itemView);
+            cover = itemView.findViewById(R.id.iv_cover);
+            title = itemView.findViewById(R.id.tv_title);
+            meta = itemView.findViewById(R.id.tv_meta);
+            badge = itemView.findViewById(R.id.tv_badge);
+            avatar = itemView.findViewById(R.id.tv_avatar);
+            ivAvatar = itemView.findViewById(R.id.iv_avatar);
+        }
+    }
+}

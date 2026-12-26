@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Official Bilibili Eye-Care Night Palette (WCAG AA compliant contrast) -->
+    <color name="yt_surface_root">#17181A</color>
+    <color name="nf_surface_root">#17181A</color>
+    <color name="cinema_surface_1">#202124</color>
+    <color name="cinema_surface_2">#24262A</color>
+    <color name="cinema_surface_3">#2B2D31</color>
+    <color name="cinema_divider">#33363C</color>
+    <color name="cinema_pill_bg">#2B2D31</color>
+    <color name="cinema_pill_border">#3C3F46</color>
+    <color name="cinema_text_primary">#E7E9EB</color>
+    <color name="cinema_text_secondary">#A6ACB3</color>
+    <color name="cinema_text_tertiary">#9AA0A6</color>
+    <color name="overlay_text_white">#FFFFFF</color>
+    <color name="bili_pink">#FF7AA3</color>
+    <color name="bili_pink_brand">#FB7299</color>
+    <color name="bili_pink_translucent">#2EFF7AA3</color>
+    <color name="bili_cta_bg">#D81B60</color>
+    <color name="bili_cta_text">#FFFFFF</color>
+    <color name="bili_chip_sel_bg">#D81B60</color>
+    <color name="bili_chip_sel_text">#FFFFFF</color>
+    <color name="bili_appbar_bg">#F217181A</color>
+    <color name="live_red">#FF4D6D</color>
+    <color name="cast_green">#4ADE80</color>
+    <color name="focus_white">#FFFFFF</color>
+</resources>

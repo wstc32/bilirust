@@ -1,0 +1,413 @@
+package org.bili.rust.ui;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+
+import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
+
+/**
+ * PiliPlus-parity 7-Category Settings Center.
+ * Automatically adapts between Phone (top category chips + grouped cards)
+ * and Tablet/TV >= 600dp (Google List-Detail two-column layout).
+ */
+public final class SettingsCenterDialog {
+    private static final String[] GROUPS = {
+            "播放与手势", "画质与解码", "弹幕设置", "外观与样式", "推荐与过滤", "隐私与账号", "智能跳过与关于"
+    };
+
+    private SettingsCenterDialog() {}
+
+    public static void show(Context ctx, Runnable onAccountChanged) {
+        show(ctx, onAccountChanged, false);
+    }
+
+    public static void showForTv(Context ctx, Runnable onAccountChanged) {
+        show(ctx, onAccountChanged, true);
+    }
+
+    private static void show(Context ctx, Runnable onAccountChanged, boolean isTv) {
+        UiPrefs prefs = UiPrefs.get(ctx);
+        BiliRepository repo = BiliRepository.get(ctx);
+        float d = ctx.getResources().getDisplayMetrics().density;
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        boolean wide = (screenW / d) >= 600f;
+
+        Dialog dialog = new Dialog(ctx);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        if (isTv) {
+            android.graphics.drawable.GradientDrawable darkCard = new android.graphics.drawable.GradientDrawable();
+            darkCard.setColor(0xFF202124);
+            darkCard.setCornerRadius(20 * d);
+            darkCard.setStroke((int) Math.max(1, d), 0xFF33363C);
+            root.setBackground(darkCard);
+        } else {
+            root.setBackgroundResource(R.drawable.bg_dialog_card);
+        }
+
+        // Header
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding((int) (18 * d), (int) (14 * d), (int) (14 * d), (int) (12 * d));
+        TextView title = new TextView(ctx);
+        title.setText("设置");
+        title.setTextColor(ThemeHelper.textPrimary(ctx));
+        title.setTextSize(17f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView closeBtn = new TextView(ctx);
+        closeBtn.setText("完成");
+        closeBtn.setTextColor(ThemeHelper.ctaText(ctx));
+        closeBtn.setTextSize(12.5f);
+        closeBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        closeBtn.setBackgroundResource(R.drawable.bg_white_cta);
+        closeBtn.setPadding((int) (16 * d), (int) (7 * d), (int) (16 * d), (int) (7 * d));
+        closeBtn.setFocusable(true);
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        header.addView(closeBtn);
+        root.addView(header);
+
+        View div = new View(ctx);
+        div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
+        root.addView(div, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) Math.max(1, d)));
+
+        final int[] activeGroup = {isTv ? 1 : 0};
+        LinearLayout detailHost = new LinearLayout(ctx);
+        detailHost.setOrientation(LinearLayout.VERTICAL);
+        detailHost.setPadding((int) (16 * d), (int) (12 * d), (int) (16 * d), (int) (18 * d));
+
+        ScrollView detailScroll = new ScrollView(ctx);
+        detailScroll.addView(detailHost);
+
+        LinearLayout navContainer = new LinearLayout(ctx);
+        Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = () -> {
+            navContainer.removeAllViews();
+            for (int i = 0; i < GROUPS.length; i++) {
+                if (isTv && i == 0) continue; // TV does not use touchscreen gesture settings
+                final int idx = i;
+                TextView tab = new TextView(ctx);
+                tab.setText(GROUPS[i]);
+                tab.setTextSize(13f);
+                tab.setFocusable(true);
+                boolean sel = idx == activeGroup[0];
+                tab.setTextColor(sel ? 0xFFFB7299 : ThemeHelper.textSecondary(ctx));
+                tab.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                tab.setBackgroundResource(sel ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
+                tab.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
+                LinearLayout.LayoutParams lp = wide
+                        ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (wide) lp.bottomMargin = (int) (6 * d);
+                else lp.setMarginEnd((int) (8 * d));
+                tab.setOnClickListener(v -> {
+                    activeGroup[0] = idx;
+                    renderRef[0].run();
+                });
+                navContainer.addView(tab, lp);
+            }
+            populateGroup(ctx, detailHost, activeGroup[0], prefs, repo, d, onAccountChanged, isTv);
+        };
+
+        if (wide) {
+            LinearLayout split = new LinearLayout(ctx);
+            split.setOrientation(LinearLayout.HORIZONTAL);
+            navContainer.setOrientation(LinearLayout.VERTICAL);
+            navContainer.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
+            ScrollView leftScroll = new ScrollView(ctx);
+            leftScroll.addView(navContainer);
+            int navW = Math.min((int) (190 * d), (int) (screenW * 0.28f));
+            split.addView(leftScroll, new LinearLayout.LayoutParams(navW, LinearLayout.LayoutParams.MATCH_PARENT));
+
+            View vDiv = new View(ctx);
+            vDiv.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
+            split.addView(vDiv, new LinearLayout.LayoutParams((int) Math.max(1, d), LinearLayout.LayoutParams.MATCH_PARENT));
+            split.addView(detailScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+            root.addView(split, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            navContainer.setOrientation(LinearLayout.HORIZONTAL);
+            navContainer.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+            HorizontalScrollView hScroll = new HorizontalScrollView(ctx);
+            hScroll.setHorizontalScrollBarEnabled(false);
+            hScroll.addView(navContainer);
+            root.addView(hScroll);
+            root.addView(detailScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        renderRef[0].run();
+
+        dialog.setContentView(root);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int w = wide ? Math.min((int) (740 * d), (int) (screenW * 0.86f)) : (int) (screenW * 0.94f);
+            int h = Math.min((int) (540 * d), (int) (screenH * 0.82f));
+            dialog.getWindow().setLayout(w, h);
+        }
+        dialog.show();
+    }
+
+    private static void populateGroup(
+            Context ctx, LinearLayout host, int group,
+            UiPrefs prefs, BiliRepository repo, float d, Runnable onAccountChanged, boolean isTv) {
+        host.removeAllViews();
+        switch (group) {
+            case 0: // 播放与手势
+                addChoiceRow(ctx, host, "左半屏长按慢倍速", prefs.getLeftLongPressSpeed() + "x",
+                        "长按左半屏临时慢放，松手自动恢复", d, tv -> {
+                            float cur = prefs.getLeftLongPressSpeed();
+                            float next = cur < 0.4f ? 0.5f : (cur < 0.7f ? 0.75f : 0.25f);
+                            prefs.setLeftLongPressSpeed(next);
+                            tv.setText(next + "x");
+                        });
+                addChoiceRow(ctx, host, "右半屏长按快倍速", prefs.getRightLongPressSpeed() + "x",
+                        "长按右半屏临时快放，松手自动恢复", d, tv -> {
+                            float cur = prefs.getRightLongPressSpeed();
+                            float next = cur < 2.2f ? 2.5f : (cur < 2.8f ? 3.0f : 2.0f);
+                            prefs.setRightLongPressSpeed(next);
+                            tv.setText(next + "x");
+                        });
+                addSwitchRow(ctx, host, "双指缩放与旋转画面", "支持 0.5x–3.0x 无级缩放及 90° 磁吸旋转",
+                        prefs.isPinchRotateEnabled(), prefs::setPinchRotateEnabled, d);
+                addSwitchRow(ctx, host, "水平滑动快进 / 快退", "向右滑向前快进，向左滑向后快退",
+                        prefs.isHorizontalSeekEnabled(), prefs::setHorizontalSeekEnabled, d);
+                addSwitchRow(ctx, host, "左滑亮度 / 右滑音量", "分屏垂直手势调节与磨砂胶囊 HUD",
+                        prefs.isBrightnessVolumeGestureEnabled(), prefs::setBrightnessVolumeGestureEnabled, d);
+                addChoiceRow(ctx, host, "重新显示播放器首次手势引导", "重置",
+                        "下次进入播放器时再次弹出防呆分区图解", d, tv -> {
+                            prefs.setHasSeenGestureGuide(false);
+                            Toast.makeText(ctx, "已重置：下次进入播放器将展示手势引导", Toast.LENGTH_SHORT).show();
+                        });
+                break;
+            case 1: // 画质与解码
+                addChoiceRow(ctx, host, "Wi-Fi 默认清晰度", qnLabel(prefs.getDefaultWifiQn()),
+                        "按账号权限自动匹配最高可用画质", d, tv -> {
+                            int[] qns = {120, 116, 112, 80, 64, 32};
+                            int cur = prefs.getDefaultWifiQn();
+                            int next = 80;
+                            for (int i = 0; i < qns.length; i++) {
+                                if (qns[i] == cur) { next = qns[(i + 1) % qns.length]; break; }
+                            }
+                            prefs.setDefaultWifiQn(next);
+                            tv.setText(qnLabel(next));
+                        });
+                addInfoRow(ctx, host, "解码优化", "已自动适配高通 / 联发科 / 展锐等芯片，异常自动兜底", d);
+                if (!isTv) {
+                    addSwitchRow(ctx, host, "默认后台听视频", "切回桌面时只播声音不耗画面电量",
+                            prefs.isBackgroundAudioEnabled(), prefs::setBackgroundAudioEnabled, d);
+                }
+                break;
+            case 2: // 弹幕设置
+                addSwitchRow(ctx, host, "默认开启弹幕", "Rust 离岸去重合并 + 峰值削峰 + 无重叠轨道",
+                        repo.isDanmakuEnabled(), repo::setDanmakuEnabled, d);
+                addChoiceRow(ctx, host, "弹幕字号", String.format(java.util.Locale.US, "%.2fx", prefs.getDanmakuScale()),
+                        "调整弹幕显示大小（0.85x 紧凑 ～ 1.30x 醒目）", d, tv -> {
+                            float[] vals = {0.85f, 1.0f, 1.15f, 1.3f};
+                            float cur = prefs.getDanmakuScale();
+                            float next = 1.0f;
+                            for (int i = 0; i < vals.length; i++) {
+                                if (Math.abs(vals[i] - cur) < 0.05f) { next = vals[(i + 1) % vals.length]; break; }
+                            }
+                            prefs.setDanmakuScale(next);
+                            tv.setText(String.format(java.util.Locale.US, "%.2fx", next));
+                        });
+                addChoiceRow(ctx, host, "弹幕滚动速度", String.format(java.util.Locale.US, "%.2fx", prefs.getDanmakuSpeed()),
+                        "控制滚动弹幕飘过画面的节奏（0.75x 慢速 ～ 1.50x 极速）", d, tv -> {
+                            float[] vals = {0.75f, 1.0f, 1.25f, 1.5f};
+                            float cur = prefs.getDanmakuSpeed();
+                            float next = 1.0f;
+                            for (int i = 0; i < vals.length; i++) {
+                                if (Math.abs(vals[i] - cur) < 0.05f) { next = vals[(i + 1) % vals.length]; break; }
+                            }
+                            prefs.setDanmakuSpeed(next);
+                            tv.setText(String.format(java.util.Locale.US, "%.2fx", next));
+                        });
+                addChoiceRow(ctx, host, "弹幕安全区占比", Math.round(prefs.getDanmakuSafeZone() * 100) + "%",
+                        "底部区域永久避让双语字幕与进度条", d, tv -> {
+                            float cur = prefs.getDanmakuSafeZone();
+                            float next = cur > 0.70f ? 0.55f : (cur < 0.60f ? 0.85f : 0.72f);
+                            prefs.setDanmakuSafeZone(next);
+                            tv.setText(Math.round(next * 100) + "%");
+                        });
+                addChoiceRow(ctx, host, "弹幕不透明度", Math.round(prefs.getDanmakuAlpha() * 100) + "%",
+                        "兼顾弹幕可读性与视频画面通透感", d, tv -> {
+                            float cur = prefs.getDanmakuAlpha();
+                            float next = cur > 0.80f ? 0.65f : (cur < 0.70f ? 1.0f : 0.85f);
+                            prefs.setDanmakuAlpha(next);
+                            tv.setText(Math.round(next * 100) + "%");
+                        });
+                break;
+            case 3: // 外观与样式
+                if (!isTv) {
+                    addChoiceRow(ctx, host, "主题配色", ThemeHelper.modeLabel(prefs.getThemeMode()),
+                            "对标官方清爽日间（纯白樱花粉）与护眼深色", d, tv -> {
+                                int next = (prefs.getThemeMode() + 1) % 3;
+                                prefs.setThemeMode(next);
+                                tv.setText(ThemeHelper.modeLabel(next));
+                                ThemeHelper.applyMode(next);
+                            });
+                } else {
+                    addInfoRow(ctx, host, "客厅影院主题", "电视端默认护眼深色模式，避免夜间白屏刺眼", d);
+                }
+                addSwitchRow(ctx, host, "播放页环境光晕", "视频色彩柔和漫反射至标题区背景",
+                        prefs.isAmbientModeEnabled(), prefs::setAmbientModeEnabled, d);
+                addSwitchRow(ctx, host, "高能弹幕波形进度条", "进度条上方实时绘制高能密度曲线",
+                        prefs.isHeatmapEnabled(), prefs::setHeatmapEnabled, d);
+                break;
+            case 4: // 推荐与过滤
+                addSwitchRow(ctx, host, "屏蔽带货卡片与推广内容", "自动过滤商业推广卡片",
+                        prefs.isFilterCommerceEnabled(), prefs::setFilterCommerceEnabled, d);
+                break;
+            case 5: // 隐私与账号
+                addSwitchRow(ctx, host, "无痕浏览", "不记录观看历史，不影响首页推荐",
+                        repo.isIncognito(), v -> {
+                            repo.setIncognito(v);
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        }, d);
+                addSwitchRow(ctx, host, "长辈 / 防误触关怀模式", "关闭双指缩放与易误触滑动，增大防抖阈值",
+                        prefs.isCareModeEnabled(), prefs::setCareModeEnabled, d);
+                BiliModels.AccountSession sess = repo.getSavedSession();
+                String accLabel = (sess != null && sess.mid > 0) ? sess.uname : "当前未登录";
+                addChoiceRow(ctx, host, "账号状态", (sess != null && sess.mid > 0) ? "退出登录" : "去登录", accLabel, d, tv -> {
+                    if (sess != null && sess.mid > 0) {
+                        new android.app.AlertDialog.Builder(ctx)
+                                .setTitle("退出登录")
+                                .setMessage("确定要退出当前账号吗？")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("确定退出", (di, w) -> {
+                                    repo.clearSession();
+                                    tv.setText("已退出");
+                                    if (onAccountChanged != null) onAccountChanged.run();
+                                    Toast.makeText(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
+                                }).show();
+                    } else {
+                        QrLoginDialog.show(ctx, s -> {
+                            tv.setText(s.uname);
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        });
+                    }
+                });
+                break;
+            case 6: // 智能跳过与关于
+                addSwitchRow(ctx, host, "自动跳过片头与推广片段", "自动跳过视频中的恰饭推广与片头片尾",
+                        repo.isSponsorBlockEnabled(), repo::setSponsorBlockEnabled, d);
+                addInfoRow(ctx, host, "电视投屏", "支持手机与平板一键投屏到客厅电视端", d);
+                break;
+        }
+    }
+
+    private static String qnLabel(int qn) {
+        if (qn >= 120) return "4K 超清";
+        if (qn >= 116) return "1080P 60帧";
+        if (qn >= 112) return "1080P 高码率";
+        if (qn >= 80) return "1080P 高清";
+        if (qn >= 64) return "720P 清晰";
+        return "480P 流畅";
+    }
+
+    interface BoolConsumer { void accept(boolean v); }
+    interface TextClick { void onClick(TextView badge); }
+
+    private static void addSwitchRow(
+            Context ctx, LinearLayout host, String title, String sub,
+            boolean initial, BoolConsumer onChange, float d) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight((int) (56 * d));
+        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextColor(ThemeHelper.textPrimary(ctx));
+        t.setTextSize(14f);
+        TextView s = new TextView(ctx);
+        s.setText(sub);
+        s.setTextColor(ThemeHelper.textSecondary(ctx));
+        s.setTextSize(12f);
+        textCol.addView(t);
+        textCol.addView(s);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        MaterialSwitch sw = new MaterialSwitch(ctx);
+        sw.setChecked(initial);
+        sw.setContentDescription(title);
+        sw.setOnCheckedChangeListener((b, checked) -> onChange.accept(checked));
+        row.setOnClickListener(v -> sw.toggle());
+        row.addView(sw);
+        host.addView(row);
+    }
+
+    private static void addChoiceRow(
+            Context ctx, LinearLayout host, String title, String value,
+            String sub, float d, TextClick click) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight((int) (56 * d));
+        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextColor(ThemeHelper.textPrimary(ctx));
+        t.setTextSize(14f);
+        TextView s = new TextView(ctx);
+        s.setText(sub);
+        s.setTextColor(ThemeHelper.textSecondary(ctx));
+        s.setTextSize(12f);
+        textCol.addView(t);
+        textCol.addView(s);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = new TextView(ctx);
+        badge.setText(value);
+        badge.setTextColor(ThemeHelper.textPrimary(ctx));
+        badge.setTextSize(12.5f);
+        badge.setBackgroundResource(R.drawable.bg_ghost_pill);
+        badge.setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
+        badge.setFocusable(true);
+        View.OnClickListener trigger = v -> click.onClick(badge);
+        badge.setOnClickListener(trigger);
+        row.setOnClickListener(trigger);
+        row.addView(badge);
+        host.addView(row);
+    }
+
+    private static void addInfoRow(Context ctx, LinearLayout host, String title, String val, float d) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextColor(ThemeHelper.textPrimary(ctx));
+        t.setTextSize(13.5f);
+        TextView v = new TextView(ctx);
+        v.setText(val);
+        v.setTextColor(ThemeHelper.textSecondary(ctx));
+        v.setTextSize(11.5f);
+        row.addView(t);
+        row.addView(v);
+        host.addView(row);
+    }
+}

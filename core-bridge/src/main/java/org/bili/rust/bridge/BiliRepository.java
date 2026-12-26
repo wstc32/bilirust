@@ -1,0 +1,645 @@
+package org.bili.rust.bridge;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class BiliRepository {
+    public interface Callback<T> {
+        void onSuccess(T data);
+        void onError(String message);
+    }
+
+    private static final String PREFS_NAME = "bili_rust_prefs";
+    private static final String KEY_SESSION = "session_json";
+    private static final String KEY_INCOGNITO = "incognito";
+    private static final String KEY_SPONSOR_BLOCK = "sponsor_block";
+    private static final String KEY_DANMAKU_ENABLED = "danmaku_enabled";
+
+    private static volatile BiliRepository instance;
+    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final SharedPreferences prefs;
+
+    private BiliRepository(Context context) {
+        this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        restoreState();
+    }
+
+    public static BiliRepository get(Context context) {
+        if (instance == null) {
+            synchronized (BiliRepository.class) {
+                if (instance == null) {
+                    instance = new BiliRepository(context);
+                }
+            }
+        }
+        return instance;
+    }
+
+    private void restoreState() {
+        final String saved = prefs.getString(KEY_SESSION, "");
+        final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
+        executor.execute(() -> {
+            try {
+                if (saved != null && !saved.isEmpty()) {
+                    BiliNative.nativeSetSession(saved);
+                }
+                BiliNative.nativeSetIncognito(incognito);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    public boolean isIncognito() {
+        return prefs.getBoolean(KEY_INCOGNITO, false);
+    }
+
+    public void setIncognito(boolean enabled) {
+        prefs.edit().putBoolean(KEY_INCOGNITO, enabled).apply();
+        executor.execute(() -> BiliNative.nativeSetIncognito(enabled));
+    }
+
+    public boolean isSponsorBlockEnabled() {
+        return prefs.getBoolean(KEY_SPONSOR_BLOCK, true);
+    }
+
+    public void setSponsorBlockEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_SPONSOR_BLOCK, enabled).apply();
+    }
+
+    public boolean isDanmakuEnabled() {
+        return prefs.getBoolean(KEY_DANMAKU_ENABLED, true);
+    }
+
+    public void setDanmakuEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_DANMAKU_ENABLED, enabled).apply();
+    }
+
+    public BiliModels.AccountSession getSavedSession() {
+        String raw = prefs.getString(KEY_SESSION, "");
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            return parseSession(new JSONObject(raw));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public void saveSession(BiliModels.AccountSession session) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("mid", session.mid);
+            obj.put("uname", session.uname);
+            obj.put("face", session.face);
+            obj.put("sessdata", session.sessdata);
+            obj.put("bili_jct", session.biliJct);
+            obj.put("dede_userid", session.dedeUserid);
+            obj.put("buvid3", session.buvid3);
+            String json = obj.toString();
+            prefs.edit().putString(KEY_SESSION, json).apply();
+            executor.execute(() -> BiliNative.nativeSetSession(json));
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void clearSession() {
+        prefs.edit().remove(KEY_SESSION).apply();
+        executor.execute(() -> BiliNative.nativeSetSession("{}"));
+    }
+
+    public void getVersion(Callback<String> cb) {
+        runAsync(() -> unwrapData(BiliNative.nativeVersion()).toString(), cb);
+    }
+
+    public void getHomeFeed(int freshIdx, int pageSize, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetHomeFeed(freshIdx, pageSize))), cb);
+    }
+
+    public void getPopular(int pn, int ps, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetPopular(pn, ps))), cb);
+    }
+
+    public void searchVideos(String keyword, int page, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeSearchVideos(keyword, page))), cb);
+    }
+
+    public void getVideoDetail(String bvid, Callback<BiliModels.VideoDetail> cb) {
+        runAsync(() -> parseVideoDetail((JSONObject) unwrapData(BiliNative.nativeGetVideoDetail(bvid))), cb);
+    }
+
+    public void getPlayUrl(String bvid, long cid, int qn, Callback<BiliModels.PlayStreamInfo> cb) {
+        runAsync(() -> parsePlayStream((JSONObject) unwrapData(BiliNative.nativeGetPlayUrl(bvid, cid, qn))), cb);
+    }
+
+    public void getPlayUrlMp4(String bvid, long cid, int qn, Callback<String> cb) {
+        runAsync(() -> unwrapData(BiliNative.nativeGetPlayUrlMp4(bvid, cid, qn)).toString(), cb);
+    }
+
+    public void getDanmaku(long aid, long cid, long segmentIndex, Callback<List<BiliModels.DanmakuItem>> cb) {
+        runAsync(() -> parseDanmaku((JSONArray) unwrapData(BiliNative.nativeGetDanmaku(aid, cid, segmentIndex, "{}"))), cb);
+    }
+
+    public void getReplies(long aid, String nextOffset, Callback<BiliModels.ReplyPage> cb) {
+        final String off = nextOffset != null ? nextOffset : "";
+        runAsync(() -> parseReplyPage((JSONObject) unwrapData(BiliNative.nativeGetReplies(aid, off))), cb);
+    }
+
+    public void getHistory(int ps, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetHistory(ps))), cb);
+    }
+
+    public void getWatchLater(Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetWatchLater())), cb);
+    }
+
+    public void getFavFolders(long mid, Callback<List<BiliModels.FavFolder>> cb) {
+        runAsync(() -> parseFavFolders((JSONArray) unwrapData(BiliNative.nativeGetFavFolders(mid))), cb);
+    }
+
+    public void getFavResources(long mediaId, int pn, int ps, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetFavResources(mediaId, pn, ps))), cb);
+    }
+
+    public void getDynamicFeed(String offset, Callback<BiliModels.DynamicFeedPage> cb) {
+        final String off = offset != null ? offset : "";
+        runAsync(() -> parseDynamicFeedPage((JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off))), cb);
+    }
+
+    public void getLiveRooms(int page, int pageSize, Callback<List<BiliModels.LiveRoomCard>> cb) {
+        runAsync(() -> parseLiveRooms((JSONArray) unwrapData(BiliNative.nativeGetLiveRooms(page, pageSize))), cb);
+    }
+
+    public void getLivePlayUrl(long roomId, int qn, Callback<BiliModels.LiveStreamInfo> cb) {
+        runAsync(() -> parseLiveStream((JSONObject) unwrapData(BiliNative.nativeGetLivePlayUrl(roomId, qn))), cb);
+    }
+
+    public void likeVideo(String bvid, boolean like, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeVideo(bvid, like))), cb);
+    }
+
+    public void coinVideo(String bvid, int multiply, boolean selectLike, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeCoinVideo(bvid, multiply, selectLike))), cb);
+    }
+
+    public void favoriteVideo(long aid, String addMediaIds, String delMediaIds, Callback<Boolean> cb) {
+        final String add = addMediaIds != null ? addMediaIds : "";
+        final String del = delMediaIds != null ? delMediaIds : "";
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeFavoriteVideo(aid, add, del))), cb);
+    }
+
+    public void addWatchLater(String bvid, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeAddWatchLater(bvid))), cb);
+    }
+
+    public void tripleVideo(String bvid, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeTripleVideo(bvid))), cb);
+    }
+
+    public void shareVideo(String bvid, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeShareVideo(bvid))), cb);
+    }
+
+    public void likeReply(long aid, long rpid, boolean like, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeReply(aid, rpid, like))), cb);
+    }
+
+    public void sendDanmaku(String bvid, long cid, String msg, long progressMs, int mode, int color, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendDanmaku(bvid, cid, msg, progressMs, mode, color))), cb);
+    }
+
+    public void getSponsorSegments(String bvid, Callback<List<BiliModels.SponsorSegment>> cb) {
+        runAsync(() -> parseSponsors((JSONArray) unwrapData(BiliNative.nativeGetSponsorSegments(bvid))), cb);
+    }
+
+    public void qrGenerate(Callback<BiliModels.QrCodeInfo> cb) {
+        runAsync(() -> {
+            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate());
+            BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
+            info.url = obj.optString("url", "");
+            info.qrcodeKey = obj.optString("qrcode_key", "");
+            return info;
+        }, cb);
+    }
+
+    public void qrPoll(String qrcodeKey, Callback<BiliModels.QrPollResult> cb) {
+        runAsync(() -> {
+            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey));
+            BiliModels.QrPollResult res = new BiliModels.QrPollResult();
+            res.code = obj.optLong("code", -1);
+            res.message = obj.optString("message", "");
+            res.loggedIn = obj.optBoolean("logged_in", false);
+            JSONObject sObj = obj.optJSONObject("session");
+            if (sObj != null) {
+                res.session = parseSession(sObj);
+                saveSession(res.session);
+            }
+            return res;
+        }, cb);
+    }
+
+    public void qrRenderMatrix(String content, Callback<BiliModels.QrMatrix> cb) {
+        runAsync(() -> {
+            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrRenderMatrix(content));
+            BiliModels.QrMatrix m = new BiliModels.QrMatrix();
+            m.size = obj.optInt("size", 0);
+            m.modules = obj.optString("modules", "");
+            return m;
+        }, cb);
+    }
+
+    public void castDiscover(int timeoutMs, Callback<List<BiliModels.CastDevice>> cb) {
+        runAsync(() -> {
+            JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeCastDiscover(timeoutMs));
+            List<BiliModels.CastDevice> out = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                BiliModels.CastDevice d = new BiliModels.CastDevice();
+                d.id = o.optString("id");
+                d.name = o.optString("name");
+                d.host = o.optString("host");
+                d.port = o.optInt("port");
+                d.protocol = o.optString("protocol", "bilicast");
+                d.controlUrl = o.optString("control_url");
+                d.pinRequired = o.optBoolean("pin_required", false);
+                out.add(d);
+            }
+            return out;
+        }, cb);
+    }
+
+    public void castSendCommand(String host, int port, BiliModels.CastCommand cmd, Callback<String> cb) {
+        runAsync(() -> {
+            JSONObject o = new JSONObject();
+            o.put("cmd", cmd.cmd);
+            o.put("bvid", cmd.bvid);
+            o.put("cid", cmd.cid);
+            o.put("title", cmd.title);
+            o.put("pos_ms", cmd.posMs);
+            o.put("qn", cmd.qn);
+            o.put("danmaku", cmd.danmaku);
+            o.put("speed", cmd.speed);
+            o.put("volume", cmd.volume);
+            o.put("pin", cmd.pin);
+            return unwrapData(BiliNative.nativeCastSendCommand(host, port, o.toString())).toString();
+        }, cb);
+    }
+
+    public void castSendDlna(String controlUrl, String mediaUrl, String title, Callback<Boolean> cb) {
+        runAsync(() -> {
+            unwrapData(BiliNative.nativeCastSendDlna(controlUrl, mediaUrl, title));
+            return true;
+        }, cb);
+    }
+
+    public void castGetStatus(String host, int port, Callback<BiliModels.TvPlaybackStatus> cb) {
+        runAsync(() -> {
+            JSONObject o = (JSONObject) unwrapData(BiliNative.nativeCastGetStatus(host, port));
+            BiliModels.TvPlaybackStatus st = new BiliModels.TvPlaybackStatus();
+            st.playing = o.optBoolean("playing", false);
+            st.bvid = o.optString("bvid", "");
+            st.title = o.optString("title", "");
+            st.posMs = o.optLong("pos_ms", 0);
+            st.durationMs = o.optLong("duration_ms", 0);
+            st.danmakuEnabled = o.optBoolean("danmaku_enabled", true);
+            st.qn = o.optInt("qn", 80);
+            return st;
+        }, cb);
+    }
+
+    public void tvReceiverStart(String deviceName, String pin, int port, Callback<Integer> cb) {
+        runAsync(() -> ((Number) unwrapData(BiliNative.nativeTvReceiverStart(deviceName, pin, port))).intValue(), cb);
+    }
+
+    public void tvReceiverStop() {
+        executor.execute(BiliNative::nativeTvReceiverStop);
+    }
+
+    public void tvReceiverPollCommand(Callback<BiliModels.CastCommand> cb) {
+        runAsync(() -> {
+            Object data = unwrapData(BiliNative.nativeTvReceiverPollCommand());
+            if (data == null || data == JSONObject.NULL) return null;
+            JSONObject o = (JSONObject) data;
+            BiliModels.CastCommand cmd = new BiliModels.CastCommand();
+            cmd.cmd = o.optString("cmd");
+            cmd.bvid = o.optString("bvid");
+            cmd.cid = o.optLong("cid");
+            cmd.title = o.optString("title");
+            cmd.posMs = o.optLong("pos_ms");
+            cmd.qn = o.optInt("qn", 80);
+            cmd.danmaku = o.optBoolean("danmaku", true);
+            cmd.speed = (float) o.optDouble("speed", 1.0);
+            cmd.volume = o.optInt("volume", -1);
+            return cmd;
+        }, cb);
+    }
+
+    public void tvReceiverUpdateStatus(BiliModels.TvPlaybackStatus st) {
+        executor.execute(() -> {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("playing", st.playing);
+                o.put("bvid", st.bvid);
+                o.put("title", st.title);
+                o.put("pos_ms", st.posMs);
+                o.put("duration_ms", st.durationMs);
+                o.put("danmaku_enabled", st.danmakuEnabled);
+                o.put("qn", st.qn);
+                BiliNative.nativeTvReceiverUpdateStatus(o.toString());
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public void refreshProfile(Callback<BiliModels.AccountSession> cb) {
+        runAsync(() -> {
+            JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
+            BiliModels.AccountSession s = parseSession(o);
+            if (s.mid > 0 && !s.sessdata.isEmpty()) {
+                saveSession(s);
+            }
+            return s;
+        }, cb);
+    }
+
+    public void loginWithCookies(String sessdata, String biliJct, String dedeUserId, Callback<BiliModels.AccountSession> cb) {
+        runAsync(() -> {
+            BiliModels.AccountSession s = new BiliModels.AccountSession();
+            s.sessdata = sessdata != null ? sessdata : "";
+            s.biliJct = biliJct != null ? biliJct : "";
+            s.dedeUserid = dedeUserId != null ? dedeUserId : "";
+            try { s.mid = Long.parseLong(s.dedeUserid); } catch (Exception ignored) {}
+            saveSession(s);
+            JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
+            BiliModels.AccountSession full = parseSession(o);
+            if (full.mid > 0) saveSession(full);
+            return full;
+        }, cb);
+    }
+
+    public void confirmQrLogin(String qrInput, Callback<String> cb) {
+        runAsync(() -> String.valueOf(unwrapData(BiliNative.nativeConfirmQrLogin(qrInput))), cb);
+    }
+
+    private interface Task<T> {
+        T run() throws Exception;
+    }
+
+    private <T> void runAsync(Task<T> task, Callback<T> cb) {
+        executor.execute(() -> {
+            try {
+                T res = task.run();
+                mainHandler.post(() -> cb.onSuccess(res));
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null ? t.getMessage() : t.toString();
+                mainHandler.post(() -> cb.onError(msg));
+            }
+        });
+    }
+
+    private static Object unwrapData(String rawJson) throws Exception {
+        if (rawJson == null || rawJson.isEmpty()) {
+            throw new IllegalStateException("empty native response");
+        }
+        JSONObject root = new JSONObject(rawJson);
+        if (!root.optBoolean("ok", false)) {
+            throw new IllegalStateException(root.optString("error", "unknown native error"));
+        }
+        return root.opt("data");
+    }
+
+    private static BiliModels.AccountSession parseSession(JSONObject o) {
+        BiliModels.AccountSession s = new BiliModels.AccountSession();
+        s.mid = o.optLong("mid");
+        s.uname = o.optString("uname");
+        s.face = o.optString("face");
+        s.sessdata = o.optString("sessdata");
+        s.biliJct = o.optString("bili_jct");
+        s.dedeUserid = o.optString("dede_userid");
+        s.buvid3 = o.optString("buvid3");
+        return s;
+    }
+
+    private static List<BiliModels.VideoCard> parseVideoCards(JSONArray arr) throws Exception {
+        List<BiliModels.VideoCard> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.VideoCard c = new BiliModels.VideoCard();
+            c.bvid = o.optString("bvid");
+            c.aid = o.optLong("aid");
+            c.cid = o.optLong("cid");
+            c.title = o.optString("title");
+            c.pic = o.optString("pic");
+            c.ownerName = o.optString("owner_name");
+            c.ownerMid = o.optLong("owner_mid");
+            c.ownerFace = o.optString("owner_face");
+            c.duration = o.optLong("duration");
+            c.view = o.optLong("view");
+            c.danmaku = o.optLong("danmaku");
+            c.pubdate = o.optLong("pubdate");
+            out.add(c);
+        }
+        return out;
+    }
+
+    private static BiliModels.VideoDetail parseVideoDetail(JSONObject o) throws Exception {
+        BiliModels.VideoDetail d = new BiliModels.VideoDetail();
+        d.bvid = o.optString("bvid");
+        d.aid = o.optLong("aid");
+        d.cid = o.optLong("cid");
+        d.title = o.optString("title");
+        d.desc = o.optString("desc");
+        d.pic = o.optString("pic");
+        d.ownerName = o.optString("owner_name");
+        d.ownerMid = o.optLong("owner_mid");
+        d.ownerFace = o.optString("owner_face");
+        d.duration = o.optLong("duration");
+        d.view = o.optLong("view");
+        d.danmaku = o.optLong("danmaku");
+        d.reply = o.optLong("reply");
+        d.favorite = o.optLong("favorite");
+        d.coin = o.optLong("coin");
+        d.like = o.optLong("like");
+        JSONArray pages = o.optJSONArray("pages");
+        if (pages != null) {
+            for (int i = 0; i < pages.length(); i++) {
+                JSONObject p = pages.getJSONObject(i);
+                BiliModels.VideoPage vp = new BiliModels.VideoPage();
+                vp.cid = p.optLong("cid");
+                vp.page = p.optInt("page");
+                vp.part = p.optString("part");
+                vp.duration = p.optLong("duration");
+                d.pages.add(vp);
+            }
+        }
+        return d;
+    }
+
+    private static BiliModels.PlayStreamInfo parsePlayStream(JSONObject o) throws Exception {
+        BiliModels.PlayStreamInfo info = new BiliModels.PlayStreamInfo();
+        info.quality = o.optInt("quality", 80);
+        info.durlFallback = o.optString("durl_fallback", "");
+        info.referer = o.optString("referer", "https://www.bilibili.com/");
+        info.userAgent = o.optString("user_agent", "Mozilla/5.0");
+
+        JSONArray qArr = o.optJSONArray("accept_qualities");
+        if (qArr != null) {
+            for (int i = 0; i < qArr.length(); i++) {
+                JSONObject q = qArr.getJSONObject(i);
+                BiliModels.QualityOption opt = new BiliModels.QualityOption();
+                opt.qn = q.optInt("qn");
+                opt.desc = q.optString("desc");
+                info.acceptQualities.add(opt);
+            }
+        }
+        parseDashArray(o.optJSONArray("dash_videos"), info.dashVideos);
+        parseDashArray(o.optJSONArray("dash_audios"), info.dashAudios);
+        return info;
+    }
+
+    private static void parseDashArray(JSONArray arr, List<BiliModels.DashTrack> out) throws Exception {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject t = arr.getJSONObject(i);
+            BiliModels.DashTrack dt = new BiliModels.DashTrack();
+            dt.id = t.optInt("id");
+            dt.baseUrl = t.optString("base_url");
+            dt.bandwidth = t.optLong("bandwidth");
+            dt.mimeType = t.optString("mime_type");
+            dt.codecs = t.optString("codecs");
+            dt.width = t.optInt("width");
+            dt.height = t.optInt("height");
+            dt.frameRate = t.optString("frame_rate");
+            out.add(dt);
+        }
+    }
+
+    private static List<BiliModels.DanmakuItem> parseDanmaku(JSONArray arr) throws Exception {
+        List<BiliModels.DanmakuItem> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.DanmakuItem item = new BiliModels.DanmakuItem();
+            item.id = o.optLong("id");
+            item.progressMs = o.optInt("progress_ms");
+            item.mode = o.optInt("mode", 1);
+            item.fontsize = o.optInt("fontsize", 25);
+            item.color = o.optInt("color", 0xFFFFFF);
+            item.content = o.optString("content");
+            item.repeatCount = o.optInt("repeat_count", 1);
+            out.add(item);
+        }
+        return out;
+    }
+
+    private static BiliModels.ReplyPage parseReplyPage(JSONObject o) throws Exception {
+        BiliModels.ReplyPage page = new BiliModels.ReplyPage();
+        page.nextOffset = o.optString("next_offset", "");
+        page.isEnd = o.optBoolean("is_end", true);
+        JSONArray arr = o.optJSONArray("items");
+        if (arr != null) {
+            page.items.addAll(parseReplies(arr));
+        }
+        return page;
+    }
+
+    private static List<BiliModels.FavFolder> parseFavFolders(JSONArray arr) throws Exception {
+        List<BiliModels.FavFolder> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.FavFolder f = new BiliModels.FavFolder();
+            f.id = o.optLong("id");
+            f.fid = o.optLong("fid");
+            f.mid = o.optLong("mid");
+            f.title = o.optString("title", "默认收藏夹");
+            f.mediaCount = o.optLong("media_count");
+            out.add(f);
+        }
+        return out;
+    }
+
+    private static BiliModels.DynamicFeedPage parseDynamicFeedPage(JSONObject o) throws Exception {
+        BiliModels.DynamicFeedPage page = new BiliModels.DynamicFeedPage();
+        page.offset = o.optString("offset", "");
+        page.hasMore = o.optBoolean("has_more", false);
+        JSONArray arr = o.optJSONArray("items");
+        if (arr != null) {
+            page.items.addAll(parseVideoCards(arr));
+        }
+        return page;
+    }
+
+    private static List<BiliModels.LiveRoomCard> parseLiveRooms(JSONArray arr) throws Exception {
+        List<BiliModels.LiveRoomCard> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.LiveRoomCard r = new BiliModels.LiveRoomCard();
+            r.roomId = o.optLong("room_id");
+            r.uid = o.optLong("uid");
+            r.title = o.optString("title");
+            r.uname = o.optString("uname");
+            r.face = o.optString("face");
+            r.cover = o.optString("cover");
+            r.areaName = o.optString("area_name", "直播");
+            r.online = o.optLong("online");
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static BiliModels.LiveStreamInfo parseLiveStream(JSONObject o) throws Exception {
+        BiliModels.LiveStreamInfo info = new BiliModels.LiveStreamInfo();
+        info.roomId = o.optLong("room_id");
+        info.playUrl = o.optString("play_url", "");
+        info.isHls = o.optBoolean("is_hls", false);
+        info.qn = o.optInt("qn", 10000);
+        info.referer = o.optString("referer", "https://live.bilibili.com/");
+        info.userAgent = o.optString("user_agent", "Mozilla/5.0");
+        JSONArray backups = o.optJSONArray("backup_urls");
+        if (backups != null) {
+            for (int i = 0; i < backups.length(); i++) {
+                info.backupUrls.add(backups.optString(i, ""));
+            }
+        }
+        return info;
+    }
+
+    private static List<BiliModels.ReplyItem> parseReplies(JSONArray arr) throws Exception {
+        List<BiliModels.ReplyItem> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.ReplyItem r = new BiliModels.ReplyItem();
+            r.rpid = o.optLong("rpid");
+            r.uname = o.optString("uname");
+            r.avatar = o.optString("avatar");
+            r.message = o.optString("message");
+            r.like = o.optLong("like");
+            r.ctime = o.optLong("ctime");
+            r.rcount = o.optLong("rcount");
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static List<BiliModels.SponsorSegment> parseSponsors(JSONArray arr) throws Exception {
+        List<BiliModels.SponsorSegment> out = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.SponsorSegment s = new BiliModels.SponsorSegment();
+            s.category = o.optString("category", "sponsor");
+            s.startSec = o.optDouble("start_sec", 0);
+            s.endSec = o.optDouble("end_sec", 0);
+            s.uuid = o.optString("uuid");
+            out.add(s);
+        }
+        return out;
+    }
+}

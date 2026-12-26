@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'org.bili.rust.player'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 21
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    api project(':core-bridge')
+    implementation 'androidx.annotation:annotation:1.8.2'
+    api 'androidx.media3:media3-exoplayer:1.4.1'
+    api 'androidx.media3:media3-exoplayer-dash:1.4.1'
+    api 'androidx.media3:media3-exoplayer-hls:1.4.1'
+    api 'androidx.media3:media3-ui:1.4.1'
+}

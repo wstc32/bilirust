@@ -1,0 +1,304 @@
+package org.bili.rust.tv;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.View;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+import androidx.media3.ui.PlayerView;
+
+import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
+import org.bili.rust.player.BiliPlayerController;
+import org.bili.rust.player.DanmakuHeatmapView;
+import org.bili.rust.player.DanmakuOverlayView;
+import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.QualitySheetDialog;
+import org.bili.rust.ui.UiPrefs;
+
+import java.util.List;
+
+/**
+ * Fullscreen Netflix/YouTube TV Cinema Player with auto-fading OSD,
+ * Heatmap waveform, D-Pad + Gamepad controls, and BiliCast remote sync.
+ */
+public final class TvPlayerActivity extends AppCompatActivity {
+    private BiliRepository repo;
+    private UiPrefs prefs;
+    private BiliPlayerController controller;
+    private DanmakuOverlayView danmakuView;
+    private DanmakuHeatmapView heatmapView;
+    private View osdTop;
+    private TextView tvTitle;
+    private TextView btnTvQuality;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private String bvid = "";
+    private long liveRoomId = 0;
+    private long currentAid = 0;
+    private long currentCid = 0;
+    private int currentQn = 80;
+    private int currentAudioId = 0;
+    private BiliModels.PlayStreamInfo lastStream;
+    private boolean pollingCast = true;
+
+    private final Runnable hideOsdRunnable = () -> {
+        if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
+                .withEndAction(() -> osdTop.setVisibility(View.GONE)).start();
+    };
+
+    private final Runnable castPollLoop = new Runnable() {
+        @Override
+        public void run() {
+            if (!pollingCast) return;
+            repo.tvReceiverPollCommand(new BiliRepository.Callback<BiliModels.CastCommand>() {
+                @Override
+                public void onSuccess(BiliModels.CastCommand cmd) {
+                    if (cmd != null && cmd.cmd != null) handleRemoteCommand(cmd);
+                }
+                @Override public void onError(String message) {}
+            });
+            handler.postDelayed(this, 350);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_tv_player);
+        androidx.core.view.WindowInsetsControllerCompat sysCtrl =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (sysCtrl != null) {
+            sysCtrl.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            sysCtrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        }
+
+        repo = BiliRepository.get(this);
+        prefs = UiPrefs.get(this);
+        PlayerView playerView = findViewById(R.id.tv_player_view);
+        danmakuView = findViewById(R.id.tv_danmaku_view);
+        heatmapView = findViewById(R.id.tv_heatmap_view);
+        osdTop = findViewById(R.id.tv_osd_top);
+        tvTitle = findViewById(R.id.tv_player_title);
+        btnTvQuality = findViewById(R.id.btn_tv_quality);
+        btnTvQuality.setOnClickListener(v -> openQualitySheet());
+        DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
+
+        danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
+        danmakuView.setDanmakuAlpha(prefs.getDanmakuAlpha());
+        danmakuView.setTextScale(prefs.getDanmakuScale());
+        danmakuView.setSpeedFactor(prefs.getDanmakuSpeed());
+
+        controller = new BiliPlayerController(this, playerView, danmakuView);
+        controller.setSponsorBlockEnabled(repo.isSponsorBlockEnabled());
+        controller.setListener(new BiliPlayerController.Listener() {
+            @Override
+            public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
+                Toast.makeText(TvPlayerActivity.this, "已自动跳过推广片段", Toast.LENGTH_SHORT).show();
+            }
+            @Override
+            public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {
+                BiliModels.TvPlaybackStatus st = new BiliModels.TvPlaybackStatus();
+                st.bvid = bvid != null ? bvid : "";
+                st.title = tvTitle.getText().toString();
+                st.posMs = posMs;
+                st.durationMs = durationMs;
+                st.playing = isPlaying;
+                st.danmakuEnabled = danmakuView.isDanmakuEnabled();
+                repo.tvReceiverUpdateStatus(st);
+            }
+            @Override
+            public void onDanmakuSegmentNeeded(int segmentIndex) {
+                if (liveRoomId <= 0 && currentAid > 0 && currentCid > 0) {
+                    repo.getDanmaku(currentAid, currentCid, segmentIndex, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                        @Override public void onSuccess(List<BiliModels.DanmakuItem> data) { danmakuView.appendDanmakuList(data); }
+                        @Override public void onError(String message) {}
+                    });
+                }
+            }
+        });
+
+        handleIntent(getIntent());
+        showOsdBriefly();
+        handler.postDelayed(castPollLoop, 400);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+        showOsdBriefly();
+    }
+
+    private void showOsdBriefly() {
+        handler.removeCallbacks(hideOsdRunnable);
+        if (osdTop != null) {
+            osdTop.animate().cancel();
+            osdTop.setVisibility(View.VISIBLE);
+            osdTop.setAlpha(1f);
+        }
+        handler.postDelayed(hideOsdRunnable, 4500);
+    }
+
+    private void handleIntent(Intent intent) {
+        String rawBvid = intent.getStringExtra("bvid");
+        bvid = rawBvid != null ? rawBvid : "";
+        liveRoomId = intent.getLongExtra("live_room_id", 0);
+        currentCid = intent.getLongExtra("cid", 0);
+        long initPos = intent.getLongExtra("pos_ms", 0);
+        currentQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
+        boolean dm = intent.getBooleanExtra("danmaku", repo.isDanmakuEnabled());
+        String title = intent.getStringExtra("title");
+
+        tvTitle.setText(title != null && !title.isEmpty() ? title : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
+        danmakuView.setDanmakuEnabled(liveRoomId <= 0 && dm);
+        heatmapView.setVisibility(prefs.isHeatmapEnabled() && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+
+        if (liveRoomId > 0) loadLive(liveRoomId);
+        else if (!bvid.isEmpty()) loadVideo(initPos);
+    }
+
+    private void loadLive(long roomId) {
+        repo.getLivePlayUrl(roomId, 10000, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) { controller.playLiveStream(stream); }
+            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    private void loadVideo(long seekMs) {
+        repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
+            @Override
+            public void onSuccess(BiliModels.VideoDetail detail) {
+                currentAid = detail.aid;
+                currentCid = detail.cid;
+                tvTitle.setText(detail.title);
+                controller.resetDanmakuSegments();
+                fetchPlayUrl(detail.cid, seekMs);
+                repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                    @Override
+                    public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                        danmakuView.setDanmakuList(data);
+                        heatmapView.setDanmakuData(data, detail.duration * 1000L);
+                    }
+                    @Override public void onError(String message) {}
+                });
+            }
+            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    private void fetchPlayUrl(long cid, long seekMs) {
+        repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
+            @Override
+            public void onSuccess(BiliModels.PlayStreamInfo stream) {
+                lastStream = stream;
+                if (stream.quality > 0) {
+                    currentQn = stream.quality;
+                    btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
+                }
+                controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+            }
+            @Override public void onError(String message) { Toast.makeText(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show(); }
+        });
+    }
+
+    private void openQualitySheet() {
+        if (liveRoomId > 0) {
+            Toast.makeText(this, "直播当前使用最高可用画质", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showOsdBriefly();
+        QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, new QualitySheetDialog.OnSelectListener() {
+            @Override
+            public void onQualitySelected(int qn, String desc) {
+                currentQn = qn;
+                btnTvQuality.setText(desc);
+                if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
+                Toast.makeText(TvPlayerActivity.this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+            }
+            @Override
+            public void onAudioSelected(int audioId, String desc) {
+                currentAudioId = audioId;
+                if (lastStream != null) {
+                    controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
+                    Toast.makeText(TvPlayerActivity.this, "切换音轨: " + desc, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void handleRemoteCommand(BiliModels.CastCommand cmd) {
+        showOsdBriefly();
+        switch (cmd.cmd) {
+            case "play":
+                if (cmd.bvid != null && !cmd.bvid.isEmpty()) {
+                    liveRoomId = 0;
+                    bvid = cmd.bvid;
+                    currentCid = cmd.cid;
+                    currentQn = cmd.qn > 0 ? cmd.qn : 80;
+                    danmakuView.setDanmakuEnabled(cmd.danmaku);
+                    loadVideo(cmd.posMs);
+                }
+                break;
+            case "pause": controller.pause(); break;
+            case "resume": controller.play(); break;
+            case "seek": if (liveRoomId <= 0) controller.seekTo(cmd.posMs); break;
+            case "seek_delta": if (liveRoomId <= 0) controller.seekBy(cmd.posMs); break;
+            case "toggle_danmaku": if (liveRoomId <= 0) danmakuView.setDanmakuEnabled(!danmakuView.isDanmakuEnabled()); break;
+            case "stop": finish(); break;
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        showOsdBriefly();
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            controller.togglePlayPause();
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BUTTON_R1) && liveRoomId <= 0) {
+            controller.seekBy(15_000);
+            Toast.makeText(this, "快进 15 秒", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_BUTTON_L1) && liveRoomId <= 0) {
+            controller.seekBy(-15_000);
+            Toast.makeText(this, "快退 15 秒", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) && liveRoomId <= 0) {
+            boolean next = !danmakuView.isDanmakuEnabled();
+            danmakuView.setDanmakuEnabled(next);
+            Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_BUTTON_Y || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_SETTINGS) && liveRoomId <= 0) {
+            openQualitySheet();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (controller != null) controller.pause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        pollingCast = false;
+        handler.removeCallbacksAndMessages(null);
+        if (controller != null) controller.release();
+        super.onDestroy();
+    }
+}

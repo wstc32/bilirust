@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://wstc32.github.io/bilirust/sitemap.xml

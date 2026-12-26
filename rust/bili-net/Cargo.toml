@@ -1,0 +1,16 @@
+[package]
+name = "bili-net"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bili-proto = { path = "../bili-proto" }
+bili-danmaku = { path = "../bili-danmaku" }
+reqwest.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+prost.workspace = true
+md5.workspace = true
+thiserror.workspace = true
+urlencoding.workspace = true

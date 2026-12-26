@@ -1,0 +1,9 @@
+[package]
+name = "bili-danmaku"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bili-proto = { path = "../bili-proto" }
+regex.workspace = true
+serde.workspace = true

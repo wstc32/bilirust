@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.bili.rust.tablet'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.bili.rust.tablet'
+        minSdk 24
+        targetSdk 35
+        versionCode 100
+        versionName '1.0.0-hd'
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('BILI_KEYSTORE_PATH')
+            if (ks != null && !ks.isEmpty() && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword System.getenv('BILI_STORE_PASS')
+                keyAlias System.getenv('BILI_KEY_ALIAS')
+                keyPassword System.getenv('BILI_KEY_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            def ks = System.getenv('BILI_KEYSTORE_PATH')
+            signingConfig = (ks != null && !ks.isEmpty() && file(ks).exists()) ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation project(':core-ui')
+    implementation project(':core-player')
+    implementation project(':core-cast')
+}

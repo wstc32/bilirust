@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.BiliRust" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/bili_pink</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/bili_pink_translucent</item>
+        <item name="colorOnPrimaryContainer">@color/bili_pink</item>
+        <item name="colorSecondary">@color/bili_pink</item>
+        <item name="colorSurface">@color/yt_surface_root</item>
+        <item name="colorOnSurface">@color/cinema_text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/cinema_text_secondary</item>
+        <item name="android:windowBackground">@color/yt_surface_root</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+    </style>
+</resources>

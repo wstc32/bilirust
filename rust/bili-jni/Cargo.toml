@@ -1,0 +1,19 @@
+[package]
+name = "bili-jni"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "bili_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+bili-net = { path = "../bili-net" }
+bili-danmaku = { path = "../bili-danmaku" }
+bili-cast = { path = "../bili-cast" }
+jni.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+once_cell.workspace = true
+qrcode.workspace = true

@@ -1,0 +1,204 @@
+package org.bili.rust.bridge;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class BiliModels {
+    private BiliModels() {}
+
+    public static final class VideoCard {
+        public String bvid = "";
+        public long aid;
+        public long cid;
+        public String title = "";
+        public String pic = "";
+        public String ownerName = "";
+        public long ownerMid;
+        public String ownerFace = "";
+        public long duration;
+        public long view;
+        public long danmaku;
+        public long pubdate;
+    }
+
+    public static final class VideoPage {
+        public long cid;
+        public int page;
+        public String part = "";
+        public long duration;
+    }
+
+    public static final class VideoDetail {
+        public String bvid = "";
+        public long aid;
+        public long cid;
+        public String title = "";
+        public String desc = "";
+        public String pic = "";
+        public String ownerName = "";
+        public long ownerMid;
+        public String ownerFace = "";
+        public long duration;
+        public long view;
+        public long danmaku;
+        public long reply;
+        public long favorite;
+        public long coin;
+        public long like;
+        public final List<VideoPage> pages = new ArrayList<>();
+    }
+
+    public static final class DashTrack {
+        public int id;
+        public String baseUrl = "";
+        public long bandwidth;
+        public String mimeType = "";
+        public String codecs = "";
+        public int width;
+        public int height;
+        public String frameRate = "";
+    }
+
+    public static final class QualityOption {
+        public int qn;
+        public String desc = "";
+    }
+
+    public static final class PlayStreamInfo {
+        public int quality;
+        public final List<QualityOption> acceptQualities = new ArrayList<>();
+        public final List<DashTrack> dashVideos = new ArrayList<>();
+        public final List<DashTrack> dashAudios = new ArrayList<>();
+        public String durlFallback = "";
+        public String referer = "https://www.bilibili.com/";
+        public String userAgent = "Mozilla/5.0";
+    }
+
+    public static final class DanmakuItem {
+        public long id;
+        public int progressMs;
+        public int mode;
+        public int fontsize;
+        public int color;
+        public String content = "";
+        public int repeatCount = 1;
+    }
+
+    public static final class ReplyItem {
+        public long rpid;
+        public String uname = "";
+        public String avatar = "";
+        public String message = "";
+        public long like;
+        public long ctime;
+        public long rcount;
+    }
+
+    public static final class ReplyPage {
+        public final List<ReplyItem> items = new ArrayList<>();
+        public String nextOffset = "";
+        public boolean isEnd = true;
+    }
+
+    public static final class FavFolder {
+        public long id;
+        public long fid;
+        public long mid;
+        public String title = "";
+        public long mediaCount;
+    }
+
+    public static final class DynamicFeedPage {
+        public final List<VideoCard> items = new ArrayList<>();
+        public String offset = "";
+        public boolean hasMore;
+    }
+
+    public static final class LiveRoomCard {
+        public long roomId;
+        public long uid;
+        public String title = "";
+        public String uname = "";
+        public String face = "";
+        public String cover = "";
+        public String areaName = "";
+        public long online;
+    }
+
+    public static final class LiveStreamInfo {
+        public long roomId;
+        public String playUrl = "";
+        public final List<String> backupUrls = new ArrayList<>();
+        public boolean isHls;
+        public int qn;
+        public String referer = "https://live.bilibili.com/";
+        public String userAgent = "Mozilla/5.0";
+    }
+
+    public static final class SponsorSegment {
+        public String category = "sponsor";
+        public double startSec;
+        public double endSec;
+        public String uuid = "";
+    }
+
+    public static final class QrCodeInfo {
+        public String url = "";
+        public String qrcodeKey = "";
+    }
+
+    public static final class QrMatrix {
+        public int size;
+        public String modules = "";
+    }
+
+    public static final class AccountSession {
+        public long mid;
+        public String uname = "";
+        public String face = "";
+        public String sessdata = "";
+        public String biliJct = "";
+        public String dedeUserid = "";
+        public String buvid3 = "";
+    }
+
+    public static final class QrPollResult {
+        public long code;
+        public String message = "";
+        public boolean loggedIn;
+        public AccountSession session;
+    }
+
+    public static final class CastDevice {
+        public String id = "";
+        public String name = "";
+        public String host = "";
+        public int port;
+        public String protocol = "bilicast";
+        public String controlUrl = "";
+        public boolean pinRequired;
+    }
+
+    public static final class CastCommand {
+        public String cmd = "";
+        public String bvid = "";
+        public long cid;
+        public String title = "";
+        public long posMs;
+        public int qn = 80;
+        public boolean danmaku = true;
+        public float speed = 1.0f;
+        public int volume = -1;
+        public String pin = "";
+    }
+
+    public static final class TvPlaybackStatus {
+        public boolean playing;
+        public String bvid = "";
+        public String title = "";
+        public long posMs;
+        public long durationMs;
+        public boolean danmakuEnabled = true;
+        public int qn = 80;
+    }
+}

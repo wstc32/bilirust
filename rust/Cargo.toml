@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "bili-proto",
+    "bili-danmaku",
+    "bili-net",
+    "bili-cast",
+    "bili-jni",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+prost = "0.13"
+bytes = "1.7"
+flate2 = "1.0"
+base64 = "0.22"
+md5 = "0.7"
+regex = "1.11"
+thiserror = "2.0"
+tokio = { version = "1.41", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "cookies", "http2"] }
+jni = "0.21"
+once_cell = "1.20"
+urlencoding = "2.1"
+qrcode = { version = "0.14", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

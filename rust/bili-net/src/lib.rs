@@ -1,0 +1,1888 @@
+pub mod wbi;
+
+use bili_danmaku::{process_danmaku, DanmakuFilterConfig, FlatDanmaku};
+use bili_proto::{
+    decode_grpc_frame, encode_grpc_frame, encode_metadata_header, grpc_paths, BiliDevice,
+    BiliMetadata, BiliNetwork, DmSegMobileReply, DmSegMobileReq,
+};
+use prost::Message;
+use reqwest::header::{HeaderMap, HeaderValue, COOKIE, REFERER, USER_AGENT};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use thiserror::Error;
+use tokio::sync::RwLock;
+
+const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const DEFAULT_REFERER: &str = "https://www.bilibili.com/";
+const SPONSOR_BLOCK_API: &str = "https://bsb.prts.cc/api/skipSegments";
+
+#[derive(Debug, Error)]
+pub enum NetError {
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("json parse error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("proto error: {0}")]
+    Proto(#[from] bili_proto::ProtoError),
+    #[error("protobuf decode error: {0}")]
+    ProstDecode(#[from] prost::DecodeError),
+    #[error("api error ({code}): {message}")]
+    Api { code: i64, message: String },
+    #[error("invalid response: {0}")]
+    Invalid(String),
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountSession {
+    pub mid: i64,
+    pub uname: String,
+    pub face: String,
+    pub sessdata: String,
+    pub bili_jct: String,
+    pub dede_userid: String,
+    pub buvid3: String,
+}
+
+impl AccountSession {
+    pub fn cookie_header(&self, incognito: bool) -> String {
+        if incognito {
+            // Strict mid=0 anonymous isolation: never leak real buvid3 or SESSDATA
+            return "buvid3=BILI-ANON-00000000-0000-0000-0000-000000000000infoc".to_string();
+        }
+        let mut parts = Vec::new();
+        if !self.sessdata.is_empty() {
+            parts.push(format!("SESSDATA={}", self.sessdata));
+        }
+        if !self.bili_jct.is_empty() {
+            parts.push(format!("bili_jct={}", self.bili_jct));
+        }
+        if !self.dede_userid.is_empty() {
+            parts.push(format!("DedeUserID={}", self.dede_userid));
+        }
+        if !self.buvid3.is_empty() {
+            parts.push(format!("buvid3={}", self.buvid3));
+        }
+        parts.join("; ")
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WbiKeys {
+    img_key: String,
+    sub_key: String,
+    fetched_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoCard {
+    pub bvid: String,
+    pub aid: i64,
+    pub cid: i64,
+    pub title: String,
+    pub pic: String,
+    pub owner_name: String,
+    pub owner_mid: i64,
+    pub owner_face: String,
+    pub duration: i64,
+    pub view: i64,
+    pub danmaku: i64,
+    pub pubdate: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoPage {
+    pub cid: i64,
+    pub page: i32,
+    pub part: String,
+    pub duration: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoDetail {
+    pub bvid: String,
+    pub aid: i64,
+    pub cid: i64,
+    pub title: String,
+    pub desc: String,
+    pub pic: String,
+    pub owner_name: String,
+    pub owner_mid: i64,
+    pub owner_face: String,
+    pub duration: i64,
+    pub view: i64,
+    pub danmaku: i64,
+    pub reply: i64,
+    pub favorite: i64,
+    pub coin: i64,
+    pub like: i64,
+    pub pages: Vec<VideoPage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DashMediaTrack {
+    pub id: i32,
+    pub base_url: String,
+    pub backup_urls: Vec<String>,
+    pub bandwidth: i64,
+    pub mime_type: String,
+    pub codecs: String,
+    pub width: i32,
+    pub height: i32,
+    pub frame_rate: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QualityOption {
+    pub qn: i32,
+    pub desc: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayStreamInfo {
+    pub quality: i32,
+    pub accept_qualities: Vec<QualityOption>,
+    pub dash_videos: Vec<DashMediaTrack>,
+    pub dash_audios: Vec<DashMediaTrack>,
+    pub durl_fallback: String,
+    pub referer: String,
+    pub user_agent: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplyItem {
+    pub rpid: i64,
+    pub uname: String,
+    pub avatar: String,
+    pub message: String,
+    pub like: i64,
+    pub ctime: i64,
+    pub rcount: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplyPage {
+    pub items: Vec<ReplyItem>,
+    pub next_offset: String,
+    pub is_end: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FavFolder {
+    pub id: i64,
+    pub fid: i64,
+    pub mid: i64,
+    pub title: String,
+    pub media_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DynamicFeedPage {
+    pub items: Vec<VideoCard>,
+    pub offset: String,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveRoomCard {
+    pub room_id: i64,
+    pub uid: i64,
+    pub title: String,
+    pub uname: String,
+    pub face: String,
+    pub cover: String,
+    pub area_name: String,
+    pub online: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveStreamInfo {
+    pub room_id: i64,
+    pub play_url: String,
+    pub backup_urls: Vec<String>,
+    pub is_hls: bool,
+    pub qn: i32,
+    pub referer: String,
+    pub user_agent: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SponsorSegment {
+    pub category: String,
+    pub start_sec: f64,
+    pub end_sec: f64,
+    pub uuid: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QrCodeInfo {
+    pub url: String,
+    pub qrcode_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QrPollResult {
+    pub code: i64,
+    pub message: String,
+    pub logged_in: bool,
+    pub session: Option<AccountSession>,
+}
+
+pub struct BiliClient {
+    http: reqwest::Client,
+    session: Arc<RwLock<AccountSession>>,
+    incognito: Arc<RwLock<bool>>,
+    wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
+}
+
+impl BiliClient {
+    pub fn new() -> Result<Self, NetError> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+            .gzip(true)
+            .user_agent(DEFAULT_UA)
+            .build()?;
+
+        Ok(Self {
+            http,
+            session: Arc::new(RwLock::new(AccountSession::default())),
+            incognito: Arc::new(RwLock::new(false)),
+            wbi_keys: Arc::new(RwLock::new(None)),
+        })
+    }
+
+    pub async fn set_session(&self, session: AccountSession) {
+        let mut guard = self.session.write().await;
+        *guard = session;
+    }
+
+    pub async fn get_session(&self) -> AccountSession {
+        self.session.read().await.clone()
+    }
+
+    pub async fn set_incognito(&self, enabled: bool) {
+        let mut guard = self.incognito.write().await;
+        *guard = enabled;
+    }
+
+    pub async fn is_incognito(&self) -> bool {
+        *self.incognito.read().await
+    }
+
+    async fn ensure_buvid3(&self) {
+        {
+            let session = self.session.read().await;
+            if !session.buvid3.is_empty() {
+                return;
+            }
+        }
+        if let Ok(resp) = self
+            .http
+            .get("https://api.bilibili.com/x/frontend/finger/spi")
+            .header(USER_AGENT, DEFAULT_UA)
+            .header(REFERER, DEFAULT_REFERER)
+            .send()
+            .await
+        {
+            if let Ok(json) = resp.json::<Value>().await {
+                if let Some(b3) = json["data"]["b_3"].as_str() {
+                    if !b3.is_empty() {
+                        let mut session = self.session.write().await;
+                        if session.buvid3.is_empty() {
+                            session.buvid3 = b3.to_string();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn build_headers(&self) -> HeaderMap {
+        self.ensure_buvid3().await;
+        let mut headers = HeaderMap::new();
+        headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+        headers.insert(REFERER, HeaderValue::from_static(DEFAULT_REFERER));
+        let session = self.session.read().await;
+        let incognito = *self.incognito.read().await;
+        let cookie = session.cookie_header(incognito);
+        if !cookie.is_empty() {
+            if let Ok(val) = HeaderValue::from_str(&cookie) {
+                headers.insert(COOKIE, val);
+            }
+        }
+        headers
+    }
+
+    async fn ensure_wbi_keys(&self) -> Result<(String, String), NetError> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+
+        {
+            let guard = self.wbi_keys.read().await;
+            if let Some(keys) = guard.as_ref() {
+                if now.saturating_sub(keys.fetched_at) < 3600 {
+                    return Ok((keys.img_key.clone(), keys.sub_key.clone()));
+                }
+            }
+        }
+
+        let headers = self.build_headers().await;
+        let resp: Value = self
+            .http
+            .get("https://api.bilibili.com/x/web-interface/nav")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        let img_url = resp["data"]["wbi_img"]["img_url"]
+            .as_str()
+            .ok_or_else(|| NetError::Invalid("missing wbi img_url".into()))?;
+        let sub_url = resp["data"]["wbi_img"]["sub_url"]
+            .as_str()
+            .ok_or_else(|| NetError::Invalid("missing wbi sub_url".into()))?;
+
+        let img_key = wbi::extract_key_from_url(img_url);
+        let sub_key = wbi::extract_key_from_url(sub_url);
+
+        {
+            let mut guard = self.wbi_keys.write().await;
+            *guard = Some(WbiKeys {
+                img_key: img_key.clone(),
+                sub_key: sub_key.clone(),
+                fetched_at: now,
+            });
+        }
+
+        Ok((img_key, sub_key))
+    }
+
+    async fn get_wbi_json(
+        &self,
+        base_url: &str,
+        params: BTreeMap<String, String>,
+    ) -> Result<Value, NetError> {
+        self.get_wbi_json_with_referer(base_url, params, DEFAULT_REFERER)
+            .await
+    }
+
+    async fn get_wbi_json_with_referer(
+        &self,
+        base_url: &str,
+        params: BTreeMap<String, String>,
+        referer: &str,
+    ) -> Result<Value, NetError> {
+        let (img_key, sub_key) = self.ensure_wbi_keys().await?;
+        let query = wbi::sign_params(params, &img_key, &sub_key);
+        let url = format!("{}?{}", base_url, query);
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .header(REFERER, referer)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(json)
+    }
+
+    /// Fetch home recommendation feed using official V8 personalized rcmd algorithm
+    /// (fresh_type=3 for initial load, fresh_type=4 for infinite waterfall continuation).
+    pub async fn get_home_feed(&self, fresh_idx: i32, page_size: i32) -> Result<Vec<VideoCard>, NetError> {
+        let idx = fresh_idx.max(1);
+        let mut params = BTreeMap::new();
+        params.insert("y_num".into(), "5".into());
+        params.insert("fresh_type".into(), if idx > 1 { "4" } else { "3" }.into());
+        params.insert("feed_version".into(), "V8".into());
+        params.insert("fresh_idx_1h".into(), idx.to_string());
+        params.insert("fetch_row".into(), ((idx - 1) * 4 + 1).to_string());
+        params.insert("fresh_idx".into(), idx.to_string());
+        params.insert("brush".into(), idx.to_string());
+        params.insert("homepage_ver".into(), "1".into());
+        params.insert("ps".into(), page_size.clamp(6, 30).to_string());
+
+        match self
+            .get_wbi_json(
+                "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
+                params,
+            )
+            .await
+        {
+            Ok(json) => {
+                let items = json["data"]["item"]
+                    .as_array()
+                    .map(|arr| arr.iter().filter_map(parse_rcmd_card).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if !items.is_empty() {
+                    return Ok(items);
+                }
+                self.get_popular(fresh_idx.max(1), page_size).await
+            }
+            Err(_) => self.get_popular(fresh_idx.max(1), page_size).await,
+        }
+    }
+
+    /// Fetch Bilibili popular videos (works seamlessly in guest/incognito mode).
+    pub async fn get_popular(&self, pn: i32, ps: i32) -> Result<Vec<VideoCard>, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/popular?pn={}&ps={}",
+            pn.max(1),
+            ps.clamp(6, 50)
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]["list"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Search videos using public WBI search API.
+    pub async fn search_videos(&self, keyword: &str, page: i32) -> Result<Vec<VideoCard>, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("search_type".into(), "video".into());
+        params.insert("keyword".into(), keyword.trim().to_string());
+        params.insert("page".into(), page.max(1).to_string());
+        params.insert("page_size".into(), "20".into());
+
+        let json = self
+            .get_wbi_json("https://api.bilibili.com/x/web-interface/wbi/search/type", params)
+            .await?;
+
+        let list = json["data"]["result"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_search_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Fetch video detail metadata and page list.
+    pub async fn get_video_detail(&self, bvid: &str) -> Result<VideoDetail, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/view?bvid={}",
+            urlencoding::encode(bvid.trim())
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let d = &json["data"];
+        let pages = d["pages"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .map(|p| VideoPage {
+                        cid: p["cid"].as_i64().unwrap_or(0),
+                        page: p["page"].as_i64().unwrap_or(1) as i32,
+                        part: p["part"].as_str().unwrap_or("").to_string(),
+                        duration: p["duration"].as_i64().unwrap_or(0),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        Ok(VideoDetail {
+            bvid: d["bvid"].as_str().unwrap_or(bvid).to_string(),
+            aid: d["aid"].as_i64().unwrap_or(0),
+            cid: d["cid"].as_i64().unwrap_or(0),
+            title: d["title"].as_str().unwrap_or("").to_string(),
+            desc: d["desc"].as_str().unwrap_or("").to_string(),
+            pic: normalize_url(d["pic"].as_str().unwrap_or("")),
+            owner_name: d["owner"]["name"].as_str().unwrap_or("").to_string(),
+            owner_mid: d["owner"]["mid"].as_i64().unwrap_or(0),
+            owner_face: normalize_url(d["owner"]["face"].as_str().unwrap_or("")),
+            duration: d["duration"].as_i64().unwrap_or(0),
+            view: d["stat"]["view"].as_i64().unwrap_or(0),
+            danmaku: d["stat"]["danmaku"].as_i64().unwrap_or(0),
+            reply: d["stat"]["reply"].as_i64().unwrap_or(0),
+            favorite: d["stat"]["favorite"].as_i64().unwrap_or(0),
+            coin: d["stat"]["coin"].as_i64().unwrap_or(0),
+            like: d["stat"]["like"].as_i64().unwrap_or(0),
+            pages,
+        })
+    }
+
+    /// Fetch DASH/MP4 playback streams strictly according to current account entitlements.
+    pub async fn get_play_url(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("bvid".into(), bvid.trim().to_string());
+        params.insert("cid".into(), cid.to_string());
+        params.insert("qn".into(), qn.max(16).to_string());
+        params.insert("fnval".into(), "4048".into());
+        params.insert("fnver".into(), "0".into());
+        params.insert("fourk".into(), "1".into());
+
+        let json = self
+            .get_wbi_json("https://api.bilibili.com/x/player/wbi/playurl", params)
+            .await?;
+        let d = &json["data"];
+
+        let accept_qns = d["accept_quality"].as_array().cloned().unwrap_or_default();
+        let accept_descs = d["accept_description"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let mut accept_qualities = Vec::new();
+        for (idx, q_val) in accept_qns.iter().enumerate() {
+            if let Some(q) = q_val.as_i64() {
+                let desc = accept_descs
+                    .get(idx)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                accept_qualities.push(QualityOption { qn: q as i32, desc });
+            }
+        }
+
+        let dash_videos = d["dash"]["video"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_dash_track).collect())
+            .unwrap_or_default();
+        let mut dash_audios = Vec::new();
+        // Parse Dolby Atmos (30250) and Hi-Res FLAC (30251) tracks when entitled by logged-in account
+        if let Some(dolby_arr) = d["dash"]["dolby"]["audio"].as_array() {
+            for item in dolby_arr {
+                if let Some(mut tr) = parse_dash_track(item) {
+                    if tr.id == 0 { tr.id = 30250; }
+                    if tr.codecs.is_empty() { tr.codecs = "ec-3".to_string(); }
+                    dash_audios.push(tr);
+                }
+            }
+        }
+        if let Some(flac_obj) = d["dash"]["flac"]["audio"].as_object() {
+            if let Some(mut tr) = parse_dash_track(&Value::Object(flac_obj.clone())) {
+                if tr.id == 0 { tr.id = 30251; }
+                if tr.codecs.is_empty() { tr.codecs = "fLaC".to_string(); }
+                dash_audios.push(tr);
+            }
+        }
+        if let Some(arr) = d["dash"]["audio"].as_array() {
+            for item in arr {
+                if let Some(tr) = parse_dash_track(item) {
+                    dash_audios.push(tr);
+                }
+            }
+        }
+
+        let durl_fallback = d["durl"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|first| first["url"].as_str())
+            .unwrap_or("")
+            .to_string();
+
+        Ok(PlayStreamInfo {
+            quality: d["quality"].as_i64().unwrap_or(qn as i64) as i32,
+            accept_qualities,
+            dash_videos,
+            dash_audios,
+            durl_fallback,
+            referer: DEFAULT_REFERER.to_string(),
+            user_agent: DEFAULT_UA.to_string(),
+        })
+    }
+
+    /// Fetch a progressive MP4 direct URL (fnval=1) for DLNA fallback casting.
+    pub async fn get_play_url_mp4(&self, bvid: &str, cid: i64, qn: i32) -> Result<String, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("bvid".into(), bvid.trim().to_string());
+        params.insert("cid".into(), cid.to_string());
+        params.insert("qn".into(), qn.clamp(16, 80).to_string());
+        params.insert("fnval".into(), "1".into());
+        params.insert("fnver".into(), "0".into());
+        params.insert("platform".into(), "html5".into());
+
+        let json = self
+            .get_wbi_json("https://api.bilibili.com/x/player/wbi/playurl", params)
+            .await?;
+        let durl = json["data"]["durl"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|first| first["url"].as_str())
+            .unwrap_or("")
+            .to_string();
+        if durl.is_empty() {
+            return Err(NetError::Invalid("no progressive mp4 durl returned".into()));
+        }
+        Ok(durl)
+    }
+
+    /// Fetch danmaku segment via official HTTP/2 gRPC DmSegMobile, with web seg.so protobuf fallback.
+    pub async fn get_danmaku_segment(
+        &self,
+        aid: i64,
+        cid: i64,
+        segment_index: i64,
+        filter_cfg: &DanmakuFilterConfig,
+    ) -> Result<Vec<FlatDanmaku>, NetError> {
+        let reply = match self.fetch_dm_grpc(aid, cid, segment_index).await {
+            Ok(r) if !r.elems.is_empty() => r,
+            _ => self.fetch_dm_web_seg(cid, segment_index).await?,
+        };
+        Ok(process_danmaku(reply.elems, filter_cfg))
+    }
+
+    async fn fetch_dm_grpc(
+        &self,
+        aid: i64,
+        cid: i64,
+        segment_index: i64,
+    ) -> Result<DmSegMobileReply, NetError> {
+        let req = DmSegMobileReq {
+            pid: aid,
+            oid: cid,
+            r#type: 1,
+            segment_index: segment_index.max(1),
+            teenagers_mode: 0,
+        };
+        let body = encode_grpc_frame(&req, false)?;
+
+        let session = self.session.read().await;
+        let buvid = if session.buvid3.is_empty() {
+            "XYBILI000RUST000CORE".to_string()
+        } else {
+            session.buvid3.clone()
+        };
+
+        let meta_bin = encode_metadata_header(&BiliMetadata {
+            access_key: String::new(),
+            mobi_app: "android".into(),
+            device: "android".into(),
+            build: 8140300,
+            channel: "bili".into(),
+            buvid: buvid.clone(),
+            platform: "android".into(),
+        });
+        let dev_bin = encode_metadata_header(&BiliDevice {
+            app_id: 1,
+            build: 8140300,
+            buvid,
+            mobi_app: "android".into(),
+            platform: "android".into(),
+            device: "android".into(),
+            channel: "bili".into(),
+            brand: "Android".into(),
+            model: "BiliRust".into(),
+            osver: "14".into(),
+        });
+        let net_bin = encode_metadata_header(&BiliNetwork { r#type: 2 });
+
+        let url = format!("{}{}", grpc_paths::GRPC_HOST, grpc_paths::DM_SEG_MOBILE);
+        let resp = self
+            .http
+            .post(&url)
+            .header("content-type", "application/grpc")
+            .header("grpc-encoding", "identity")
+            .header("grpc-accept-encoding", "gzip,identity")
+            .header("te", "trailers")
+            .header("x-bili-metadata-bin", meta_bin)
+            .header("x-bili-device-bin", dev_bin)
+            .header("x-bili-network-bin", net_bin)
+            .body(body)
+            .send()
+            .await?;
+
+        if !resp.status().is_success() {
+            return Err(NetError::Invalid(format!("grpc http {}", resp.status())));
+        }
+        let bytes = resp.bytes().await?;
+        Ok(decode_grpc_frame::<DmSegMobileReply>(&bytes)?)
+    }
+
+    async fn fetch_dm_web_seg(
+        &self,
+        cid: i64,
+        segment_index: i64,
+    ) -> Result<DmSegMobileReply, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/v2/dm/web/seg.so?type=1&oid={}&segment_index={}",
+            cid,
+            segment_index.max(1)
+        );
+        let headers = self.build_headers().await;
+        let bytes = self.http.get(&url).headers(headers).send().await?.bytes().await?;
+        Ok(DmSegMobileReply::decode(bytes.as_ref())?)
+    }
+
+    /// Fetch top-level replies for a video (aid).
+    /// Uses official WBI main endpoint first, and falls back to official `/x/v2/reply` (ps=20, sort=2)
+    /// when guest/WBI response returns sparse replies (< 6 items) so full 20-item pages always load.
+    pub async fn get_replies(&self, aid: i64, next_offset: &str) -> Result<ReplyPage, NetError> {
+        let trimmed = next_offset.trim();
+        if let Some(pn_str) = trimmed.strip_prefix("pn:") {
+            let pn = pn_str.parse::<i32>().unwrap_or(1).max(1);
+            return self.get_replies_classic(aid, pn).await;
+        }
+
+        let mut params = BTreeMap::new();
+        params.insert("oid".into(), aid.to_string());
+        params.insert("type".into(), "1".into());
+        params.insert("mode".into(), "3".into());
+        params.insert("plat".into(), "1".into());
+        params.insert("ps".into(), "20".into());
+        params.insert("web_location".into(), "1315875".into());
+        params.insert(
+            "pagination_str".into(),
+            serde_json::json!({ "offset": trimmed }).to_string(),
+        );
+
+        let wbi_page = self
+            .get_wbi_json("https://api.bilibili.com/x/v2/reply/wbi/main", params)
+            .await
+            .map(|json| parse_reply_page(&json));
+
+        if let Ok(page) = wbi_page {
+            if !trimmed.is_empty() || page.items.len() >= 6 {
+                return Ok(page);
+            }
+            // First page was throttled to ~3 items in guest/WBI mode; fetch full 20-item classic page
+            if let Ok(classic) = self.get_replies_classic(aid, 1).await {
+                if classic.items.len() > page.items.len() {
+                    return Ok(classic);
+                }
+            }
+            return Ok(page);
+        }
+
+        self.get_replies_classic(aid, 1).await
+    }
+
+    async fn get_replies_classic(&self, aid: i64, pn: i32) -> Result<ReplyPage, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/v2/reply?type=1&oid={}&sort=2&pn={}&ps=20",
+            aid,
+            pn.max(1)
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let mut page = parse_reply_page(&json);
+        let count = json["data"]["page"]["count"].as_i64().unwrap_or(0);
+        let has_more = (pn as i64 * 20) < count && !page.items.is_empty();
+        page.next_offset = if has_more { format!("pn:{}", pn + 1) } else { String::new() };
+        page.is_end = !has_more;
+        Ok(page)
+    }
+
+    /// Fetch logged-in user's watch history (archive videos).
+    pub async fn get_history(&self, ps: i32) -> Result<Vec<VideoCard>, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
+            ps.clamp(5, 30)
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]["list"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_history_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Fetch logged-in user's watch-later list.
+    pub async fn get_watch_later(&self) -> Result<Vec<VideoCard>, NetError> {
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get("https://api.bilibili.com/x/v2/history/toview/web")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let list = json["data"]["list"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Fetch user's created favorite folders. If `mid == 0`, uses the logged-in session's mid.
+    pub async fn get_fav_folders(&self, mid: i64) -> Result<Vec<FavFolder>, NetError> {
+        let target_mid = if mid > 0 {
+            mid
+        } else {
+            let s = self.session.read().await;
+            s.mid
+        };
+        if target_mid <= 0 {
+            return Err(NetError::Api {
+                code: -101,
+                message: "请先登录后查看收藏夹".into(),
+            });
+        }
+        let url = format!(
+            "https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid={}",
+            target_mid
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let folders = json["data"]["list"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .map(|f| FavFolder {
+                        id: f["id"].as_i64().unwrap_or(0),
+                        fid: f["fid"].as_i64().unwrap_or(0),
+                        mid: f["mid"].as_i64().unwrap_or(target_mid),
+                        title: f["title"].as_str().unwrap_or("默认收藏夹").to_string(),
+                        media_count: f["media_count"].as_i64().unwrap_or(0),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(folders)
+    }
+
+    /// Fetch videos inside a favorite folder (`media_id`).
+    pub async fn get_fav_resources(
+        &self,
+        media_id: i64,
+        pn: i32,
+        ps: i32,
+    ) -> Result<Vec<VideoCard>, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/v3/fav/resource/list?media_id={}&pn={}&ps={}&platform=web",
+            media_id,
+            pn.max(1),
+            ps.clamp(5, 20)
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]["medias"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_fav_media_card).collect())
+            .unwrap_or_default();
+        Ok(list)
+    }
+
+    /// Fetch logged-in user's video dynamic feed (`type=video`).
+    pub async fn get_dynamic_feed(&self, offset: &str) -> Result<DynamicFeedPage, NetError> {
+        let mut url =
+            "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video".to_string();
+        if !offset.trim().is_empty() {
+            url.push_str("&offset=");
+            url.push_str(&urlencoding::encode(offset.trim()));
+        }
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_dynamic_feed_page(&json))
+    }
+
+    /// Fetch popular live streaming rooms (WBI-signed getListByArea with get_user_recommend fallback).
+    pub async fn get_live_rooms(&self, page: i32, page_size: i32) -> Result<Vec<LiveRoomCard>, NetError> {
+        let pn = page.max(1);
+        let ps = page_size.clamp(6, 30);
+
+        let mut params = BTreeMap::new();
+        params.insert("platform".into(), "web".into());
+        params.insert("parent_area_id".into(), "0".into());
+        params.insert("sort".into(), "online".into());
+        params.insert("page".into(), pn.to_string());
+        params.insert("page_size".into(), ps.to_string());
+
+        if let Ok(json) = self
+            .get_wbi_json_with_referer(
+                "https://api.live.bilibili.com/xlive/web-interface/v1/second/getListByArea",
+                params,
+                "https://live.bilibili.com/",
+            )
+            .await
+        {
+            let rooms: Vec<LiveRoomCard> = json["data"]["list"]
+                .as_array()
+                .map(|arr| arr.iter().filter_map(parse_live_room_card).collect())
+                .unwrap_or_default();
+            if !rooms.is_empty() {
+                return Ok(rooms);
+            }
+        }
+
+        let fallback_url = format!(
+            "https://api.live.bilibili.com/room/v1/room/get_user_recommend?page={}&page_size={}",
+            pn, ps
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get(&fallback_url)
+            .headers(headers)
+            .header(REFERER, "https://live.bilibili.com/")
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let rooms = json["data"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(parse_live_room_card).collect())
+            .unwrap_or_default();
+        Ok(rooms)
+    }
+
+    /// Fetch live room playback stream (HLS / FLV) for Media3.
+    pub async fn get_live_play_url(&self, room_id: i64, qn: i32) -> Result<LiveStreamInfo, NetError> {
+        let url = format!(
+            "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id={}&protocol=0,1&format=0,1,2&codec=0,1&qn={}&platform=h5&ptype=8&dolby=5&panorama=1",
+            room_id,
+            qn.max(150)
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .header(REFERER, "https://live.bilibili.com/")
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        parse_live_stream_info(room_id, qn, &json)
+    }
+
+    async fn require_csrf(&self) -> Result<String, NetError> {
+        if *self.incognito.read().await {
+            return Err(NetError::Api {
+                code: -101,
+                message: "无痕模式下无法执行互动操作".into(),
+            });
+        }
+        let s = self.session.read().await;
+        if s.sessdata.is_empty() || s.bili_jct.is_empty() {
+            return Err(NetError::Api {
+                code: -101,
+                message: "请先登录后再操作".into(),
+            });
+        }
+        Ok(s.bili_jct.clone())
+    }
+
+    async fn post_form_authed(
+        &self,
+        url: &str,
+        form_fields: &[(&str, String)],
+    ) -> Result<Value, NetError> {
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .post(url)
+            .headers(headers)
+            .form(form_fields)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(json)
+    }
+
+    /// Like or unlike a video (`like = true` -> 1, `false` -> 2).
+    pub async fn like_video(&self, bvid: &str, like: bool) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/web-interface/archive/like",
+            &[
+                ("bvid", bvid.trim().to_string()),
+                ("like", if like { "1" } else { "2" }.to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Add 1 or 2 coins to a video, optionally also liking it.
+    pub async fn coin_video(
+        &self,
+        bvid: &str,
+        multiply: i32,
+        select_like: bool,
+    ) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/web-interface/coin/add",
+            &[
+                ("bvid", bvid.trim().to_string()),
+                ("multiply", multiply.clamp(1, 2).to_string()),
+                ("select_like", if select_like { "1" } else { "0" }.to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Add or remove a video (`aid`) in favorite folders (comma-separated media IDs).
+    pub async fn favorite_video(
+        &self,
+        aid: i64,
+        add_media_ids: &str,
+        del_media_ids: &str,
+    ) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v3/fav/resource/deal",
+            &[
+                ("rid", aid.to_string()),
+                ("type", "2".to_string()),
+                ("add_media_ids", add_media_ids.trim().to_string()),
+                ("del_media_ids", del_media_ids.trim().to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Add a video to the logged-in user's watch-later list.
+    pub async fn add_watch_later(&self, bvid: &str) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v2/history/toview/add",
+            &[("bvid", bvid.trim().to_string()), ("csrf", csrf)],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Official one-click triple (Like + 2 Coins + Favorite) endpoint.
+    pub async fn triple_video(&self, bvid: &str) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/web-interface/archive/like/triple",
+            &[("bvid", bvid.trim().to_string()), ("csrf", csrf)],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Official share count reporting endpoint.
+    pub async fn share_video(&self, bvid: &str) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/web-interface/share/add",
+            &[("bvid", bvid.trim().to_string()), ("csrf", csrf)],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Official reply like/unlike endpoint (`/x/v2/reply/action`).
+    pub async fn like_reply(&self, aid: i64, rpid: i64, like: bool) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v2/reply/action",
+            &[
+                ("oid", aid.to_string()),
+                ("type", "1".to_string()),
+                ("rpid", rpid.to_string()),
+                ("action", if like { "1" } else { "0" }.to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Official danmaku send endpoint (`POST /x/v2/dm/post`).
+    pub async fn send_danmaku(
+        &self,
+        bvid: &str,
+        cid: i64,
+        msg: &str,
+        progress_ms: i64,
+        mode: i32,
+        color: u32,
+    ) -> Result<bool, NetError> {
+        let text = msg.trim();
+        if text.is_empty() {
+            return Err(NetError::Invalid("弹幕内容不能为空".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let rnd = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_micros();
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v2/dm/post",
+            &[
+                ("type", "1".to_string()),
+                ("oid", cid.to_string()),
+                ("msg", text.to_string()),
+                ("bvid", bvid.trim().to_string()),
+                ("progress", progress_ms.max(0).to_string()),
+                ("color", (if color == 0 { 0xFFFFFF } else { color & 0xFFFFFF }).to_string()),
+                ("fontsize", "25".to_string()),
+                ("pool", "0".to_string()),
+                ("mode", if mode == 4 || mode == 5 { mode } else { 1 }.to_string()),
+                ("rnd", rnd.to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Fetch BilibiliSponsorBlock segments for auto-skipping sponsor/intro/outro.
+    pub async fn get_sponsor_segments(&self, bvid: &str) -> Result<Vec<SponsorSegment>, NetError> {
+        let url = format!(
+            "{}?videoID={}",
+            SPONSOR_BLOCK_API,
+            urlencoding::encode(bvid.trim())
+        );
+        let resp = self.http.get(&url).send().await?;
+        if resp.status().as_u16() == 404 {
+            return Ok(Vec::new());
+        }
+        if !resp.status().is_success() {
+            return Ok(Vec::new());
+        }
+        let arr: Value = resp.json().await.unwrap_or(Value::Array(Vec::new()));
+        let segments = arr
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|item| {
+                        let seg = item["segment"].as_array()?;
+                        let start = seg.first()?.as_f64()?;
+                        let end = seg.get(1)?.as_f64()?;
+                        Some(SponsorSegment {
+                            category: item["category"].as_str().unwrap_or("sponsor").to_string(),
+                            start_sec: start,
+                            end_sec: end,
+                            uuid: item["UUID"].as_str().unwrap_or("").to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(segments)
+    }
+
+    /// Standard public QR code login: step 1 generate QR code.
+    pub async fn qr_generate(&self) -> Result<QrCodeInfo, NetError> {
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get("https://passport.bilibili.com/x/passport-login/web/qrcode/generate")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(QrCodeInfo {
+            url: json["data"]["url"].as_str().unwrap_or("").to_string(),
+            qrcode_key: json["data"]["qrcode_key"].as_str().unwrap_or("").to_string(),
+        })
+    }
+
+    /// Standard public QR code login: step 2 poll status & extract session cookies.
+    pub async fn qr_poll(&self, qrcode_key: &str) -> Result<QrPollResult, NetError> {
+        let url = format!(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key={}",
+            urlencoding::encode(qrcode_key)
+        );
+        let headers = self.build_headers().await;
+        let resp = self.http.get(&url).headers(headers).send().await?;
+
+        let mut sessdata = String::new();
+        let mut bili_jct = String::new();
+        let mut dede_userid = String::new();
+        for val in resp.headers().get_all("set-cookie") {
+            if let Ok(s) = val.to_str() {
+                if let Some(v) = extract_cookie_val(s, "SESSDATA") {
+                    sessdata = v;
+                }
+                if let Some(v) = extract_cookie_val(s, "bili_jct") {
+                    bili_jct = v;
+                }
+                if let Some(v) = extract_cookie_val(s, "DedeUserID") {
+                    dede_userid = v;
+                }
+            }
+        }
+
+        let json: Value = resp.json().await?;
+        check_api_code(&json)?;
+        let code = json["data"]["code"].as_i64().unwrap_or(-1);
+        let message = json["data"]["message"].as_str().unwrap_or("").to_string();
+
+        if code == 0 && sessdata.is_empty() {
+            if let Some(cb_url) = json["data"]["url"].as_str() {
+                if let Some(v) = extract_query_param(cb_url, "SESSDATA") {
+                    sessdata = v;
+                }
+                if bili_jct.is_empty() {
+                    if let Some(v) = extract_query_param(cb_url, "bili_jct") {
+                        bili_jct = v;
+                    }
+                }
+                if dede_userid.is_empty() {
+                    if let Some(v) = extract_query_param(cb_url, "DedeUserID") {
+                        dede_userid = v;
+                    }
+                }
+            }
+        }
+
+        if code == 0 && !sessdata.is_empty() {
+            let existing_buvid3 = self.session.read().await.buvid3.clone();
+            let mid = dede_userid.parse::<i64>().unwrap_or(0);
+            let mut session = AccountSession {
+                mid,
+                uname: format!("UID {}", mid),
+                face: String::new(),
+                sessdata,
+                bili_jct,
+                dede_userid,
+                buvid3: existing_buvid3,
+            };
+            self.set_session(session.clone()).await;
+            if let Ok(nav) = self.fetch_nav_profile().await {
+                session.uname = nav.0;
+                session.face = nav.1;
+                self.set_session(session.clone()).await;
+            }
+            return Ok(QrPollResult {
+                code,
+                message,
+                logged_in: true,
+                session: Some(session),
+            });
+        }
+
+        Ok(QrPollResult {
+            code,
+            message,
+            logged_in: false,
+            session: None,
+        })
+    }
+
+    async fn fetch_nav_profile(&self) -> Result<(String, String), NetError> {
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get("https://api.bilibili.com/x/web-interface/nav")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        let uname = json["data"]["uname"].as_str().unwrap_or("").to_string();
+        let face = normalize_url(json["data"]["face"].as_str().unwrap_or(""));
+        Ok((uname, face))
+    }
+
+    /// Refresh logged-in user's real uname, face avatar, and mid from /x/web-interface/nav.
+    pub async fn refresh_profile(&self) -> Result<AccountSession, NetError> {
+        let mut session = self.session.read().await.clone();
+        if session.sessdata.is_empty() {
+            return Ok(session);
+        }
+        let mut headers = HeaderMap::new();
+        headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+        headers.insert(REFERER, HeaderValue::from_static(DEFAULT_REFERER));
+        let ck = session.cookie_header(false);
+        if let Ok(hv) = HeaderValue::from_str(&ck) {
+            headers.insert(COOKIE, hv);
+        }
+        let json: Value = self
+            .http
+            .get("https://api.bilibili.com/x/web-interface/nav")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        if json["code"].as_i64().unwrap_or(-1) == 0 {
+            let d = &json["data"];
+            if let Some(m) = d["mid"].as_i64() {
+                if m > 0 { session.mid = m; }
+            }
+            if let Some(u) = d["uname"].as_str() {
+                if !u.is_empty() { session.uname = u.to_string(); }
+            }
+            if let Some(f) = d["face"].as_str() {
+                if !f.is_empty() { session.face = normalize_url(f); }
+            }
+            self.set_session(session.clone()).await;
+        }
+        Ok(session)
+    }
+
+    /// Authorize another device's QR login (Web qrcode_key or TV auth_code) using current logged-in session.
+    pub async fn confirm_qr_login(&self, qr_input: &str) -> Result<String, NetError> {
+        let session = self.session.read().await.clone();
+        if session.sessdata.is_empty() || session.bili_jct.is_empty() {
+            return Err(NetError::Api {
+                code: -101,
+                message: "请先在本机登录账号后再扫码授权其他设备".to_string(),
+            });
+        }
+        let trimmed = qr_input.trim();
+        let qrcode_key = extract_query_param(trimmed, "qrcode_key")
+            .or_else(|| extract_query_param(trimmed, "auth_code"))
+            .unwrap_or_else(|| trimmed.to_string());
+        if qrcode_key.is_empty() {
+            return Err(NetError::Invalid("无效的二维码内容".to_string()));
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
+        headers.insert(REFERER, HeaderValue::from_static("https://passport.bilibili.com/"));
+        if let Ok(hv) = HeaderValue::from_str(&session.cookie_header(false)) {
+            headers.insert(COOKIE, hv);
+        }
+
+        let form = [
+            ("qrcode_key", qrcode_key.as_str()),
+            ("csrf", session.bili_jct.as_str()),
+            ("source", "main-fe-header"),
+        ];
+        let json: Value = self
+            .http
+            .post("https://passport.bilibili.com/x/passport-login/web/qrcode/confirm")
+            .headers(headers)
+            .form(&form)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok("已成功授权对方设备登录".to_string())
+    }
+}
+
+fn check_api_code(json: &Value) -> Result<(), NetError> {
+    let code = json["code"].as_i64().unwrap_or(0);
+    if code != 0 {
+        let message = json["message"].as_str().unwrap_or("unknown api error").to_string();
+        return Err(NetError::Api { code, message });
+    }
+    Ok(())
+}
+
+fn normalize_url(url: &str) -> String {
+    if url.starts_with("//") {
+        format!("https:{}", url)
+    } else if url.starts_with("http://") {
+        url.replacen("http://", "https://", 1)
+    } else {
+        url.to_string()
+    }
+}
+
+fn strip_html_em(text: &str) -> String {
+    text.replace("<em class=\"keyword\">", "")
+        .replace("</em>", "")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn extract_query_param(url: &str, key: &str) -> Option<String> {
+    let query = url.split_once('?')?.1;
+    let prefix = format!("{}=", key);
+    for pair in query.split('&') {
+        if let Some(val) = pair.strip_prefix(&prefix) {
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_cookie_val(header: &str, name: &str) -> Option<String> {
+    let prefix = format!("{}=", name);
+    header.split(';').next().and_then(|pair| {
+        let trimmed = pair.trim();
+        trimmed.strip_prefix(&prefix).map(|v| v.to_string())
+    })
+}
+
+fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
+    let bvid = v["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: v["id"].as_i64().unwrap_or(0),
+        cid: v["cid"].as_i64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
+        owner_name: v["owner"]["name"].as_str().unwrap_or("").to_string(),
+        owner_mid: v["owner"]["mid"].as_i64().unwrap_or(0),
+        owner_face: normalize_url(v["owner"]["face"].as_str().unwrap_or("")),
+        duration: v["duration"].as_i64().unwrap_or(0),
+        view: v["stat"]["view"].as_i64().unwrap_or(0),
+        danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
+        pubdate: v["pubdate"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_archive_card(v: &Value) -> Option<VideoCard> {
+    let bvid = v["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: v["aid"].as_i64().unwrap_or(0),
+        cid: v["cid"].as_i64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
+        owner_name: v["owner"]["name"].as_str().unwrap_or("").to_string(),
+        owner_mid: v["owner"]["mid"].as_i64().unwrap_or(0),
+        owner_face: normalize_url(v["owner"]["face"].as_str().unwrap_or("")),
+        duration: v["duration"].as_i64().unwrap_or(0),
+        view: v["stat"]["view"].as_i64().unwrap_or(0),
+        danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
+        pubdate: v["pubdate"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_search_card(v: &Value) -> Option<VideoCard> {
+    let bvid = v["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: v["aid"].as_i64().unwrap_or(0),
+        cid: 0,
+        title: strip_html_em(v["title"].as_str().unwrap_or("")),
+        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
+        owner_name: v["author"].as_str().unwrap_or("").to_string(),
+        owner_mid: v["mid"].as_i64().unwrap_or(0),
+        owner_face: normalize_url(v["upic"].as_str().unwrap_or("")),
+        duration: parse_duration_str(v["duration"].as_str().unwrap_or("0:00")),
+        view: v["play"].as_i64().unwrap_or(0),
+        danmaku: v["danmaku"].as_i64().unwrap_or(0),
+        pubdate: v["pubdate"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_duration_str(s: &str) -> i64 {
+    let parts: Vec<i64> = s.split(':').filter_map(|p| p.parse::<i64>().ok()).collect();
+    match parts.as_slice() {
+        [m, sec] => m * 60 + sec,
+        [h, m, sec] => h * 3600 + m * 60 + sec,
+        [sec] => *sec,
+        _ => 0,
+    }
+}
+
+fn parse_reply_page(json: &Value) -> ReplyPage {
+    let items = json["data"]["replies"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|r| ReplyItem {
+                    rpid: r["rpid"].as_i64().unwrap_or(0),
+                    uname: r["member"]["uname"].as_str().unwrap_or("").to_string(),
+                    avatar: normalize_url(r["member"]["avatar"].as_str().unwrap_or("")),
+                    message: r["content"]["message"].as_str().unwrap_or("").to_string(),
+                    like: r["like"].as_i64().unwrap_or(0),
+                    ctime: r["ctime"].as_i64().unwrap_or(0),
+                    rcount: r["rcount"].as_i64().unwrap_or(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let next_offset = json["data"]["cursor"]["pagination_reply"]["next_offset"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let is_end = json["data"]["cursor"]["is_end"].as_bool().unwrap_or(false)
+        || next_offset.is_empty();
+
+    ReplyPage {
+        items,
+        next_offset,
+        is_end,
+    }
+}
+
+fn parse_history_card(v: &Value) -> Option<VideoCard> {
+    let bvid = v["history"]["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: v["history"]["oid"].as_i64().unwrap_or(0),
+        cid: v["history"]["cid"].as_i64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        pic: normalize_url(v["cover"].as_str().unwrap_or("")),
+        owner_name: v["author_name"].as_str().unwrap_or("").to_string(),
+        owner_mid: v["author_mid"].as_i64().unwrap_or(0),
+        owner_face: normalize_url(v["author_face"].as_str().unwrap_or("")),
+        duration: v["duration"].as_i64().unwrap_or(0),
+        view: 0,
+        danmaku: 0,
+        pubdate: v["view_at"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
+    let bvid = v["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: v["id"].as_i64().unwrap_or(0),
+        cid: 0,
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        pic: normalize_url(v["cover"].as_str().unwrap_or("")),
+        owner_name: v["upper"]["name"].as_str().unwrap_or("").to_string(),
+        owner_mid: v["upper"]["mid"].as_i64().unwrap_or(0),
+        owner_face: normalize_url(v["upper"]["face"].as_str().unwrap_or("")),
+        duration: v["duration"].as_i64().unwrap_or(0),
+        view: v["cnt_info"]["play"].as_i64().unwrap_or(0),
+        danmaku: v["cnt_info"]["danmaku"].as_i64().unwrap_or(0),
+        pubdate: v["pubtime"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_count_text(s: &str) -> i64 {
+    let t = s.trim();
+    if let Some(num) = t.strip_suffix('万') {
+        return (num.parse::<f64>().unwrap_or(0.0) * 10_000.0) as i64;
+    }
+    if let Some(num) = t.strip_suffix('亿') {
+        return (num.parse::<f64>().unwrap_or(0.0) * 100_000_000.0) as i64;
+    }
+    t.parse::<i64>().unwrap_or(0)
+}
+
+fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
+    let items = json["data"]["items"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let archive = &item["modules"]["module_dynamic"]["major"]["archive"];
+                    let bvid = archive["bvid"].as_str()?.to_string();
+                    if bvid.is_empty() {
+                        return None;
+                    }
+                    let author = &item["modules"]["module_author"];
+                    let aid = archive["aid"]
+                        .as_str()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .or_else(|| archive["aid"].as_i64())
+                        .unwrap_or(0);
+                    Some(VideoCard {
+                        bvid,
+                        aid,
+                        cid: 0,
+                        title: archive["title"].as_str().unwrap_or("").to_string(),
+                        pic: normalize_url(archive["cover"].as_str().unwrap_or("")),
+                        owner_name: author["name"].as_str().unwrap_or("").to_string(),
+                        owner_mid: author["mid"].as_i64().unwrap_or(0),
+                        owner_face: normalize_url(author["face"].as_str().unwrap_or("")),
+                        duration: parse_duration_str(
+                            archive["duration_text"].as_str().unwrap_or("0:00"),
+                        ),
+                        view: parse_count_text(archive["stat"]["play"].as_str().unwrap_or("0")),
+                        danmaku: parse_count_text(
+                            archive["stat"]["danmaku"].as_str().unwrap_or("0"),
+                        ),
+                        pubdate: author["pub_ts"].as_i64().unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
+    let has_more = json["data"]["has_more"].as_bool().unwrap_or(false) && !offset.is_empty();
+
+    DynamicFeedPage {
+        items,
+        offset,
+        has_more,
+    }
+}
+
+fn parse_live_room_card(v: &Value) -> Option<LiveRoomCard> {
+    let room_id = v["roomid"].as_i64().or_else(|| v["room_id"].as_i64())?;
+    if room_id <= 0 {
+        return None;
+    }
+    let cover_raw = v["cover"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| v["user_cover"].as_str())
+        .or_else(|| v["system_cover"].as_str())
+        .unwrap_or("");
+    Some(LiveRoomCard {
+        room_id,
+        uid: v["uid"].as_i64().unwrap_or(0),
+        title: v["title"].as_str().unwrap_or("").to_string(),
+        uname: v["uname"].as_str().unwrap_or("").to_string(),
+        face: normalize_url(v["face"].as_str().unwrap_or("")),
+        cover: normalize_url(cover_raw),
+        area_name: v["area_name"].as_str().unwrap_or("直播").to_string(),
+        online: v["online"].as_i64().unwrap_or(0),
+    })
+}
+
+fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<LiveStreamInfo, NetError> {
+    let streams = json["data"]["playurl_info"]["playurl"]["stream"]
+        .as_array()
+        .ok_or_else(|| NetError::Invalid("missing live playurl stream".into()))?;
+
+    let mut hls_urls: Vec<String> = Vec::new();
+    let mut flv_urls: Vec<String> = Vec::new();
+    let mut current_qn = req_qn;
+
+    for stream in streams {
+        let protocol_name = stream["protocol_name"].as_str().unwrap_or("");
+        let is_hls_proto = protocol_name == "http_hls";
+        let Some(formats) = stream["format"].as_array() else {
+            continue;
+        };
+        for fmt in formats {
+            let Some(codecs) = fmt["codec"].as_array() else {
+                continue;
+            };
+            for codec in codecs {
+                if let Some(q) = codec["current_qn"].as_i64() {
+                    current_qn = q as i32;
+                }
+                let base_url = codec["base_url"].as_str().unwrap_or("");
+                if base_url.is_empty() {
+                    continue;
+                }
+                let Some(url_infos) = codec["url_info"].as_array() else {
+                    continue;
+                };
+                for info in url_infos {
+                    let host = info["host"].as_str().unwrap_or("");
+                    let extra = info["extra"].as_str().unwrap_or("");
+                    if host.is_empty() {
+                        continue;
+                    }
+                    let full = format!("{}{}{}", host, base_url, extra);
+                    if is_hls_proto || base_url.contains(".m3u8") {
+                        hls_urls.push(full);
+                    } else {
+                        flv_urls.push(full);
+                    }
+                }
+            }
+        }
+    }
+
+    let (is_hls, mut chosen) = if !hls_urls.is_empty() {
+        (true, hls_urls)
+    } else if !flv_urls.is_empty() {
+        (false, flv_urls)
+    } else {
+        return Err(NetError::Invalid("no playable live stream url found".into()));
+    };
+
+    let play_url = chosen.remove(0);
+    Ok(LiveStreamInfo {
+        room_id,
+        play_url,
+        backup_urls: chosen,
+        is_hls,
+        qn: current_qn,
+        referer: "https://live.bilibili.com/".to_string(),
+        user_agent: DEFAULT_UA.to_string(),
+    })
+}
+
+fn parse_dash_track(v: &Value) -> Option<DashMediaTrack> {
+    let base_url = v["baseUrl"]
+        .as_str()
+        .or_else(|| v["base_url"].as_str())?
+        .to_string();
+    let backup_urls = v["backupUrl"]
+        .as_array()
+        .or_else(|| v["backup_url"].as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|u| u.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Some(DashMediaTrack {
+        id: v["id"].as_i64().unwrap_or(0) as i32,
+        base_url,
+        backup_urls,
+        bandwidth: v["bandwidth"].as_i64().unwrap_or(0),
+        mime_type: v["mimeType"]
+            .as_str()
+            .or_else(|| v["mime_type"].as_str())
+            .unwrap_or("")
+            .to_string(),
+        codecs: v["codecs"].as_str().unwrap_or("").to_string(),
+        width: v["width"].as_i64().unwrap_or(0) as i32,
+        height: v["height"].as_i64().unwrap_or(0) as i32,
+        frame_rate: v["frameRate"]
+            .as_str()
+            .or_else(|| v["frame_rate"].as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_session_deserializes_from_empty_json_for_logout() {
+        let s: AccountSession = serde_json::from_str("{}").expect("empty json should parse");
+        assert_eq!(s.mid, 0);
+        assert!(s.sessdata.is_empty());
+        assert!(s.cookie_header(false).is_empty());
+    }
+
+    #[test]
+    fn strip_html_em_unescapes_entities() {
+        let raw = "<em class=\"keyword\">Rust</em> &amp; &quot;Java&quot; &lt;3&gt;";
+        assert_eq!(strip_html_em(raw), "Rust & \"Java\" <3>");
+    }
+
+    #[test]
+    fn extract_query_param_parses_qr_callback_url() {
+        let url = "https://passport.biligame.com/x/passport-login/web/crossDomain?DedeUserID=12345&SESSDATA=abc%2Cdef&bili_jct=xyz";
+        assert_eq!(extract_query_param(url, "DedeUserID").as_deref(), Some("12345"));
+        assert_eq!(extract_query_param(url, "SESSDATA").as_deref(), Some("abc%2Cdef"));
+        assert_eq!(extract_query_param(url, "bili_jct").as_deref(), Some("xyz"));
+    }
+
+    #[test]
+    fn parse_reply_page_extracts_opaque_next_offset_and_is_end() {
+        let sample = serde_json::json!({
+            "code": 0,
+            "data": {
+                "cursor": {
+                    "is_end": false,
+                    "pagination_reply": {
+                        "next_offset": "{\"type\":1,\"direction\":1,\"session_id\":\"12345\",\"data\":{}}"
+                    }
+                },
+                "replies": [
+                    {
+                        "rpid": 999,
+                        "like": 42,
+                        "ctime": 1700000000,
+                        "rcount": 3,
+                        "member": { "uname": "Alice", "avatar": "//i0.hdslb.com/a.jpg" },
+                        "content": { "message": "hello" }
+                    }
+                ]
+            }
+        });
+        let page = parse_reply_page(&sample);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].uname, "Alice");
+        assert!(!page.is_end);
+        assert!(page.next_offset.contains("session_id"));
+    }
+
+    #[test]
+    fn parse_dynamic_and_live_stream_parsers_work() {
+        let dyn_json = serde_json::json!({
+            "data": {
+                "has_more": true,
+                "offset": "987654321",
+                "items": [{
+                    "modules": {
+                        "module_author": { "name": "UP主", "mid": 77, "face": "//a.jpg", "pub_ts": 1710000000 },
+                        "module_dynamic": {
+                            "major": {
+                                "archive": {
+                                    "bvid": "BV1xx411c7mD",
+                                    "aid": "123456",
+                                    "title": "Rust Demo",
+                                    "cover": "//c.jpg",
+                                    "duration_text": "12:34",
+                                    "stat": { "play": "1.5万", "danmaku": "233" }
+                                }
+                            }
+                        }
+                    }
+                }]
+            }
+        });
+        let feed = parse_dynamic_feed_page(&dyn_json);
+        assert_eq!(feed.items.len(), 1);
+        assert_eq!(feed.items[0].duration, 754);
+        assert_eq!(feed.items[0].view, 15000);
+        assert!(feed.has_more);
+        assert_eq!(feed.offset, "987654321");
+
+        let live_json = serde_json::json!({
+            "data": {
+                "playurl_info": {
+                    "playurl": {
+                        "stream": [{
+                            "protocol_name": "http_hls",
+                            "format": [{
+                                "codec": [{
+                                    "current_qn": 10000,
+                                    "base_url": "/live-bvc/123/index.m3u8",
+                                    "url_info": [
+                                        { "host": "https://d1.bilivideo.com", "extra": "?expires=1" },
+                                        { "host": "https://d2.bilivideo.com", "extra": "?expires=2" }
+                                    ]
+                                }]
+                            }]
+                        }]
+                    }
+                }
+            }
+        });
+        let info = parse_live_stream_info(123, 10000, &live_json).expect("live stream");
+        assert!(info.is_hls);
+        assert_eq!(info.play_url, "https://d1.bilivideo.com/live-bvc/123/index.m3u8?expires=1");
+        assert_eq!(info.backup_urls.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn require_csrf_rejects_guest_and_incognito() {
+        let client = BiliClient::new().expect("client");
+        assert!(client.like_video("BV1xx411c7mD", true).await.is_err());
+
+        let sess = AccountSession {
+            sessdata: "s".into(),
+            bili_jct: "j".into(),
+            ..Default::default()
+        };
+        client.set_session(sess).await;
+        client.set_incognito(true).await;
+        assert!(client.like_video("BV1xx411c7mD", true).await.is_err());
+    }
+}

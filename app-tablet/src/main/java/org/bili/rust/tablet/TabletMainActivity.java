@@ -1,0 +1,473 @@
+package org.bili.rust.tablet;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import com.google.android.material.navigationrail.NavigationRailView;
+
+import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
+import org.bili.rust.ui.AuthHubDialog;
+import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.ImageLoader;
+import org.bili.rust.ui.LiveRoomAdapter;
+import org.bili.rust.ui.SettingsCenterDialog;
+import org.bili.rust.ui.ThemeHelper;
+import org.bili.rust.ui.UiPrefs;
+import org.bili.rust.ui.VideoCardAdapter;
+
+import java.util.List;
+
+public final class TabletMainActivity extends AppCompatActivity {
+    private BiliRepository repo;
+    private VideoCardAdapter videoAdapter;
+    private LiveRoomAdapter liveAdapter;
+    private SwipeRefreshLayout swipeRefresh;
+    private RecyclerView rvVideos;
+    private View minePanel;
+    private TextView tvHeader;
+    private TextView tvAccount;
+    private TextView btnTabletMode;
+    private View btnTabletQr;
+    private TextView tvTabletQrLabel;
+    private ImageView ivTabletAvatar;
+    private ImageView ivTabletMineAvatar;
+    private EditText etSearch;
+
+    private int currentTab = R.id.rail_home;
+    private int freshIdx = 1;
+    private int popularPage = 1;
+    private int livePage = 1;
+    private String dynamicOffset = "";
+    private boolean dynamicHasMore = true;
+    private boolean loadingMore = false;
+    private boolean viewingMineSublist = false;
+    private Runnable lastMineLoader;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        ThemeHelper.applySavedTheme(this);
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_tablet_main);
+
+        View root = findViewById(R.id.tablet_root);
+        DisplaySafeAreaHelper.applySafePadding(root);
+
+        repo = BiliRepository.get(this);
+        swipeRefresh = findViewById(R.id.swipe_refresh);
+        rvVideos = findViewById(R.id.rv_videos);
+        swipeRefresh.setColorSchemeColors(0xFFD81B60);
+        swipeRefresh.setOnRefreshListener(() -> {
+            freshIdx++;
+            reloadCurrent();
+        });
+        minePanel = findViewById(R.id.tablet_mine_panel);
+        tvHeader = findViewById(R.id.tv_tablet_header);
+        tvAccount = findViewById(R.id.tv_tablet_account);
+        btnTabletMode = findViewById(R.id.btn_tablet_mode);
+        btnTabletQr = findViewById(R.id.btn_tablet_qr);
+        tvTabletQrLabel = findViewById(R.id.tv_tablet_qr_label);
+        ivTabletAvatar = findViewById(R.id.iv_tablet_avatar);
+        ivTabletMineAvatar = findViewById(R.id.iv_tablet_mine_avatar);
+        etSearch = findViewById(R.id.et_tablet_search);
+
+        videoAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
+        gridLayoutManager = new GridLayoutManager(this, computeColumns());
+        rvVideos.setLayoutManager(gridLayoutManager);
+        rvVideos.setAdapter(videoAdapter);
+        rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy <= 0 || loadingMore || viewingMineSublist || gridLayoutManager == null) return;
+                int total = gridLayoutManager.getItemCount();
+                int lastVisible = gridLayoutManager.findLastVisibleItemPosition();
+                if (total > 0 && lastVisible >= total - 6) {
+                    loadMoreCurrent();
+                }
+            }
+        });
+
+        findViewById(R.id.btn_rail_settings).setOnClickListener(v ->
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); }));
+        findViewById(R.id.btn_tablet_settings).setOnClickListener(v ->
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); }));
+        btnTabletMode.setOnClickListener(v -> {
+            repo.setIncognito(false);
+            updateModeUi();
+            Toast.makeText(this, "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            reloadCurrent();
+        });
+        findViewById(R.id.btn_tablet_refresh).setOnClickListener(v -> {
+            freshIdx++;
+            reloadCurrent();
+        });
+        btnTabletQr.setOnClickListener(v ->
+                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                    refreshAccountUi();
+                    updateModeUi();
+                    reloadCurrent();
+                }));
+
+        findViewById(R.id.btn_tablet_history).setOnClickListener(v -> openMineSublist("观看历史", () -> repo.getHistory(24, videoCallback)));
+        findViewById(R.id.btn_tablet_toview).setOnClickListener(v -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
+        findViewById(R.id.btn_tablet_favorites).setOnClickListener(v -> openFavorites());
+
+        etSearch.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                performSearch();
+                return true;
+            }
+            return false;
+        });
+
+        NavigationRailView rail = findViewById(R.id.nav_rail);
+        rail.setOnItemReselectedListener(item -> {
+            if (item.getItemId() == R.id.rail_home) {
+                freshIdx++;
+                reloadCurrent();
+            }
+        });
+        rail.setOnItemSelectedListener(item -> {
+            currentTab = item.getItemId();
+            viewingMineSublist = false;
+            updateVisibility();
+            if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            reloadCurrent();
+            return true;
+        });
+        rail.post(() -> {
+            bindLongPressColumnPicker(rail.findViewById(R.id.rail_home), "tablet_home", "首页");
+            bindLongPressColumnPicker(rail.findViewById(R.id.rail_popular), "tablet_popular", "热门");
+            bindLongPressColumnPicker(rail.findViewById(R.id.rail_dynamic), "tablet_dynamic", "动态");
+            bindLongPressColumnPicker(rail.findViewById(R.id.rail_live), "tablet_live", "直播");
+        });
+        tvHeader.setOnLongClickListener(v -> {
+            showColumnPickerDialog(currentTabGridKey(), tvHeader.getText().toString());
+            return true;
+        });
+
+        refreshAccountUi();
+        updateModeUi();
+        updateVisibility();
+        reloadCurrent();
+        autoRefreshProfile();
+    }
+
+    private GridLayoutManager gridLayoutManager;
+
+    private String currentTabGridKey() {
+        if (currentTab == R.id.rail_popular) return "tablet_popular";
+        if (currentTab == R.id.rail_dynamic) return "tablet_dynamic";
+        if (currentTab == R.id.rail_live) return "tablet_live";
+        return "tablet_home";
+    }
+
+    private void bindLongPressColumnPicker(View target, String tabKey, String tabLabel) {
+        if (target == null) return;
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(target, null);
+        target.setLongClickable(true);
+        target.setOnLongClickListener(v -> {
+            showColumnPickerDialog(tabKey, tabLabel);
+            return true;
+        });
+    }
+
+    private void showColumnPickerDialog(String tabKey, String tabLabel) {
+        UiPrefs prefs = UiPrefs.get(this);
+        int cur = prefs.getTabColumns(tabKey);
+        String[] labels = {"自动适配（推荐）", "1 列（单列大图）", "2 列（双列舒适）", "3 列（三列标准）", "4 列（四列宽屏）", "5 列（五列极客）"};
+        int checked = Math.max(0, Math.min(5, cur));
+        new AlertDialog.Builder(this)
+                .setTitle(tabLabel + " · 自定义网格列数")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    prefs.setTabColumns(tabKey, which);
+                    if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+                    String msg = which == 0 ? tabLabel + "已恢复自动适配" : tabLabel + "已设为 " + which + " 列";
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private int computeColumns() {
+        int custom = UiPrefs.get(this).getTabColumns(currentTabGridKey());
+        if (custom > 0) return custom;
+        float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        float availDp = Math.max(200f, widthDp - (widthDp < 360f ? 60f : 76f));
+        if (availDp < 420f) return 1;
+        return Math.max(2, Math.min(6, (int) (availDp / 270f)));
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (gridLayoutManager != null) {
+            gridLayoutManager.setSpanCount(computeColumns());
+        }
+    }
+
+    private void autoRefreshProfile() {
+        BiliModels.AccountSession saved = repo.getSavedSession();
+        if (saved != null && saved.sessdata != null && !saved.sessdata.isEmpty()) {
+            repo.refreshProfile(new BiliRepository.Callback<BiliModels.AccountSession>() {
+                @Override public void onSuccess(BiliModels.AccountSession data) { refreshAccountUi(); }
+                @Override public void onError(String message) {}
+            });
+        }
+    }
+
+    private void updateModeUi() {
+        boolean anon = repo.isIncognito();
+        btnTabletMode.setVisibility(anon ? View.VISIBLE : View.GONE);
+    }
+
+    private void refreshAccountUi() {
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s != null && s.mid > 0) {
+            String name = (s.uname != null && !s.uname.isEmpty()) ? s.uname : "已登录";
+            tvAccount.setText(name);
+            tvTabletQrLabel.setText(name);
+            tvTabletQrLabel.setTextColor(ThemeHelper.textPrimary(this));
+            btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
+            if (s.face != null && !s.face.isEmpty()) {
+                ivTabletAvatar.setVisibility(View.VISIBLE);
+                ImageLoader.loadCircle(ivTabletAvatar, s.face);
+                ivTabletMineAvatar.setVisibility(View.VISIBLE);
+                ImageLoader.loadCircle(ivTabletMineAvatar, s.face);
+            } else {
+                ivTabletAvatar.setVisibility(View.GONE);
+                ivTabletMineAvatar.setVisibility(View.GONE);
+            }
+        } else {
+            tvAccount.setText("未登录");
+            tvTabletQrLabel.setText("登录");
+            tvTabletQrLabel.setTextColor(ThemeHelper.ctaText(this));
+            btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_white_cta);
+            ivTabletAvatar.setVisibility(View.GONE);
+            ivTabletMineAvatar.setVisibility(View.GONE);
+        }
+    }
+
+    private void openMineSublist(String title, Runnable loader) {
+        viewingMineSublist = true;
+        lastMineLoader = loader;
+        tvHeader.setText(title);
+        minePanel.setVisibility(View.GONE);
+        swipeRefresh.setVisibility(View.VISIBLE);
+        rvVideos.setAdapter(videoAdapter);
+        loader.run();
+    }
+
+    private void openFavorites() {
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先扫码登录查看收藏夹", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
+            @Override
+            public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (folders == null || folders.isEmpty()) return;
+                String[] names = new String[folders.size()];
+                for (int i = 0; i < folders.size(); i++) names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
+                new AlertDialog.Builder(TabletMainActivity.this).setTitle("选择收藏夹").setItems(names, (d, which) -> {
+                    BiliModels.FavFolder f = folders.get(which);
+                    openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 24, videoCallback));
+                }).show();
+            }
+            @Override public void onError(String message) { Toast.makeText(TabletMainActivity.this, message, Toast.LENGTH_SHORT).show(); }
+        });
+    }
+
+    private void updateVisibility() {
+        if (currentTab == R.id.rail_mine && !viewingMineSublist) {
+            minePanel.setVisibility(View.VISIBLE);
+            swipeRefresh.setVisibility(View.GONE);
+            tvHeader.setText("我的与媒体库");
+        } else {
+            minePanel.setVisibility(View.GONE);
+            swipeRefresh.setVisibility(View.VISIBLE);
+            if (currentTab == R.id.rail_home) tvHeader.setText("首页");
+            else if (currentTab == R.id.rail_popular) tvHeader.setText("热门");
+            else if (currentTab == R.id.rail_dynamic) tvHeader.setText("动态");
+            else if (currentTab == R.id.rail_live) tvHeader.setText("直播");
+        }
+    }
+
+    private void reloadCurrent() {
+        loadingMore = false;
+        if (currentTab == R.id.rail_home) {
+            rvVideos.setAdapter(videoAdapter);
+            repo.getHomeFeed(freshIdx, 24, videoCallback);
+        } else if (currentTab == R.id.rail_popular) {
+            popularPage = 1;
+            rvVideos.setAdapter(videoAdapter);
+            repo.getPopular(popularPage, 24, videoCallback);
+        } else if (currentTab == R.id.rail_dynamic) {
+            BiliModels.AccountSession sess = repo.getSavedSession();
+            if (sess == null || sess.mid <= 0) {
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
+                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                    refreshAccountUi();
+                    updateModeUi();
+                    reloadCurrent();
+                });
+                return;
+            }
+            dynamicOffset = "";
+            dynamicHasMore = true;
+            rvVideos.setAdapter(videoAdapter);
+            repo.getDynamicFeed("", new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    dynamicOffset = data.offset != null ? data.offset : "";
+                    dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
+                    videoAdapter.setItems(data.items);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(TabletMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else if (currentTab == R.id.rail_live) {
+            livePage = 1;
+            rvVideos.setAdapter(liveAdapter);
+            repo.getLiveRooms(livePage, 24, liveCallback);
+        } else if (viewingMineSublist && lastMineLoader != null) {
+            lastMineLoader.run();
+        }
+    }
+
+    private void loadMoreCurrent() {
+        loadingMore = true;
+        if (currentTab == R.id.rail_home) {
+            freshIdx++;
+            repo.getHomeFeed(freshIdx, 24, videoAppendCallback);
+        } else if (currentTab == R.id.rail_popular) {
+            popularPage++;
+            repo.getPopular(popularPage, 24, videoAppendCallback);
+        } else if (currentTab == R.id.rail_dynamic) {
+            if (!dynamicHasMore || dynamicOffset.isEmpty()) {
+                loadingMore = false;
+                return;
+            }
+            repo.getDynamicFeed(dynamicOffset, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    loadingMore = false;
+                    dynamicOffset = data.offset != null ? data.offset : "";
+                    dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
+                    videoAdapter.appendItems(data.items);
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            });
+        } else if (currentTab == R.id.rail_live) {
+            livePage++;
+            repo.getLiveRooms(livePage, 24, liveAppendCallback);
+        } else {
+            loadingMore = false;
+        }
+    }
+
+    private void performSearch() {
+        String kw = etSearch.getText().toString().trim();
+        if (kw.isEmpty()) return;
+        minePanel.setVisibility(View.GONE);
+        swipeRefresh.setVisibility(View.VISIBLE);
+        rvVideos.setAdapter(videoAdapter);
+        tvHeader.setText("搜索 · " + kw);
+        if (kw.startsWith("BV") && kw.length() >= 10) {
+            BiliModels.VideoCard direct = new BiliModels.VideoCard();
+            direct.bvid = kw;
+            direct.title = kw;
+            openPlayer(direct);
+            return;
+        }
+        repo.searchVideos(kw, 1, videoCallback);
+    }
+
+    private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoCallback =
+            new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    videoAdapter.setItems(data);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveCallback =
+            new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    liveAdapter.setItems(data);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoAppendCallback =
+            new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    loadingMore = false;
+                    videoAdapter.appendItems(data);
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveAppendCallback =
+            new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    loadingMore = false;
+                    liveAdapter.appendItems(data);
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            };
+
+    private void openPlayer(BiliModels.VideoCard card) {
+        Intent i = new Intent(this, TabletPlayerActivity.class);
+        i.putExtra("bvid", card.bvid);
+        i.putExtra("title", card.title);
+        startActivity(i);
+    }
+
+    private void openLivePlayer(BiliModels.LiveRoomCard room) {
+        Intent i = new Intent(this, TabletPlayerActivity.class);
+        i.putExtra("live_room_id", room.roomId);
+        i.putExtra("title", room.title);
+        i.putExtra("live_uname", room.uname);
+        startActivity(i);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (viewingMineSublist) {
+            viewingMineSublist = false;
+            updateVisibility();
+            return;
+        }
+        super.onBackPressed();
+    }
+}

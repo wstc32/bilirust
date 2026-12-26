@@ -1,0 +1,12 @@
+[package]
+name = "bili-proto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+prost.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+base64.workspace = true
+serde.workspace = true
+thiserror.workspace = true

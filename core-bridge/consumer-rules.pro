@@ -1,0 +1,1 @@
+-keep class org.bili.rust.bridge.BiliNative { *; }

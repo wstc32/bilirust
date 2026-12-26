@@ -1,0 +1,646 @@
+package org.bili.rust.phone;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.GravityCompat;
+import androidx.core.view.WindowCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import com.google.android.material.bottomnavigation.BottomNavigationView;
+
+import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
+import org.bili.rust.ui.AuthHubDialog;
+import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.ImageLoader;
+import org.bili.rust.ui.LiveRoomAdapter;
+import org.bili.rust.ui.SettingsCenterDialog;
+import org.bili.rust.ui.ThemeHelper;
+import org.bili.rust.ui.UiPrefs;
+import org.bili.rust.ui.VideoCardAdapter;
+
+import java.util.List;
+
+public final class PhoneMainActivity extends AppCompatActivity {
+    private DrawerLayout drawerLayout;
+    private BiliRepository repo;
+    private VideoCardAdapter videoAdapter;
+    private LiveRoomAdapter liveAdapter;
+    private SwipeRefreshLayout swipeRefresh;
+    private RecyclerView rvVideos;
+    private View searchBar;
+    private View chipStrip;
+    private View minePanel;
+    private EditText etSearch;
+    private TextView tvBrand;
+    private TextView tvAccountInfo;
+    private TextView tvCoreVersion;
+    private View btnTopAvatar;
+    private TextView tvTopAvatar;
+    private ImageView ivTopAvatar;
+    private TextView tvMineAvatar;
+    private ImageView ivMineAvatar;
+    private TextView btnQrLogin;
+    private TextView btnModeToggle;
+    private TextView chipRcmd, chipPopular, chipLive;
+
+    private int currentTab = R.id.nav_home;
+    private int homeFilter = 0; // 0=rcmd, 1=popular, 2=live
+    private int freshIdx = 1;
+    private int popularPage = 1;
+    private int livePage = 1;
+    private String dynamicOffset = "";
+    private boolean dynamicHasMore = true;
+    private boolean loadingMore = false;
+    private boolean viewingMineSublist = false;
+    private Runnable lastMineLoader;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        ThemeHelper.applySavedTheme(this);
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        setContentView(R.layout.activity_phone_main);
+
+        View root = findViewById(R.id.root_container);
+        DisplaySafeAreaHelper.applySafePadding(root);
+
+        View drawerPanel = findViewById(R.id.drawer_panel);
+        DisplaySafeAreaHelper.applySafePadding(drawerPanel, true, true, false, true);
+        updateDrawerWidth(drawerPanel);
+
+        repo = BiliRepository.get(this);
+        drawerLayout = findViewById(R.id.drawer_layout);
+        tvBrand = findViewById(R.id.tv_brand);
+        swipeRefresh = findViewById(R.id.swipe_refresh);
+        rvVideos = findViewById(R.id.rv_videos);
+        swipeRefresh.setColorSchemeColors(0xFFD81B60);
+        swipeRefresh.setOnRefreshListener(() -> {
+            freshIdx++;
+            reloadCurrentTab();
+        });
+        searchBar = findViewById(R.id.search_bar);
+        chipStrip = findViewById(R.id.chip_strip);
+        minePanel = findViewById(R.id.mine_panel);
+        etSearch = findViewById(R.id.et_search);
+        tvAccountInfo = findViewById(R.id.tv_account_info);
+        tvCoreVersion = findViewById(R.id.tv_core_version);
+        btnTopAvatar = findViewById(R.id.btn_top_avatar);
+        tvTopAvatar = findViewById(R.id.tv_top_avatar);
+        ivTopAvatar = findViewById(R.id.iv_top_avatar);
+        tvMineAvatar = findViewById(R.id.tv_mine_avatar);
+        ivMineAvatar = findViewById(R.id.iv_mine_avatar);
+        btnQrLogin = findViewById(R.id.btn_qr_login);
+        btnModeToggle = findViewById(R.id.btn_mode_toggle);
+        chipRcmd = findViewById(R.id.chip_rcmd);
+        chipPopular = findViewById(R.id.chip_popular);
+        chipLive = findViewById(R.id.chip_live);
+
+        liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
+        applyResponsiveFeedLayout(null);
+        rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (dy <= 0 || loadingMore || viewingMineSublist) return;
+                RecyclerView.LayoutManager lm = rv.getLayoutManager();
+                if (lm instanceof LinearLayoutManager) {
+                    int total = lm.getItemCount();
+                    int lastVisible = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
+                    if (total > 0 && lastVisible >= total - 4) {
+                        loadMoreCurrentTab();
+                    }
+                }
+            }
+        });
+
+        setupTopAndDrawer();
+        setupChips();
+        setupMinePanel();
+
+        BottomNavigationView nav = findViewById(R.id.bottom_nav);
+        nav.setOnItemSelectedListener(item -> {
+            currentTab = item.getItemId();
+            viewingMineSublist = false;
+            searchBar.setVisibility(View.GONE);
+            updateTabVisibility();
+            applyResponsiveFeedLayout(cachedVideos);
+            reloadCurrentTab();
+            return true;
+        });
+        nav.post(() -> {
+            bindLongPressColumnPicker(nav.findViewById(R.id.nav_home), "phone_home", "首页推荐");
+            bindLongPressColumnPicker(nav.findViewById(R.id.nav_dynamic), "phone_dynamic", "关注动态");
+            bindLongPressColumnPicker(nav.findViewById(R.id.nav_live), "phone_live", "热门直播");
+        });
+        tvBrand.setOnLongClickListener(v -> {
+            showColumnPickerDialog(currentTabGridKey(), tvBrand.getText().toString());
+            return true;
+        });
+
+        updateTabVisibility();
+        updateModeToggleUi();
+        reloadCurrentTab();
+        autoRefreshProfile();
+    }
+
+    private boolean isWideFeed = false;
+    private List<BiliModels.VideoCard> cachedVideos;
+
+    private void updateDrawerWidth(View drawerPanel) {
+        if (drawerPanel == null) return;
+        float d = getResources().getDisplayMetrics().density;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        ViewGroup.LayoutParams lp = drawerPanel.getLayoutParams();
+        if (lp != null) {
+            lp.width = Math.min((int) (280 * d), (int) (screenW * 0.82f));
+            drawerPanel.setLayoutParams(lp);
+        }
+    }
+
+    private String currentTabGridKey() {
+        if (currentTab == R.id.nav_dynamic) return "phone_dynamic";
+        if (currentTab == R.id.nav_live) return "phone_live";
+        if (currentTab == R.id.nav_home) {
+            if (homeFilter == 1) return "phone_popular";
+            if (homeFilter == 2) return "phone_live";
+            return "phone_home";
+        }
+        return "phone_home";
+    }
+
+    private void bindLongPressColumnPicker(View target, String tabKey, String tabLabel) {
+        if (target == null) return;
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(target, null);
+        target.setLongClickable(true);
+        target.setOnLongClickListener(v -> {
+            showColumnPickerDialog(tabKey, tabLabel);
+            return true;
+        });
+    }
+
+    private void showColumnPickerDialog(String tabKey, String tabLabel) {
+        UiPrefs prefs = UiPrefs.get(this);
+        int cur = prefs.getTabColumns(tabKey);
+        String[] labels = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
+        int checked = Math.max(0, Math.min(5, cur));
+        new AlertDialog.Builder(this)
+                .setTitle(tabLabel + " · 自定义网格列数")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    prefs.setTabColumns(tabKey, which);
+                    applyResponsiveFeedLayout(cachedVideos);
+                    String msg = which == 0 ? tabLabel + "已恢复自动适配" : tabLabel + "已设为 " + which + " 列";
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
+        float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        if (tvBrand != null) {
+            tvBrand.setTextSize(widthDp < 320f ? 15f : 18f);
+        }
+        int customCols = UiPrefs.get(this).getTabColumns(currentTabGridKey());
+        int cols = customCols > 0
+                ? customCols
+                : (widthDp >= 600f ? Math.max(2, Math.min(6, (int) (widthDp / 280f))) : 1);
+        boolean wide = cols >= 2;
+        boolean showingLive = (rvVideos.getAdapter() == liveAdapter);
+
+        if (videoAdapter == null || wide != isWideFeed) {
+            isWideFeed = wide;
+            videoAdapter = new VideoCardAdapter(this::openPlayer,
+                    wide ? VideoCardAdapter.CardStyle.TABLET_BORDERLESS : VideoCardAdapter.CardStyle.PHONE_FULL_BLEED);
+            if (preserveItems != null) {
+                videoAdapter.setItems(preserveItems);
+            }
+        }
+        if (cols >= 2) {
+            rvVideos.setLayoutManager(new GridLayoutManager(this, cols));
+        } else {
+            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+        }
+        rvVideos.setAdapter(showingLive ? liveAdapter : videoAdapter);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateDrawerWidth(findViewById(R.id.drawer_panel));
+        applyResponsiveFeedLayout(cachedVideos);
+    }
+
+    private void autoRefreshProfile() {
+        BiliModels.AccountSession saved = repo.getSavedSession();
+        if (saved != null && saved.sessdata != null && !saved.sessdata.isEmpty()) {
+            repo.refreshProfile(new BiliRepository.Callback<BiliModels.AccountSession>() {
+                @Override public void onSuccess(BiliModels.AccountSession data) { refreshAccountUi(); }
+                @Override public void onError(String message) {}
+            });
+        }
+    }
+
+    private void updateModeToggleUi() {
+        boolean anon = repo.isIncognito();
+        btnModeToggle.setVisibility(anon ? View.VISIBLE : View.GONE);
+    }
+
+    private void openAuthHub() {
+        AuthHubDialog.showPhoneTabletAuth(this, s -> {
+            refreshAccountUi();
+            updateModeToggleUi();
+            reloadCurrentTab();
+        });
+    }
+
+    private void setupTopAndDrawer() {
+        findViewById(R.id.btn_menu).setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
+        btnModeToggle.setOnClickListener(v -> {
+            repo.setIncognito(false);
+            updateModeToggleUi();
+            Toast.makeText(this, "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            reloadCurrentTab();
+        });
+        findViewById(R.id.btn_top_search).setOnClickListener(v -> {
+            boolean show = searchBar.getVisibility() != View.VISIBLE;
+            searchBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) etSearch.requestFocus();
+        });
+        findViewById(R.id.btn_top_settings).setOnClickListener(v ->
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); }));
+        btnTopAvatar.setOnClickListener(v -> openAuthHub());
+
+        findViewById(R.id.btn_do_search).setOnClickListener(v -> performSearch());
+        etSearch.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                performSearch();
+                return true;
+            }
+            return false;
+        });
+
+        findViewById(R.id.drawer_history).setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            openMineSublist("观看历史", this::loadHistory);
+        });
+        findViewById(R.id.drawer_toview).setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            openMineSublist("稍后再看", this::loadWatchLater);
+        });
+        findViewById(R.id.drawer_fav).setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            loadFavFoldersAndOpen();
+        });
+        findViewById(R.id.drawer_qr).setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            openAuthHub();
+        });
+        findViewById(R.id.drawer_settings).setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); });
+        });
+    }
+
+    private void setupChips() {
+        chipRcmd.setOnClickListener(v -> { homeFilter = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipPopular.setOnClickListener(v -> { homeFilter = 1; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        chipLive.setOnClickListener(v -> { homeFilter = 2; styleChips(); applyResponsiveFeedLayout(cachedVideos); reloadCurrentTab(); });
+        bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
+        bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
+        bindLongPressColumnPicker(chipLive, "phone_live", "直播");
+        findViewById(R.id.chip_refresh).setOnClickListener(v -> {
+            freshIdx++;
+            reloadCurrentTab();
+        });
+        styleChips();
+    }
+
+    private void styleChips() {
+        styleChip(chipRcmd, homeFilter == 0);
+        styleChip(chipPopular, homeFilter == 1);
+        styleChip(chipLive, homeFilter == 2);
+    }
+
+    private void styleChip(TextView tv, boolean selected) {
+        tv.setBackgroundResource(selected ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+        tv.setTextColor(selected ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+    }
+
+    private void setupMinePanel() {
+        btnQrLogin.setOnClickListener(v -> openAuthHub());
+        findViewById(R.id.card_account).setOnClickListener(v -> openAuthHub());
+        findViewById(R.id.btn_open_settings).setOnClickListener(v ->
+                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); }));
+        findViewById(R.id.btn_logout).setOnClickListener(v -> {
+            new AlertDialog.Builder(this)
+                    .setTitle("退出登录")
+                    .setMessage("确定要退出当前账号吗？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确定退出", (di, w) -> {
+                        repo.clearSession();
+                        refreshAccountUi();
+                        Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
+                    }).show();
+        });
+        findViewById(R.id.btn_history).setOnClickListener(v -> openMineSublist("观看历史", this::loadHistory));
+        findViewById(R.id.btn_toview).setOnClickListener(v -> openMineSublist("稍后再看", this::loadWatchLater));
+        findViewById(R.id.btn_favorites).setOnClickListener(v -> loadFavFoldersAndOpen());
+
+        refreshAccountUi();
+    }
+
+    private void openMineSublist(String title, Runnable loader) {
+        viewingMineSublist = true;
+        lastMineLoader = loader;
+        tvBrand.setText(title);
+        minePanel.setVisibility(View.GONE);
+        chipStrip.setVisibility(View.GONE);
+        swipeRefresh.setVisibility(View.VISIBLE);
+        rvVideos.setAdapter(videoAdapter);
+        loader.run();
+    }
+
+    private void loadHistory() { repo.getHistory(24, videoCallback); }
+    private void loadWatchLater() { repo.getWatchLater(videoCallback); }
+
+    private void loadFavFoldersAndOpen() {
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先扫码登录查看收藏夹", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
+            @Override
+            public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (folders == null || folders.isEmpty()) {
+                    Toast.makeText(PhoneMainActivity.this, "暂无收藏夹", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String[] names = new String[folders.size()];
+                for (int i = 0; i < folders.size(); i++) {
+                    names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
+                }
+                new AlertDialog.Builder(PhoneMainActivity.this)
+                        .setTitle("选择收藏夹")
+                        .setItems(names, (d, which) -> {
+                            BiliModels.FavFolder f = folders.get(which);
+                            openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback));
+                        }).show();
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(PhoneMainActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void refreshAccountUi() {
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s != null && s.mid > 0) {
+            String name = (s.uname != null && !s.uname.isEmpty()) ? s.uname : "已登录";
+            tvAccountInfo.setText(name);
+            tvCoreVersion.setText(repo.isIncognito() ? "无痕浏览已开启" : "已同步收藏与播放记录");
+            btnQrLogin.setText("账号");
+            if (s.face != null && !s.face.isEmpty()) {
+                ivTopAvatar.setVisibility(View.VISIBLE);
+                tvTopAvatar.setVisibility(View.GONE);
+                ImageLoader.loadCircle(ivTopAvatar, s.face);
+
+                ivMineAvatar.setVisibility(View.VISIBLE);
+                tvMineAvatar.setVisibility(View.GONE);
+                ImageLoader.loadCircle(ivMineAvatar, s.face);
+            } else {
+                String first = name.substring(0, 1);
+                ivTopAvatar.setVisibility(View.GONE);
+                tvTopAvatar.setVisibility(View.VISIBLE);
+                tvTopAvatar.setText(first);
+                ivMineAvatar.setVisibility(View.GONE);
+                tvMineAvatar.setVisibility(View.VISIBLE);
+                tvMineAvatar.setText(first);
+            }
+        } else {
+            tvAccountInfo.setText("未登录");
+            tvCoreVersion.setText("登录后同步收藏与观看历史");
+            btnQrLogin.setText("登录");
+            ivTopAvatar.setVisibility(View.GONE);
+            tvTopAvatar.setVisibility(View.VISIBLE);
+            tvTopAvatar.setText("游");
+            ivMineAvatar.setVisibility(View.GONE);
+            tvMineAvatar.setVisibility(View.VISIBLE);
+            tvMineAvatar.setText("B");
+        }
+    }
+
+    private void updateTabVisibility() {
+        if (currentTab == R.id.nav_mine && !viewingMineSublist) {
+            minePanel.setVisibility(View.VISIBLE);
+            swipeRefresh.setVisibility(View.GONE);
+            chipStrip.setVisibility(View.GONE);
+            tvBrand.setText("我的");
+        } else {
+            minePanel.setVisibility(View.GONE);
+            swipeRefresh.setVisibility(View.VISIBLE);
+            chipStrip.setVisibility(currentTab == R.id.nav_home ? View.VISIBLE : View.GONE);
+            if (currentTab == R.id.nav_home) tvBrand.setText("发现");
+            else if (currentTab == R.id.nav_dynamic) tvBrand.setText("关注动态");
+            else if (currentTab == R.id.nav_live) tvBrand.setText("热门直播");
+        }
+    }
+
+    private void reloadCurrentTab() {
+        loadingMore = false;
+        if (currentTab == R.id.nav_home) {
+            if (homeFilter == 2) {
+                livePage = 1;
+                rvVideos.setAdapter(liveAdapter);
+                repo.getLiveRooms(livePage, 24, liveCallback);
+            } else {
+                rvVideos.setAdapter(videoAdapter);
+                if (homeFilter == 1) {
+                    popularPage = 1;
+                    repo.getPopular(popularPage, 20, videoCallback);
+                } else {
+                    repo.getHomeFeed(freshIdx, 20, videoCallback);
+                }
+            }
+        } else if (currentTab == R.id.nav_dynamic) {
+            BiliModels.AccountSession sess = repo.getSavedSession();
+            if (sess == null || sess.mid <= 0) {
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
+                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                    refreshAccountUi();
+                    updateModeToggleUi();
+                    reloadCurrentTab();
+                });
+                return;
+            }
+            dynamicOffset = "";
+            dynamicHasMore = true;
+            rvVideos.setAdapter(videoAdapter);
+            repo.getDynamicFeed("", new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    dynamicOffset = data.offset != null ? data.offset : "";
+                    dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
+                    cachedVideos = data.items;
+                    videoAdapter.setItems(data.items);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(PhoneMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else if (currentTab == R.id.nav_live) {
+            livePage = 1;
+            rvVideos.setAdapter(liveAdapter);
+            repo.getLiveRooms(livePage, 24, liveCallback);
+        } else if (viewingMineSublist && lastMineLoader != null) {
+            lastMineLoader.run();
+        }
+    }
+
+    private void loadMoreCurrentTab() {
+        loadingMore = true;
+        if (currentTab == R.id.nav_home) {
+            if (homeFilter == 2) {
+                livePage++;
+                repo.getLiveRooms(livePage, 24, liveAppendCallback);
+            } else if (homeFilter == 1) {
+                popularPage++;
+                repo.getPopular(popularPage, 20, videoAppendCallback);
+            } else {
+                freshIdx++;
+                repo.getHomeFeed(freshIdx, 20, videoAppendCallback);
+            }
+        } else if (currentTab == R.id.nav_dynamic) {
+            if (!dynamicHasMore || dynamicOffset.isEmpty()) {
+                loadingMore = false;
+                return;
+            }
+            repo.getDynamicFeed(dynamicOffset, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    loadingMore = false;
+                    dynamicOffset = data.offset != null ? data.offset : "";
+                    dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
+                    videoAdapter.appendItems(data.items);
+                    cachedVideos = videoAdapter.snapshotItems();
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            });
+        } else if (currentTab == R.id.nav_live) {
+            livePage++;
+            repo.getLiveRooms(livePage, 24, liveAppendCallback);
+        } else {
+            loadingMore = false;
+        }
+    }
+
+    private void performSearch() {
+        String kw = etSearch.getText().toString().trim();
+        if (kw.isEmpty()) return;
+        rvVideos.setVisibility(View.VISIBLE);
+        minePanel.setVisibility(View.GONE);
+        rvVideos.setAdapter(videoAdapter);
+        tvBrand.setText("搜索 · " + kw);
+        if (kw.startsWith("BV") && kw.length() >= 10) {
+            BiliModels.VideoCard direct = new BiliModels.VideoCard();
+            direct.bvid = kw;
+            direct.title = kw;
+            openPlayer(direct);
+            return;
+        }
+        repo.searchVideos(kw, 1, videoCallback);
+    }
+
+    private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoCallback =
+            new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    cachedVideos = data;
+                    videoAdapter.setItems(data);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveCallback =
+            new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    liveAdapter.setItems(data);
+                }
+                @Override public void onError(String message) {
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    Toast.makeText(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoAppendCallback =
+            new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    loadingMore = false;
+                    videoAdapter.appendItems(data);
+                    cachedVideos = videoAdapter.snapshotItems();
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            };
+
+    private final BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveAppendCallback =
+            new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    loadingMore = false;
+                    liveAdapter.appendItems(data);
+                }
+                @Override public void onError(String message) { loadingMore = false; }
+            };
+
+    private void openPlayer(BiliModels.VideoCard card) {
+        Intent i = new Intent(this, PhonePlayerActivity.class);
+        i.putExtra("bvid", card.bvid);
+        i.putExtra("title", card.title);
+        startActivity(i);
+    }
+
+    private void openLivePlayer(BiliModels.LiveRoomCard room) {
+        Intent i = new Intent(this, PhonePlayerActivity.class);
+        i.putExtra("live_room_id", room.roomId);
+        i.putExtra("title", room.title);
+        i.putExtra("live_uname", room.uname);
+        startActivity(i);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+            drawerLayout.closeDrawers();
+            return;
+        }
+        if (viewingMineSublist) {
+            viewingMineSublist = false;
+            updateTabVisibility();
+            return;
+        }
+        super.onBackPressed();
+    }
+}

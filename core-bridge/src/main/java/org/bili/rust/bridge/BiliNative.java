@@ -1,0 +1,60 @@
+package org.bili.rust.bridge;
+
+/**
+ * Pure Java JNI bridge to Rust libbili_core.so.
+ * Every method returns a JSON envelope: {"ok":true,"data":...} or {"ok":false,"error":"..."}.
+ */
+public final class BiliNative {
+    static {
+        System.loadLibrary("bili_core");
+    }
+
+    private BiliNative() {}
+
+    public static native String nativeVersion();
+    public static native String nativeSetSession(String sessionJson);
+    public static native String nativeSetIncognito(boolean enabled);
+
+    public static native String nativeGetHomeFeed(int freshIdx, int pageSize);
+    public static native String nativeGetPopular(int pn, int ps);
+    public static native String nativeSearchVideos(String keyword, int page);
+    public static native String nativeGetVideoDetail(String bvid);
+    public static native String nativeGetPlayUrl(String bvid, long cid, int qn);
+    public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
+    public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
+    public static native String nativeGetReplies(long aid, String nextOffset);
+    public static native String nativeGetSponsorSegments(String bvid);
+
+    public static native String nativeGetHistory(int ps);
+    public static native String nativeGetWatchLater();
+    public static native String nativeGetFavFolders(long mid);
+    public static native String nativeGetFavResources(long mediaId, int pn, int ps);
+    public static native String nativeGetDynamicFeed(String offset);
+    public static native String nativeGetLiveRooms(int page, int pageSize);
+    public static native String nativeGetLivePlayUrl(long roomId, int qn);
+
+    public static native String nativeLikeVideo(String bvid, boolean like);
+    public static native String nativeCoinVideo(String bvid, int multiply, boolean selectLike);
+    public static native String nativeFavoriteVideo(long aid, String addMediaIds, String delMediaIds);
+    public static native String nativeAddWatchLater(String bvid);
+    public static native String nativeTripleVideo(String bvid);
+    public static native String nativeShareVideo(String bvid);
+    public static native String nativeLikeReply(long aid, long rpid, boolean like);
+    public static native String nativeSendDanmaku(String bvid, long cid, String msg, long progressMs, int mode, int color);
+
+    public static native String nativeQrGenerate();
+    public static native String nativeQrPoll(String qrcodeKey);
+    public static native String nativeQrRenderMatrix(String content);
+    public static native String nativeRefreshProfile();
+    public static native String nativeConfirmQrLogin(String qrInput);
+
+    public static native String nativeCastDiscover(int timeoutMs);
+    public static native String nativeCastSendCommand(String host, int port, String cmdJson);
+    public static native String nativeCastGetStatus(String host, int port);
+    public static native String nativeCastSendDlna(String controlUrl, String mediaUrl, String title);
+
+    public static native String nativeTvReceiverStart(String deviceName, String pin, int port);
+    public static native String nativeTvReceiverStop();
+    public static native String nativeTvReceiverPollCommand();
+    public static native String nativeTvReceiverUpdateStatus(String statusJson);
+}

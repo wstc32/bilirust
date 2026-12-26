@@ -1,0 +1,360 @@
+package org.bili.rust.player;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.ui.PlayerView;
+
+import org.bili.rust.bridge.BiliModels;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Shared Media3 ExoPlayer controller featuring:
+ * - Multi-SoC hardware decode optimization (Qualcomm / MediaTek / Unisoc / Kirin / Exynos / TV boxes)
+ * - Automatic decoder fallback & AVC stream recovery on playback error
+ * - True Audio-Only ("Listen to Video") mode that disables video track parsing in background
+ * - Seamless surface re-attachment for Floating Mini-Player Window
+ */
+public final class BiliPlayerController {
+    public interface Listener {
+        void onSponsorSkipped(BiliModels.SponsorSegment segment);
+        void onPositionTick(long posMs, long durationMs, boolean isPlaying);
+        default void onDanmakuSegmentNeeded(int segmentIndex) {}
+    }
+
+    private static final long DANMAKU_SEGMENT_MS = 360_000L;
+
+    private final ExoPlayer player;
+    private final DefaultTrackSelector trackSelector;
+    private final PlayerView playerView;
+    private final DanmakuOverlayView danmakuView;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<BiliModels.SponsorSegment> sponsorSegments = new ArrayList<>();
+    private final Set<String> skippedSponsorIds = new HashSet<>();
+    private final Set<Integer> requestedDanmakuSegments = new HashSet<>();
+    private boolean sponsorBlockEnabled = true;
+    private boolean liveMode = false;
+    private boolean audioOnlyMode = false;
+    private boolean forceAvcFallback = false;
+    private BiliModels.PlayStreamInfo lastStream;
+    private int lastPreferredAudioId = 0;
+    private final List<String> liveCandidateUrls = new ArrayList<>();
+    private int liveUrlIndex = 0;
+    private BiliModels.LiveStreamInfo currentLiveStream;
+    private long lastStatusDispatchMs = 0;
+    private Listener listener;
+
+    private final Runnable tickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            long pos = player.getCurrentPosition();
+            long dur = Math.max(0, player.getDuration());
+            boolean playing = player.isPlaying();
+            if (!liveMode && !audioOnlyMode) {
+                if (danmakuView != null) {
+                    danmakuView.updatePosition(pos);
+                }
+                checkSponsorSkip(pos);
+
+                int segIdx = (int) (Math.max(0, pos) / DANMAKU_SEGMENT_MS) + 1;
+                if (listener != null && requestedDanmakuSegments.add(segIdx)) {
+                    listener.onDanmakuSegmentNeeded(segIdx);
+                }
+            }
+
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (listener != null && (now - lastStatusDispatchMs >= 500)) {
+                lastStatusDispatchMs = now;
+                listener.onPositionTick(pos, dur, playing);
+            }
+            handler.postDelayed(this, playing ? (audioOnlyMode ? 250 : 33) : 150);
+        }
+    };
+
+    @OptIn(markerClass = UnstableApi.class)
+    public BiliPlayerController(Context context, PlayerView playerView, DanmakuOverlayView danmakuView) {
+        this.playerView = playerView;
+        this.danmakuView = danmakuView;
+        this.trackSelector = new DefaultTrackSelector(context);
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
+        this.player = new ExoPlayer.Builder(context, HardwareCodecOptimizer.buildRenderersFactory(context))
+                .setTrackSelector(trackSelector)
+                .setAudioAttributes(audioAttrs, true)
+                .setHandleAudioBecomingNoisy(true)
+                .build();
+        if (playerView != null) {
+            playerView.setPlayer(this.player);
+        }
+        this.player.addListener(new Player.Listener() {
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                if (liveMode && currentLiveStream != null && liveUrlIndex + 1 < liveCandidateUrls.size()) {
+                    liveUrlIndex++;
+                    prepareLiveUrl(liveCandidateUrls.get(liveUrlIndex), currentLiveStream);
+                    return;
+                }
+                // Hardware decoder error recovery: automatically fall back to AVC/H.264 stream
+                if (!liveMode && lastStream != null && !forceAvcFallback) {
+                    forceAvcFallback = true;
+                    long resumePos = Math.max(0, player.getCurrentPosition());
+                    playStreamWithAudio(lastStream, resumePos, lastPreferredAudioId);
+                }
+            }
+        });
+    }
+
+    public ExoPlayer getPlayer() {
+        return player;
+    }
+
+    /**
+     * Re-binds the ExoPlayer output back to the main PlayerView after returning from Floating Window.
+     */
+    public void reattachMainPlayerView() {
+        if (playerView != null) {
+            playerView.setPlayer(null);
+            playerView.setPlayer(player);
+        }
+    }
+
+    /**
+     * True Audio-Only ("Listen to Video") mode:
+     * When enabled, disables C.TRACK_TYPE_VIDEO in Media3 DefaultTrackSelector so the video
+     * decoder & video stream parsing are immediately halted to save battery, CPU, and bandwidth.
+     * When disabled upon returning to foreground, video track decoding resumes seamlessly.
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    public void setAudioOnlyMode(boolean enabled) {
+        if (this.audioOnlyMode == enabled) return;
+        this.audioOnlyMode = enabled;
+        trackSelector.setParameters(
+                trackSelector.buildUponParameters()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled)
+                        .build()
+        );
+    }
+
+    public boolean isAudioOnlyMode() {
+        return audioOnlyMode;
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void setSponsorBlockEnabled(boolean enabled) {
+        this.sponsorBlockEnabled = enabled;
+    }
+
+    public void resetDanmakuSegments() {
+        requestedDanmakuSegments.clear();
+        requestedDanmakuSegments.add(1);
+    }
+
+    public void setSponsorSegments(List<BiliModels.SponsorSegment> segments) {
+        sponsorSegments.clear();
+        skippedSponsorIds.clear();
+        if (segments != null) {
+            sponsorSegments.addAll(segments);
+        }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    public void playStream(BiliModels.PlayStreamInfo stream, long seekMs) {
+        playStreamWithAudio(stream, seekMs, 0);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    public void playStreamWithAudio(BiliModels.PlayStreamInfo stream, long seekMs, int preferredAudioId) {
+        if (stream == null) return;
+        this.liveMode = false;
+        this.lastStream = stream;
+        this.lastPreferredAudioId = preferredAudioId;
+        this.currentLiveStream = null;
+        this.liveCandidateUrls.clear();
+        this.liveUrlIndex = 0;
+
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referer", stream.referer != null ? stream.referer : "https://www.bilibili.com/");
+        headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
+
+        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(headers);
+
+        MediaSource source = null;
+        if (!stream.dashVideos.isEmpty()) {
+            BiliModels.DashTrack bestVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                    stream.dashVideos, stream.quality, forceAvcFallback);
+            if (bestVideo != null) {
+                MediaSource videoSrc = new ProgressiveMediaSource.Factory(dsFactory)
+                        .createMediaSource(MediaItem.fromUri(Uri.parse(bestVideo.baseUrl)));
+
+                if (!stream.dashAudios.isEmpty()) {
+                    BiliModels.DashTrack bestAudio = pickBestAudio(stream.dashAudios, preferredAudioId);
+                    MediaSource audioSrc = new ProgressiveMediaSource.Factory(dsFactory)
+                            .createMediaSource(MediaItem.fromUri(Uri.parse(bestAudio.baseUrl)));
+                    source = new MergingMediaSource(videoSrc, audioSrc);
+                } else {
+                    source = videoSrc;
+                }
+            }
+        } else if (stream.durlFallback != null && !stream.durlFallback.isEmpty()) {
+            source = new ProgressiveMediaSource.Factory(dsFactory)
+                    .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
+        }
+
+        if (source != null) {
+            player.setMediaSource(source);
+            player.prepare();
+            if (seekMs > 0) {
+                player.seekTo(seekMs);
+            }
+            player.setPlayWhenReady(true);
+            startTicking();
+        }
+    }
+
+    private static BiliModels.DashTrack pickBestAudio(List<BiliModels.DashTrack> audios, int preferredId) {
+        if (preferredId > 0) {
+            for (BiliModels.DashTrack a : audios) {
+                if (a.id == preferredId) return a;
+            }
+        }
+        return audios.get(0);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    public void playLiveStream(BiliModels.LiveStreamInfo stream) {
+        if (stream == null || stream.playUrl == null || stream.playUrl.isEmpty()) return;
+        this.liveMode = true;
+        this.currentLiveStream = stream;
+        this.liveCandidateUrls.clear();
+        this.liveCandidateUrls.add(stream.playUrl);
+        if (stream.backupUrls != null) {
+            for (String backup : stream.backupUrls) {
+                if (backup != null && !backup.isEmpty() && !this.liveCandidateUrls.contains(backup)) {
+                    this.liveCandidateUrls.add(backup);
+                }
+            }
+        }
+        this.liveUrlIndex = 0;
+        prepareLiveUrl(this.liveCandidateUrls.get(0), stream);
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void prepareLiveUrl(String url, BiliModels.LiveStreamInfo stream) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referer", stream.referer != null ? stream.referer : "https://live.bilibili.com/");
+        headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
+
+        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(headers);
+
+        MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
+        MediaSource source;
+        if (stream.isHls || url.contains(".m3u8")) {
+            source = new HlsMediaSource.Factory(dsFactory).createMediaSource(mediaItem);
+        } else {
+            source = new ProgressiveMediaSource.Factory(dsFactory).createMediaSource(mediaItem);
+        }
+        player.setMediaSource(source);
+        player.prepare();
+        player.setPlayWhenReady(true);
+        startTicking();
+    }
+
+    private void checkSponsorSkip(long posMs) {
+        if (!sponsorBlockEnabled || sponsorSegments.isEmpty()) return;
+        double sec = posMs / 1000.0;
+        for (BiliModels.SponsorSegment seg : sponsorSegments) {
+            if (sec >= seg.startSec && sec < seg.endSec - 0.5 && !skippedSponsorIds.contains(seg.uuid)) {
+                skippedSponsorIds.add(seg.uuid);
+                player.seekTo((long) (seg.endSec * 1000.0));
+                if (listener != null) {
+                    listener.onSponsorSkipped(seg);
+                }
+                break;
+            }
+        }
+    }
+
+    public void startTicking() {
+        handler.removeCallbacks(tickRunnable);
+        handler.post(tickRunnable);
+    }
+
+    public void stopTicking() {
+        handler.removeCallbacks(tickRunnable);
+    }
+
+    public void setSpeed(float speed) {
+        player.setPlaybackParameters(new PlaybackParameters(speed));
+    }
+
+    public void play() {
+        player.play();
+    }
+
+    public void pause() {
+        player.pause();
+    }
+
+    public void togglePlayPause() {
+        if (player.isPlaying()) player.pause();
+        else player.play();
+    }
+
+    public void seekBy(long deltaMs) {
+        long target = Math.max(0, player.getCurrentPosition() + deltaMs);
+        player.seekTo(target);
+    }
+
+    public void seekTo(long posMs) {
+        player.seekTo(Math.max(0, posMs));
+    }
+
+    public long getCurrentPosition() {
+        return player.getCurrentPosition();
+    }
+
+    public long getDuration() {
+        return Math.max(0, player.getDuration());
+    }
+
+    public boolean isPlaying() {
+        return player.isPlaying();
+    }
+
+    public void release() {
+        stopTicking();
+        player.release();
+    }
+}

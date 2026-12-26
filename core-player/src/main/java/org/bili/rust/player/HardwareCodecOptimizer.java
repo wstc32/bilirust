@@ -1,0 +1,226 @@
+package org.bili.rust.player;
+
+import android.content.Context;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.os.Build;
+
+import androidx.annotation.OptIn;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.RenderersFactory;
+
+import org.bili.rust.bridge.BiliModels;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Multi-SoC Hardware Decode Optimizer for Qualcomm, MediaTek, Unisoc (Spreadtrum),
+ * Kirin, Exynos, Amlogic, Rockchip, and Allwinner devices.
+ *
+ * Detects real MediaCodec hardware decoders at runtime and configures Media3
+ * with safe decoder fallback so niche/low-end chips never black-screen or crash.
+ */
+public final class HardwareCodecOptimizer {
+    public enum SocFamily {
+        QUALCOMM,
+        MEDIATEK_FLAGSHIP,
+        MEDIATEK_MID_LOW,
+        UNISOC,
+        KIRIN,
+        EXYNOS,
+        TV_BOX_CHIP,
+        GENERIC
+    }
+
+    public static final class DeviceCodecProfile {
+        public final SocFamily socFamily;
+        public final String socTag;
+        public final boolean hwAvc;
+        public final boolean hwHevc;
+        public final boolean hwAv1;
+        public final boolean preferAsyncQueueing;
+        public final boolean preferAvcFirst;
+
+        DeviceCodecProfile(SocFamily socFamily, String socTag, boolean hwAvc, boolean hwHevc,
+                           boolean hwAv1, boolean preferAsyncQueueing, boolean preferAvcFirst) {
+            this.socFamily = socFamily;
+            this.socTag = socTag;
+            this.hwAvc = hwAvc;
+            this.hwHevc = hwHevc;
+            this.hwAv1 = hwAv1;
+            this.preferAsyncQueueing = preferAsyncQueueing;
+            this.preferAvcFirst = preferAvcFirst;
+        }
+    }
+
+    private static volatile DeviceCodecProfile cachedProfile;
+
+    private HardwareCodecOptimizer() {}
+
+    public static DeviceCodecProfile getProfile() {
+        if (cachedProfile != null) return cachedProfile;
+        synchronized (HardwareCodecOptimizer.class) {
+            if (cachedProfile == null) {
+                cachedProfile = probeDevice();
+            }
+        }
+        return cachedProfile;
+    }
+
+    private static DeviceCodecProfile probeDevice() {
+        StringBuilder sb = new StringBuilder();
+        if (Build.HARDWARE != null) sb.append(Build.HARDWARE).append(' ');
+        if (Build.BOARD != null) sb.append(Build.BOARD).append(' ');
+        if (Build.PRODUCT != null) sb.append(Build.PRODUCT).append(' ');
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (Build.SOC_MANUFACTURER != null) sb.append(Build.SOC_MANUFACTURER).append(' ');
+            if (Build.SOC_MODEL != null) sb.append(Build.SOC_MODEL).append(' ');
+        }
+        String raw = sb.toString().toLowerCase(Locale.US);
+
+        SocFamily family = detectSoc(raw);
+        boolean hwAvc = hasHardwareDecoder(MimeTypes.VIDEO_H264);
+        boolean hwHevc = hasHardwareDecoder(MimeTypes.VIDEO_H265);
+        boolean hwAv1 = hasHardwareDecoder(MimeTypes.VIDEO_AV1);
+
+        // Conservative driver protection for Unisoc / Spreadtrum / low-end MTK / Allwinner / Rockchip:
+        // Disable aggressive async MediaCodec queueing & prefer rock-solid AVC first to prevent
+        // green-screen, OMX/C2 deadlocks, or unsupported 10-bit/AV1 stalls.
+        boolean isNicheOrConservative = (family == SocFamily.UNISOC
+                || family == SocFamily.MEDIATEK_MID_LOW
+                || family == SocFamily.TV_BOX_CHIP);
+
+        boolean preferAsync = !isNicheOrConservative && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+        boolean preferAvc = isNicheOrConservative || !hwHevc;
+
+        // Unisoc / low-end MTK often advertise flaky AV1 decoders or software-wrapped AV1;
+        // treat AV1 as hardware-safe only on flagship Qualcomm/MTK/Exynos/Kirin.
+        boolean safeAv1 = hwAv1 && !isNicheOrConservative;
+
+        return new DeviceCodecProfile(family, raw.trim(), hwAvc, hwHevc, safeAv1, preferAsync, preferAvc);
+    }
+
+    private static SocFamily detectSoc(String raw) {
+        if (raw.contains("unisoc") || raw.contains("sprd") || raw.contains("ums")
+                || raw.contains("sp98") || raw.contains("sc98") || raw.contains("tiger")
+                || raw.contains("t606") || raw.contains("t610") || raw.contains("t612")
+                || raw.contains("t616") || raw.contains("t618") || raw.contains("t760")
+                || raw.contains("t820")) {
+            return SocFamily.UNISOC;
+        }
+        if (raw.contains("qcom") || raw.contains("qualcomm") || raw.contains("snapdragon")
+                || raw.contains("sm8") || raw.contains("sm7") || raw.contains("sm6")
+                || raw.contains("sdm") || raw.contains("kalama") || raw.contains("pineapple")
+                || raw.contains("taro") || raw.contains("lahaina")) {
+            return SocFamily.QUALCOMM;
+        }
+        if (raw.contains("mediatek") || raw.contains("mt69") || raw.contains("mt689")
+                || raw.contains("mt688") || raw.contains("dimensity")) {
+            return SocFamily.MEDIATEK_FLAGSHIP;
+        }
+        if (raw.contains("mt67") || raw.contains("mt68") || raw.contains("mt81")
+                || raw.contains("mt87") || raw.contains("helio") || raw.contains("mtk")) {
+            return SocFamily.MEDIATEK_MID_LOW;
+        }
+        if (raw.contains("kirin") || raw.contains("hisilicon") || raw.contains("hi36") || raw.contains("hi62")) {
+            return SocFamily.KIRIN;
+        }
+        if (raw.contains("exynos") || raw.contains("s5e") || raw.contains("universal")) {
+            return SocFamily.EXYNOS;
+        }
+        if (raw.contains("amlogic") || raw.contains("meson") || raw.contains("rk3")
+                || raw.contains("rockchip") || raw.contains("sun50i") || raw.contains("allwinner")) {
+            return SocFamily.TV_BOX_CHIP;
+        }
+        return SocFamily.GENERIC;
+    }
+
+    private static boolean hasHardwareDecoder(String mimeType) {
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                if (info.isEncoder()) continue;
+                String name = info.getName().toLowerCase(Locale.US);
+                boolean isSw = name.startsWith("omx.google.")
+                        || name.startsWith("c2.android.")
+                        || name.contains(".sw.")
+                        || name.contains("ffmpeg")
+                        || name.contains("dav1d");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (info.isSoftwareOnly()) isSw = true;
+                }
+                if (isSw) continue;
+                for (String type : info.getSupportedTypes()) {
+                    if (type.equalsIgnoreCase(mimeType)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    public static RenderersFactory buildRenderersFactory(Context ctx) {
+        DeviceCodecProfile p = getProfile();
+        DefaultRenderersFactory factory = new DefaultRenderersFactory(ctx)
+                .setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+        if (p.preferAsyncQueueing) {
+            factory.forceEnableMediaCodecAsynchronousQueueing();
+        } else {
+            factory.forceDisableMediaCodecAsynchronousQueueing();
+        }
+        return factory;
+    }
+
+    /**
+     * Picks the most compatible and efficient DASH video track for the detected SoC.
+     */
+    public static BiliModels.DashTrack selectOptimalVideoTrack(
+            List<BiliModels.DashTrack> tracks, int targetQn, boolean forceAvcFallback) {
+        if (tracks == null || tracks.isEmpty()) return null;
+        DeviceCodecProfile p = getProfile();
+        boolean wantAvcOnly = forceAvcFallback || p.preferAvcFirst;
+
+        BiliModels.DashTrack avcMatch = null;
+        BiliModels.DashTrack hevcMatch = null;
+        BiliModels.DashTrack av1Match = null;
+        BiliModels.DashTrack anyQnMatch = null;
+        BiliModels.DashTrack anyAvc = null;
+
+        for (BiliModels.DashTrack t : tracks) {
+            String c = t.codecs != null ? t.codecs.toLowerCase(Locale.US) : "";
+            boolean isAvc = c.startsWith("avc");
+            boolean isHevc = c.startsWith("hev") || c.startsWith("hvc");
+            boolean isAv1 = c.startsWith("av01");
+
+            if (isAvc && anyAvc == null) anyAvc = t;
+
+            if (t.id == targetQn) {
+                if (anyQnMatch == null) anyQnMatch = t;
+                if (isAvc && avcMatch == null) avcMatch = t;
+                else if (isHevc && hevcMatch == null) hevcMatch = t;
+                else if (isAv1 && av1Match == null) av1Match = t;
+            }
+        }
+
+        if (wantAvcOnly) {
+            if (avcMatch != null) return avcMatch;
+            if (p.hwHevc && hevcMatch != null && !forceAvcFallback) return hevcMatch;
+            if (anyAvc != null) return anyAvc;
+            return anyQnMatch != null ? anyQnMatch : tracks.get(0);
+        }
+
+        // Flagship Qualcomm / Dimensity / Kirin / Exynos:
+        // Prefer HEVC (best quality/bandwidth balance), then AV1 (if safe), then AVC.
+        if (p.hwHevc && hevcMatch != null) return hevcMatch;
+        if (p.hwAv1 && av1Match != null) return av1Match;
+        if (avcMatch != null) return avcMatch;
+        return anyQnMatch != null ? anyQnMatch : tracks.get(0);
+    }
+}
