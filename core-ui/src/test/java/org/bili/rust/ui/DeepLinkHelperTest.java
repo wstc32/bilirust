@@ -24,12 +24,13 @@ public final class DeepLinkHelperTest {
         assertNotNull(av);
         assertTrue(av.isValid());
         assertEquals(170001L, av.aid);
-        assertTrue(av.bvid.startsWith("BV1"));
-        assertEquals(12, av.bvid.length());
+        assertEquals("BV17x411w7KC", av.bvid);
+        assertEquals("BV1xx411c7mD", DeepLinkHelper.aidToBvid(2L));
+        assertEquals("BV1Q541167Qg", DeepLinkHelper.aidToBvid(455017605L));
 
         DeepLinkHelper.ParsedTarget scheme = DeepLinkHelper.parseText("bilibili://video/170001?t=45");
         assertNotNull(scheme);
-        assertEquals(av.bvid, scheme.bvid);
+        assertEquals("BV17x411w7KC", scheme.bvid);
         assertEquals(45_000L, scheme.startMs);
     }
 

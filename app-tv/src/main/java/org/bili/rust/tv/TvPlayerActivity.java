@@ -259,11 +259,20 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void handleIntent(Intent intent) {
+        if (intent == null) return;
         String rawBvid = intent.getStringExtra("bvid");
         bvid = rawBvid != null ? rawBvid : "";
         liveRoomId = intent.getLongExtra("live_room_id", 0);
         currentCid = intent.getLongExtra("cid", 0);
-        long initPos = intent.getLongExtra("pos_ms", 0);
+        long initPos = Math.max(0L, intent.getLongExtra("pos_ms", 0));
+        if (bvid.isEmpty() && liveRoomId <= 0) {
+            DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(intent);
+            if (deep != null && deep.isValid()) {
+                bvid = deep.bvid != null ? deep.bvid : "";
+                liveRoomId = deep.liveRoomId;
+                if (deep.startMs > 0) initPos = deep.startMs;
+            }
+        }
         currentQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
         boolean dm = intent.getBooleanExtra("danmaku", repo.isDanmakuEnabled());
         String title = intent.getStringExtra("title");
@@ -447,6 +456,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     currentCid = cmd.cid;
                     currentQn = cmd.qn > 0 ? cmd.qn : 80;
                     danmakuView.setDanmakuEnabled(cmd.danmaku);
+                    repo.setDanmakuEnabled(cmd.danmaku);
                     if (btnTvDanmaku != null) btnTvDanmaku.setText(cmd.danmaku ? "弹幕：开" : "弹幕：关");
                     loadVideo(cmd.posMs);
                 }
@@ -472,6 +482,19 @@ public final class TvPlayerActivity extends AppCompatActivity {
         return focused == osdBottomChin;
     }
 
+    private void hideOsdImmediately() {
+        handler.removeCallbacks(hideOsdRunnable);
+        if (osdBottomChin != null) {
+            osdBottomChin.clearFocus();
+            osdBottomChin.animate().cancel();
+            osdBottomChin.setVisibility(View.GONE);
+        }
+        if (osdTop != null) {
+            osdTop.animate().cancel();
+            osdTop.setVisibility(View.GONE);
+        }
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         boolean osdVisible = osdBottomChin != null && osdBottomChin.getVisibility() == View.VISIBLE;
@@ -479,10 +502,14 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         // Allow D-Pad navigation & click when user is interacting with OSD bottom chin controls
         if (osdVisible && osdFocused) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_BACK) {
+                hideOsdImmediately();
+                return true;
+            }
             showOsdBriefly();
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
-                    || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                 return super.onKeyDown(keyCode, event);
             }
         }

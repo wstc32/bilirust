@@ -32,6 +32,7 @@ public final class BiliRepository {
     private final SharedPreferences prefs;
     private final Object nativeSessionLock = new Object();
     private final AtomicLong sessionEpoch = new AtomicLong(0);
+    private final AtomicLong incognitoEpoch = new AtomicLong(0);
 
     private BiliRepository(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -52,14 +53,17 @@ public final class BiliRepository {
     private void restoreState() {
         final String saved = prefs.getString(KEY_SESSION, "");
         final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
-        final long capturedEpoch = sessionEpoch.get();
+        final long capturedSessionEpoch = sessionEpoch.get();
+        final long capturedIncognitoEpoch = incognitoEpoch.get();
         executor.execute(() -> {
             try {
                 synchronized (nativeSessionLock) {
-                    if (sessionEpoch.get() == capturedEpoch && saved != null && !saved.isEmpty()) {
+                    if (sessionEpoch.get() == capturedSessionEpoch && saved != null && !saved.isEmpty()) {
                         BiliNative.nativeSetSession(saved);
                     }
-                    BiliNative.nativeSetIncognito(incognito);
+                    if (incognitoEpoch.get() == capturedIncognitoEpoch) {
+                        BiliNative.nativeSetIncognito(incognito);
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -72,7 +76,14 @@ public final class BiliRepository {
 
     public void setIncognito(boolean enabled) {
         prefs.edit().putBoolean(KEY_INCOGNITO, enabled).apply();
-        executor.execute(() -> BiliNative.nativeSetIncognito(enabled));
+        final long myEpoch = incognitoEpoch.incrementAndGet();
+        executor.execute(() -> {
+            synchronized (nativeSessionLock) {
+                if (incognitoEpoch.get() == myEpoch) {
+                    BiliNative.nativeSetIncognito(enabled);
+                }
+            }
+        });
     }
 
     public boolean isSponsorBlockEnabled() {

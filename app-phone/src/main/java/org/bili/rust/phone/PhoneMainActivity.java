@@ -78,6 +78,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private String dynamicOffset = "";
     private boolean dynamicHasMore = true;
     private boolean loadingMore = false;
+    private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
     private Runnable lastMineLoader;
 
@@ -711,11 +712,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void reloadCurrentTab() {
         loadingMore = false;
+        final int gen = ++feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
             currentListMode = VideoActionSheetHelper.ContextMode.FEED;
             rvVideos.setAdapter(videoAdapter);
-            repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, videoCallback);
+            repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, newVideoCallback(gen));
             return;
         }
         if (!viewingMineSublist) {
@@ -724,15 +726,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
                 rvVideos.setAdapter(liveAdapter);
-                repo.getLiveRooms(livePage, 24, liveCallback);
+                repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
             } else {
                 rvVideos.setAdapter(videoAdapter);
                 if (homeFilter == 1) {
-                    repo.getPopular(popularPage, 20, videoCallback);
+                    repo.getPopular(popularPage, 20, newVideoCallback(gen));
                 } else if (homeFilter == 3 && selectedRegionRid > 0) {
-                    repo.getRegionFeed(selectedRegionRid, regionPage, 20, videoCallback);
+                    repo.getRegionFeed(selectedRegionRid, regionPage, 20, newVideoCallback(gen));
                 } else {
-                    repo.getHomeFeed(freshIdx, 20, videoCallback);
+                    repo.getHomeFeed(freshIdx, 20, newVideoCallback(gen));
                 }
             }
         } else if (currentTab == R.id.nav_dynamic) {
@@ -752,6 +754,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             rvVideos.setAdapter(videoAdapter);
             repo.getDynamicFeed("", new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
@@ -759,13 +762,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     videoAdapter.setItems(data.items);
                 }
                 @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     Toast.makeText(PhoneMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
         } else if (currentTab == R.id.nav_live) {
             rvVideos.setAdapter(liveAdapter);
-            repo.getLiveRooms(livePage, 24, liveCallback);
+            repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
         } else if (viewingMineSublist && lastMineLoader != null) {
             lastMineLoader.run();
         }
@@ -773,24 +777,25 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void loadMoreCurrentTab() {
         loadingMore = true;
+        final int gen = feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage++;
-            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, videoAppendCallback);
+            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, newVideoAppendCallback(gen));
             return;
         }
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
                 livePage++;
-                repo.getLiveRooms(livePage, 24, liveAppendCallback);
+                repo.getLiveRooms(livePage, 24, newLiveAppendCallback(gen));
             } else if (homeFilter == 1) {
                 popularPage++;
-                repo.getPopular(popularPage, 20, videoAppendCallback);
+                repo.getPopular(popularPage, 20, newVideoAppendCallback(gen));
             } else if (homeFilter == 3 && selectedRegionRid > 0) {
                 regionPage++;
-                repo.getRegionFeed(selectedRegionRid, regionPage, 20, videoAppendCallback);
+                repo.getRegionFeed(selectedRegionRid, regionPage, 20, newVideoAppendCallback(gen));
             } else {
                 freshIdx++;
-                repo.getHomeFeed(freshIdx, 20, videoAppendCallback);
+                repo.getHomeFeed(freshIdx, 20, newVideoAppendCallback(gen));
             }
         } else if (currentTab == R.id.nav_dynamic) {
             if (!dynamicHasMore || dynamicOffset.isEmpty()) {
@@ -799,17 +804,20 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
             repo.getDynamicFeed(dynamicOffset, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
                     videoAdapter.appendItems(data.items);
                     cachedVideos = videoAdapter.snapshotItems();
                 }
-                @Override public void onError(String message) { loadingMore = false; }
+                @Override public void onError(String message) {
+                    if (feedRequestGen == gen) loadingMore = false;
+                }
             });
         } else if (currentTab == R.id.nav_live) {
             livePage++;
-            repo.getLiveRooms(livePage, 24, liveAppendCallback);
+            repo.getLiveRooms(livePage, 24, newLiveAppendCallback(gen));
         } else {
             loadingMore = false;
         }
@@ -842,7 +850,70 @@ public final class PhoneMainActivity extends AppCompatActivity {
             openPlayer(direct);
             return;
         }
-        repo.searchVideosOrdered(kw, 1, lastSearchOrder, videoCallback);
+        final int gen = ++feedRequestGen;
+        repo.searchVideosOrdered(kw, 1, lastSearchOrder, newVideoCallback(gen));
+    }
+
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoCallback(int gen) {
+        return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                List<BiliModels.VideoCard> filtered = currentListMode == VideoActionSheetHelper.ContextMode.FEED
+                        ? filterBlocked(data) : data;
+                cachedVideos = filtered;
+                videoAdapter.setItems(filtered);
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                Toast.makeText(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        };
+    }
+
+    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveCallback(int gen) {
+        return new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+            @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                liveAdapter.setItems(data);
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                Toast.makeText(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        };
+    }
+
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoAppendCallback(int gen) {
+        return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                loadingMore = false;
+                List<BiliModels.VideoCard> filtered = currentListMode == VideoActionSheetHelper.ContextMode.FEED
+                        ? filterBlocked(data) : data;
+                videoAdapter.appendItems(filtered);
+                cachedVideos = videoAdapter.snapshotItems();
+            }
+            @Override public void onError(String message) {
+                if (feedRequestGen == gen) loadingMore = false;
+            }
+        };
+    }
+
+    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveAppendCallback(int gen) {
+        return new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+            @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                loadingMore = false;
+                liveAdapter.appendItems(data);
+            }
+            @Override public void onError(String message) {
+                if (feedRequestGen == gen) loadingMore = false;
+            }
+        };
     }
 
     private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoCallback =

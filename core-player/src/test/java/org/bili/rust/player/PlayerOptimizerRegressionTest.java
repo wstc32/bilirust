@@ -44,4 +44,18 @@ public final class PlayerOptimizerRegressionTest {
         assertEquals("https://primary.example/seg.m4s", BiliPlayerController.pickTrackUrl(track, 99));
         assertEquals("", BiliPlayerController.pickTrackUrl(null, 0));
     }
+
+    @Test
+    public void computeMaxBackups_considersAudioBackupUrlsWhenVideoHasNone() {
+        BiliModels.DashTrack video = new BiliModels.DashTrack();
+        video.baseUrl = "https://v.example/v.m4s";
+        BiliModels.DashTrack audio = new BiliModels.DashTrack();
+        audio.baseUrl = "https://a.example/a.m4s";
+        audio.backupUrls.add("https://a-bak1.example/a.m4s");
+        audio.backupUrls.add("https://a-bak2.example/a.m4s");
+
+        assertEquals(2, BiliPlayerController.computeMaxBackups(video, audio));
+        assertEquals(0, BiliPlayerController.computeMaxBackups(video, null));
+        assertEquals(0, BiliPlayerController.computeMaxBackups(null, null));
+    }
 }

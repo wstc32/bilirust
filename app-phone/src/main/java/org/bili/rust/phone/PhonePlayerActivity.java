@@ -335,8 +335,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         replyAdapter.setOnReplyLikeListener((item, nextLike, onSuccessUi) -> {
             if (currentAid <= 0) return;
             repo.likeReply(currentAid, item.rpid, nextLike, new BiliRepository.Callback<Boolean>() {
-                @Override public void onSuccess(Boolean data) { onSuccessUi.run(); }
-                @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                @Override public void onSuccess(Boolean data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    onSuccessUi.run();
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             });
         });
         replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
@@ -500,6 +506,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             repo.likeVideo(bvid, nextLike, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean data) {
+                    if (isFinishing() || isDestroyed()) return;
                     isLiked = nextLike;
                     btnLike.setText(isLiked ? "已点赞" : "点赞");
                     btnLike.setBackgroundResource(isLiked ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
@@ -507,6 +514,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
                 @Override
                 public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
                 }
             });
@@ -519,12 +527,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 int count = which + 1;
                 repo.coinVideo(bvid, count, false, new BiliRepository.Callback<Boolean>() {
                     @Override public void onSuccess(Boolean data) {
+                        if (isFinishing() || isDestroyed()) return;
                         btnCoin.setText("已投币");
                         btnCoin.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
                         btnCoin.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
                         Toast.makeText(PhonePlayerActivity.this, "投币成功（" + count + "币）", Toast.LENGTH_SHORT).show();
                     }
-                    @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                    @Override public void onError(String message) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                    }
                 });
             }).setNegativeButton("取消", null).show();
         });
@@ -541,17 +553,22 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
                 @Override
                 public void onSuccess(List<BiliModels.FavFolder> folders) {
+                    if (isFinishing() || isDestroyed()) return;
                     if (folders == null || folders.isEmpty()) return;
                     if (folders.size() == 1) {
                         BiliModels.FavFolder f = folders.get(0);
                         repo.favoriteVideo(currentAid, String.valueOf(f.id), "", new BiliRepository.Callback<Boolean>() {
                             @Override public void onSuccess(Boolean data) {
+                                if (isFinishing() || isDestroyed()) return;
                                 btnFav.setText("已收藏");
                                 btnFav.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
                                 btnFav.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
                                 Toast.makeText(PhonePlayerActivity.this, "已收藏到 " + f.title, Toast.LENGTH_SHORT).show();
                             }
-                            @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                            @Override public void onError(String message) {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
                         });
                         return;
                     }
@@ -561,23 +578,36 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         BiliModels.FavFolder f = folders.get(which);
                         repo.favoriteVideo(currentAid, String.valueOf(f.id), "", new BiliRepository.Callback<Boolean>() {
                             @Override public void onSuccess(Boolean data) {
+                                if (isFinishing() || isDestroyed()) return;
                                 btnFav.setText("已收藏");
                                 btnFav.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
                                 btnFav.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
                                 Toast.makeText(PhonePlayerActivity.this, "已收藏到 " + f.title, Toast.LENGTH_SHORT).show();
                             }
-                            @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                            @Override public void onError(String message) {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                            }
                         });
                     }).setNegativeButton("取消", null).show();
                 }
-                @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             });
         });
         findViewById(R.id.btn_toview).setOnClickListener(v -> {
             if (bvid == null || bvid.isEmpty()) return;
             repo.addWatchLater(bvid, new BiliRepository.Callback<Boolean>() {
-                @Override public void onSuccess(Boolean data) { Toast.makeText(PhonePlayerActivity.this, "已加入稍后再看", Toast.LENGTH_SHORT).show(); }
-                @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                @Override public void onSuccess(Boolean data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(PhonePlayerActivity.this, "已加入稍后再看", Toast.LENGTH_SHORT).show();
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             });
         });
         btnDanmaku.setOnClickListener(v -> {
@@ -681,13 +711,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             repo.tripleVideo(bvid, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean data) {
+                    if (isFinishing() || isDestroyed()) return;
                     isLiked = true;
                     btnLike.setText("已三连");
                     btnLike.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
                     btnLike.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
                     Toast.makeText(PhonePlayerActivity.this, "一键三连成功！（点赞+投2币+收藏）", Toast.LENGTH_SHORT).show();
                 }
-                @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
             });
             return true;
         });
@@ -943,6 +977,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                             new BiliRepository.Callback<Boolean>() {
                                 @Override
                                 public void onSuccess(Boolean data) {
+                                    if (isFinishing() || isDestroyed()) return;
                                     if (!danmakuView.isDanmakuEnabled()) {
                                         danmakuView.setDanmakuEnabled(true);
                                         updateDanmakuPill(true);
@@ -952,6 +987,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                                 }
                                 @Override
                                 public void onError(String message) {
+                                    if (isFinishing() || isDestroyed()) return;
                                     Toast.makeText(PhonePlayerActivity.this, "发送失败: " + message, Toast.LENGTH_SHORT).show();
                                 }
                             });
@@ -1265,12 +1301,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     repo.postReply(currentAid, text, root, parent, new BiliRepository.Callback<Boolean>() {
                         @Override
                         public void onSuccess(Boolean data) {
+                            if (isFinishing() || isDestroyed()) return;
                             Toast.makeText(PhonePlayerActivity.this,
                                     target != null ? "回复成功" : "评论发布成功", Toast.LENGTH_SHORT).show();
                             loadReplies(currentAid, "", false);
                         }
                         @Override
                         public void onError(String message) {
+                            if (isFinishing() || isDestroyed()) return;
                             Toast.makeText(PhonePlayerActivity.this, "发布失败: " + message, Toast.LENGTH_SHORT).show();
                         }
                     });

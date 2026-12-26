@@ -164,7 +164,10 @@ public final class BiliPlayerController {
                     // 1. Try DASH backup URLs for current video/audio track first
                     BiliModels.DashTrack currentVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
                             lastStream.dashVideos, lastStream.quality, forceAvcFallback);
-                    int maxBackups = currentVideo != null ? currentVideo.backupUrls.size() : 0;
+                    BiliModels.DashTrack currentAudio = (lastStream.dashAudios != null && !lastStream.dashAudios.isEmpty())
+                            ? pickBestAudio(appContext, lastStream.dashAudios, lastPreferredAudioId)
+                            : null;
+                    int maxBackups = computeMaxBackups(currentVideo, currentAudio);
                     if (dashBackupIndex < maxBackups) {
                         dashBackupIndex++;
                         playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
@@ -352,6 +355,12 @@ public final class BiliPlayerController {
         if (seekMs > 0) player.seekTo(seekMs);
         player.setPlayWhenReady(true);
         startTicking();
+    }
+
+    static int computeMaxBackups(BiliModels.DashTrack video, BiliModels.DashTrack audio) {
+        int v = (video != null && video.backupUrls != null) ? video.backupUrls.size() : 0;
+        int a = (audio != null && audio.backupUrls != null) ? audio.backupUrls.size() : 0;
+        return Math.max(v, a);
     }
 
     static String pickTrackUrl(BiliModels.DashTrack track, int backupIndex) {
