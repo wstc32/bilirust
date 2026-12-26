@@ -144,21 +144,25 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
         heatmapView.setVisibility(View.GONE);
-        View overlayBottomRight = findViewById(R.id.overlay_bottom_right);
-        TextView btnOverlayQuality = findViewById(R.id.btn_overlay_quality);
-        if (btnOverlayQuality != null) {
-            btnOverlayQuality.setOnClickListener(v -> btnQuality.performClick());
+        // YouTube-style native bottom-right bar: Gear (Quality/Audio) + adjacent Fullscreen button
+        playerView.setFullscreenButtonClickListener(isFull -> setTabletFullscreen(!isTabletFullscreen));
+        View exoSettings = playerView.findViewById(androidx.media3.ui.R.id.exo_settings);
+        if (exoSettings != null) {
+            exoSettings.setVisibility(View.VISIBLE);
+            exoSettings.setOnClickListener(v -> btnQuality.performClick());
         }
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
-            if (overlayBottomRight != null) {
-                overlayBottomRight.setVisibility(shown ? View.VISIBLE : View.GONE);
-            }
             if (miniProgressBar != null) {
                 miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            }
+            View gear = playerView.findViewById(androidx.media3.ui.R.id.exo_settings);
+            if (gear != null) {
+                gear.setVisibility(View.VISIBLE);
+                gear.setOnClickListener(v -> btnQuality.performClick());
             }
         });
         danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
@@ -539,8 +543,6 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 public void onQualitySelected(int qn, String desc) {
                     currentQn = qn;
                     btnQuality.setText(desc);
-                    TextView ovQ = findViewById(R.id.btn_overlay_quality);
-                    if (ovQ != null) ovQ.setText(desc);
                     if (lastStream != null && hasDashTrack(lastStream, qn)) {
                         lastStream.quality = qn;
                         controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
@@ -797,8 +799,6 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 stream.quality = effectiveQn;
                 String desc = QualitySheetDialog.defaultQnDesc(effectiveQn);
                 btnQuality.setText(desc);
-                TextView ovQ = findViewById(R.id.btn_overlay_quality);
-                if (ovQ != null) ovQ.setText(desc);
                 controller.playStreamWithAudio(stream, seekMs, currentAudioId);
                 if (Math.abs(currentSpeed - 1.0f) > 0.01f) {
                     controller.setSpeed(currentSpeed);
