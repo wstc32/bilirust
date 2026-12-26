@@ -25,6 +25,7 @@ public final class BiliNative {
     public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
     public static native String nativeGetReplies(long aid, String nextOffset);
+    public static native String nativeGetRepliesSorted(long aid, String nextOffset, int mode);
     public static native String nativeGetSponsorSegments(String bvid);
 
     public static native String nativeGetHistory(int ps);
@@ -61,4 +62,16 @@ public final class BiliNative {
     public static native String nativeTvReceiverStop();
     public static native String nativeTvReceiverPollCommand();
     public static native String nativeTvReceiverUpdateStatus(String statusJson);
+
+    public static native String nativeSearchVideosOrdered(String keyword, int page, String order);
+    public static native String nativeGetHotSearch();
+    public static native String nativeGetSubReplies(long aid, long root, int pn, int ps);
+    public static native String nativeGetUserCard(long mid);
+    public static native String nativeGetUserVideos(long mid, int pn, int ps);
+    public static native String nativeModifyRelation(long fid, int act);
+    public static native String nativeGetRelations(long mid, String kind, int pn, int ps);
+    public static native String nativeGetUnreadCount();
+    public static native String nativeDeleteHistory(long aid);
+    public static native String nativeRemoveWatchLater(long aid);
+    public static native String nativeReportHeartbeat(long aid, long cid, long playedTimeSec);
 }

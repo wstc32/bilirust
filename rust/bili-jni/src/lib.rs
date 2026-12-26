@@ -258,6 +258,24 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetReplies(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRepliesSorted(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+    next_offset: JString,
+    mode: jint,
+) -> jstring {
+    let offset = jstr_to_string(&mut env, next_offset);
+    match state()
+        .rt
+        .block_on(state().client.get_replies_with_mode(aid, &offset, mode))
+    {
+        Ok(page) => ok_json(&mut env, &page),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHistory(
     mut env: JNIEnv,
     _class: JClass,
@@ -730,6 +748,173 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeConfirmQrLogin
     let q = jstr_to_string(&mut env, qr_input);
     match state().rt.block_on(state().client.confirm_qr_login(&q)) {
         Ok(msg) => ok_json(&mut env, &msg),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideosOrdered(
+    mut env: JNIEnv,
+    _class: JClass,
+    keyword: JString,
+    page: jint,
+    order: JString,
+) -> jstring {
+    let kw = jstr_to_string(&mut env, keyword);
+    let ord = jstr_to_string(&mut env, order);
+    match state()
+        .rt
+        .block_on(state().client.search_videos_ordered(&kw, page, &ord))
+    {
+        Ok(cards) => ok_json(&mut env, &cards),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHotSearch(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    match state().rt.block_on(state().client.get_hot_search()) {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSubReplies(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+    root: jlong,
+    pn: jint,
+    ps: jint,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.get_sub_replies(aid, root, pn, ps))
+    {
+        Ok(page) => ok_json(&mut env, &page),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUserCard(
+    mut env: JNIEnv,
+    _class: JClass,
+    mid: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.get_user_card(mid)) {
+        Ok(card) => ok_json(&mut env, &card),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUserVideos(
+    mut env: JNIEnv,
+    _class: JClass,
+    mid: jlong,
+    pn: jint,
+    ps: jint,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.get_user_videos(mid, pn, ps))
+    {
+        Ok(vids) => ok_json(&mut env, &vids),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeModifyRelation(
+    mut env: JNIEnv,
+    _class: JClass,
+    fid: jlong,
+    act: jint,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.modify_relation(fid, act))
+    {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelations(
+    mut env: JNIEnv,
+    _class: JClass,
+    mid: jlong,
+    kind: JString,
+    pn: jint,
+    ps: jint,
+) -> jstring {
+    let k = jstr_to_string(&mut env, kind);
+    match state()
+        .rt
+        .block_on(state().client.get_relations(mid, &k, pn, ps))
+    {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUnreadCount(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    match state().rt.block_on(state().client.get_unread_count()) {
+        Ok(cnt) => ok_json(&mut env, &cnt),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeDeleteHistory(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.delete_history(aid)) {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeRemoveWatchLater(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.remove_watch_later(aid))
+    {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeReportHeartbeat(
+    mut env: JNIEnv,
+    _class: JClass,
+    aid: jlong,
+    cid: jlong,
+    played_time_sec: jlong,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.report_heartbeat(aid, cid, played_time_sec))
+    {
+        Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
 }

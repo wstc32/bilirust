@@ -59,9 +59,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
     private org.bili.rust.ui.VideoCardAdapter relatedAdapter;
-    private View repliesPane;
+    private View commentsOverlaySheet;
+    private LinearLayout previewRepliesContainer;
+    private TextView tvPreviewReplyCount, tvSheetCommentsTitle, btnSortHot, btnSortNew, tvUpName;
+    private android.widget.ImageView ivUpAvatar;
     private RecyclerView rvRelated;
-    private TextView tabReplies, tabRelated;
+    private int replySortMode = 3; // 3=最热门, 2=最新
     private View rootView;
     private View statusBarSpacer;
     private AspectRatioFrameLayout playerContainer;
@@ -71,6 +74,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private boolean bgAudioEnabled = false;
     private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
     private boolean isLandscapeFullscreen = false;
+    private boolean isPortraitLive = false;
+    private boolean portraitLiveFullScreen = false;
+    private int currentLiveQn = 10000;
+    private String currentLiveUname = "";
+    private BiliModels.LiveStreamInfo lastLiveStream;
 
     private String bvid = "";
     private long liveRoomId = 0;
@@ -148,6 +156,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         heatmapView.setVisibility(View.GONE);
         // YouTube-style native bottom-right bar: Gear (Quality/Audio) + adjacent Fullscreen button
         playerView.setFullscreenButtonClickListener(isFull -> {
+            if (liveRoomId > 0 && isPortraitLive) {
+                portraitLiveFullScreen = !portraitLiveFullScreen;
+                applyOrientationLayout();
+                return;
+            }
             if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             } else {
@@ -195,11 +208,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             tvStats.setTextSize(14f);
         }
         if (liveRoomId > 0) {
-            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_danmaku_toggle, R.id.btn_quality, R.id.btn_speed};
+            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_danmaku_toggle, R.id.btn_send_danmaku, R.id.btn_jump_time, R.id.btn_speed};
             for (int id : vodOnly) {
                 View v = findViewById(id);
                 if (v != null) v.setVisibility(View.GONE);
             }
+            btnQuality.setText("原画");
         }
         btnFullscreen.setOnClickListener(v -> {
             if (isLandscapeFullscreen) {
@@ -232,6 +246,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     });
                 }
             }
+            @Override
+            public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
+                if (liveRoomId > 0 && isPortrait != isPortraitLive) {
+                    isPortraitLive = isPortrait;
+                    portraitLiveFullScreen = isPortrait;
+                    applyOrientationLayout();
+                }
+            }
         });
 
         setupGestures();
@@ -241,24 +263,53 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         updateDanmakuPill(dmEnabled);
 
         RecyclerView rvReplies = findViewById(R.id.rv_replies);
-        repliesPane = findViewById(R.id.replies_pane);
+        commentsOverlaySheet = findViewById(R.id.comments_overlay_sheet);
+        previewRepliesContainer = findViewById(R.id.preview_replies_container);
+        tvPreviewReplyCount = findViewById(R.id.tv_preview_reply_count);
+        tvSheetCommentsTitle = findViewById(R.id.tv_sheet_comments_title);
+        btnSortHot = findViewById(R.id.btn_sort_hot);
+        btnSortNew = findViewById(R.id.btn_sort_new);
+        tvUpName = findViewById(R.id.tv_up_name);
+        ivUpAvatar = findViewById(R.id.iv_up_avatar);
         rvRelated = findViewById(R.id.rv_related);
-        tabReplies = findViewById(R.id.tab_replies);
-        tabRelated = findViewById(R.id.tab_related);
+
+        View cardCommentPreview = findViewById(R.id.card_comment_preview);
+        if (cardCommentPreview != null) {
+            cardCommentPreview.setOnClickListener(v -> openCommentsSheet());
+        }
+        View btnCloseComments = findViewById(R.id.btn_close_comments);
+        if (btnCloseComments != null) {
+            btnCloseComments.setOnClickListener(v -> closeCommentsSheet());
+        }
+        if (btnSortHot != null) {
+            btnSortHot.setOnClickListener(v -> {
+                if (replySortMode == 3) return;
+                replySortMode = 3;
+                updateReplySortPills();
+                if (currentAid > 0) loadReplies(currentAid, "", false);
+            });
+        }
+        if (btnSortNew != null) {
+            btnSortNew.setOnClickListener(v -> {
+                if (replySortMode == 2) return;
+                replySortMode = 2;
+                updateReplySortPills();
+                if (currentAid > 0) loadReplies(currentAid, "", false);
+            });
+        }
+        updateReplySortPills();
+
         relatedAdapter = new org.bili.rust.ui.VideoCardAdapter(card -> {
             Intent ni = new Intent(this, PhonePlayerActivity.class);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
             startActivity(ni);
             finish();
-        }, org.bili.rust.ui.VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        }, org.bili.rust.ui.VideoCardAdapter.CardStyle.PHONE_FULL_BLEED);
         if (rvRelated != null) {
-            rvRelated.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(this, 2));
+            rvRelated.setLayoutManager(new LinearLayoutManager(this));
             rvRelated.setAdapter(relatedAdapter);
         }
-        if (tabReplies != null) tabReplies.setOnClickListener(v -> showDetailTab(true));
-        if (tabRelated != null) tabRelated.setOnClickListener(v -> showDetailTab(false));
-        showDetailTab(true);
         replyAdapter = new ReplyAdapter();
         replyAdapter.setOnReplyLikeListener((item, nextLike, onSuccessUi) -> {
             if (currentAid <= 0) return;
@@ -274,6 +325,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             }
         });
         replyAdapter.setOnReplyActionListener(item -> openWriteReplyDialog(item));
+        replyAdapter.setOnSubReplyClickListener(item ->
+                org.bili.rust.ui.SubReplySheetDialog.show(this, currentAid, item, (targetMs, label) -> {
+                    if (controller != null && liveRoomId <= 0) {
+                        controller.seekTo(targetMs);
+                        Toast.makeText(PhonePlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
+                    }
+                }));
         View btnWriteReply = findViewById(R.id.btn_write_reply);
         if (btnWriteReply != null) {
             btnWriteReply.setOnClickListener(v -> openWriteReplyDialog(null));
@@ -533,7 +591,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         });
         btnQuality.setOnClickListener(v -> {
             if (liveRoomId > 0) {
-                Toast.makeText(this, "直播当前使用最高可用画质", Toast.LENGTH_SHORT).show();
+                showLiveQualityPicker();
                 return;
             }
             String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
@@ -593,7 +651,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             return true;
         });
         findViewById(R.id.btn_gesture_help).setOnClickListener(v -> {
-            String[] more = {"发送弹幕", "分享视频", "一键三连（赞+2币+藏）", "加入稍后再看", "自由悬浮窗权限设置", "手势操作说明"};
+            String[] more = {
+                    "发送弹幕",
+                    "分享视频",
+                    "一键三连（赞+2币+藏）",
+                    "加入稍后再看",
+                    "定时关闭（睡眠定时）",
+                    "切换画面比例（适应/裁剪/拉伸）",
+                    "进入 UP 主空间",
+                    "自由悬浮窗权限设置",
+                    "手势操作说明"
+            };
             new AlertDialog.Builder(this).setTitle("更多操作").setItems(more, (d, which) -> {
                 if (which == 0) {
                     openSendDanmakuDialog();
@@ -614,12 +682,73 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
                     });
                 } else if (which == 4) {
-                    requestOverlayPermission();
+                    showSleepTimerDialog();
                 } else if (which == 5) {
+                    cycleAspectRatioMode();
+                } else if (which == 6) {
+                    openUpSpace();
+                } else if (which == 7) {
+                    requestOverlayPermission();
+                } else if (which == 8) {
                     gestureOverlay.showOnboardingGuide(() -> prefs.setHasSeenGestureGuide(true));
                 }
             }).show();
         });
+    }
+
+    private long currentOwnerMid = 0;
+    private String currentOwnerName = "";
+    private String currentOwnerFace = "";
+    private int currentResizeModeIdx = 0;
+    private final android.os.Handler sleepHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable sleepRunnable;
+
+    private void openUpSpace() {
+        if (currentOwnerMid <= 0) {
+            Toast.makeText(this, "正在获取 UP 主信息...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        org.bili.rust.ui.UpSpaceDialog.show(this, currentOwnerMid, currentOwnerName, currentOwnerFace, card -> {
+            Intent ni = new Intent(this, PhonePlayerActivity.class);
+            ni.putExtra("bvid", card.bvid);
+            ni.putExtra("title", card.title);
+            startActivity(ni);
+            finish();
+        });
+    }
+
+    private void showSleepTimerDialog() {
+        String[] labels = {"关闭定时", "15 分钟后暂停", "30 分钟后暂停", "60 分钟后暂停"};
+        int[] mins = {0, 15, 30, 60};
+        new AlertDialog.Builder(this).setTitle("定时关闭").setItems(labels, (d, which) -> {
+            if (sleepRunnable != null) {
+                sleepHandler.removeCallbacks(sleepRunnable);
+                sleepRunnable = null;
+            }
+            int m = mins[which];
+            if (m <= 0) {
+                Toast.makeText(this, "已关闭定时暂停", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            sleepRunnable = () -> {
+                if (controller != null) controller.pause();
+                Toast.makeText(this, "定时时间到，已自动暂停播放", Toast.LENGTH_LONG).show();
+            };
+            sleepHandler.postDelayed(sleepRunnable, m * 60_000L);
+            Toast.makeText(this, "已设置 " + m + " 分钟后自动暂停", Toast.LENGTH_SHORT).show();
+        }).show();
+    }
+
+    private void cycleAspectRatioMode() {
+        int[] modes = {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+        };
+        String[] names = {"适应屏幕", "填充裁剪", "拉伸撑满"};
+        currentResizeModeIdx = (currentResizeModeIdx + 1) % modes.length;
+        playerView.setResizeMode(modes[currentResizeModeIdx]);
+        Toast.makeText(this, "画面比例：" + names[currentResizeModeIdx], Toast.LENGTH_SHORT).show();
     }
 
     private void openSendDanmakuDialog() {
@@ -738,10 +867,53 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 .show();
     }
 
+    private static String liveQnLabel(int qn) {
+        if (qn >= 20000) return "4K 原画";
+        if (qn >= 10000) return "原画";
+        if (qn >= 400) return "蓝光";
+        if (qn >= 250) return "超清";
+        if (qn >= 150) return "高清";
+        return "流畅";
+    }
+
+    private void showLiveQualityPicker() {
+        java.util.List<Integer> qns = (lastLiveStream != null && !lastLiveStream.acceptQn.isEmpty())
+                ? lastLiveStream.acceptQn
+                : java.util.Arrays.asList(10000, 400, 250, 150);
+        String[] labels = new String[qns.size()];
+        for (int i = 0; i < qns.size(); i++) {
+            int q = qns.get(i);
+            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? " ✓" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择直播清晰度")
+                .setItems(labels, (d, which) -> {
+                    currentLiveQn = qns.get(which);
+                    btnQuality.setText(liveQnLabel(currentLiveQn));
+                    loadLive(currentLiveUname);
+                    Toast.makeText(this, "已切换直播画质：" + liveQnLabel(currentLiveQn), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void loadLive(String uname) {
-        tvStats.setText((uname != null ? uname + " · " : "") + "直播间 " + liveRoomId);
-        repo.getLivePlayUrl(liveRoomId, 10000, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) { controller.playLiveStream(stream); }
+        currentLiveUname = uname != null ? uname : "";
+        tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
+        if (tvUpName != null && !currentLiveUname.isEmpty()) tvUpName.setText(currentLiveUname);
+        repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+            @Override
+            public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                lastLiveStream = stream;
+                currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
+                btnQuality.setText(liveQnLabel(currentLiveQn));
+                if (stream.isPortrait) {
+                    isPortraitLive = true;
+                    portraitLiveFullScreen = true;
+                    applyOrientationLayout();
+                }
+                controller.playLiveStream(stream);
+            }
             @Override public void onError(String message) { Toast.makeText(PhonePlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_SHORT).show(); }
         });
     }
@@ -752,9 +924,23 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onSuccess(BiliModels.VideoDetail detail) {
                 currentAid = detail.aid;
                 currentCid = detail.cid;
+                currentOwnerMid = detail.ownerMid;
+                currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
+                currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
                 tvTitle.setText(detail.title);
-                tvStats.setText(detail.ownerName + " · " + FormatUtils.formatCount(detail.view) + "次观看 · "
-                        + FormatUtils.formatCount(detail.danmaku) + "弹幕 · " + FormatUtils.formatCount(detail.like) + "赞");
+                tvStats.setText("@" + detail.ownerName + " · " + FormatUtils.formatCount(detail.view) + "次观看 · "
+                        + FormatUtils.formatCount(detail.like) + "人赞过 · " + FormatUtils.formatCount(detail.danmaku) + "弹幕");
+                tvStats.setOnClickListener(v -> openUpSpace());
+                if (tvUpName != null) {
+                    tvUpName.setText(detail.ownerName);
+                    tvUpName.setOnClickListener(v -> openUpSpace());
+                }
+                if (ivUpAvatar != null) {
+                    ivUpAvatar.setOnClickListener(v -> openUpSpace());
+                    if (detail.ownerFace != null && !detail.ownerFace.isEmpty()) {
+                        org.bili.rust.ui.ImageLoader.loadCircle(ivUpAvatar, detail.ownerFace);
+                    }
+                }
                 controller.resetDanmakuSegments();
                 long savedPos = prefs.getVideoProgress(bvid);
                 fetchPlayUrl(detail.cid, savedPos);
@@ -771,8 +957,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {}
                 });
                 loadReplies(detail.aid, "", false);
-                if (tabReplies != null && detail.reply > 0) {
-                    tabReplies.setText("评论 · " + FormatUtils.formatCount(detail.reply));
+                if (detail.reply > 0) {
+                    String cntStr = FormatUtils.formatCount(detail.reply);
+                    if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText(cntStr);
+                    if (tvSheetCommentsTitle != null) tvSheetCommentsTitle.setText("评论 " + cntStr);
                 }
                 repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                     @Override
@@ -825,12 +1013,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     private void loadReplies(long aid, String offset, boolean append) {
         loadingReplies = true;
-        repo.getReplies(aid, offset, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+        repo.getReplies(aid, offset, replySortMode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 loadingReplies = false;
                 if (append) replyAdapter.appendItems(page.items);
-                else replyAdapter.setItems(page.items);
+                else {
+                    replyAdapter.setItems(page.items);
+                    renderFeaturedCommentsPreview(page.items);
+                }
                 replyNextOffset = page.nextOffset != null ? page.nextOffset : "";
                 replyIsEnd = page.isEnd || replyNextOffset.isEmpty();
                 BiliModels.AccountSession cur = repo.getSavedSession();
@@ -838,12 +1029,89 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     btnLoadMoreReplies.setText("登录后查看完整评论");
                     btnLoadMoreReplies.setVisibility(View.VISIBLE);
                 } else {
-                    // Logged-in mode uses seamless automatic infinite scroll; no manual button needed
                     btnLoadMoreReplies.setVisibility(View.GONE);
                 }
             }
             @Override public void onError(String message) { loadingReplies = false; }
         });
+    }
+
+    private void renderFeaturedCommentsPreview(List<BiliModels.ReplyItem> items) {
+        if (previewRepliesContainer == null) return;
+        previewRepliesContainer.removeAllViews();
+        float d = getResources().getDisplayMetrics().density;
+        if (items == null || items.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("暂无评论，点击抢沙发...");
+            empty.setTextColor(ThemeHelper.textSecondary(this));
+            empty.setTextSize(12.5f);
+            previewRepliesContainer.addView(empty);
+            return;
+        }
+        int limit = Math.min(3, items.size());
+        for (int i = 0; i < limit; i++) {
+            BiliModels.ReplyItem item = items.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.TOP);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rlp.topMargin = (int) (8 * d);
+            row.setLayoutParams(rlp);
+
+            android.widget.ImageView av = new android.widget.ImageView(this);
+            av.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            av.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_circle_avatar);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams((int) (24 * d), (int) (24 * d));
+            alp.topMargin = (int) (2 * d);
+            alp.setMarginEnd((int) (8 * d));
+            row.addView(av, alp);
+            if (item.avatar != null && !item.avatar.isEmpty()) {
+                org.bili.rust.ui.ImageLoader.loadCircle(av, item.avatar);
+            }
+
+            TextView msg = new TextView(this);
+            msg.setText(item.message != null ? item.message.replace('\n', ' ') : "");
+            msg.setTextColor(ThemeHelper.textPrimary(this));
+            msg.setTextSize(13f);
+            msg.setMaxLines(2);
+            msg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            previewRepliesContainer.addView(row);
+        }
+    }
+
+    private void openCommentsSheet() {
+        if (commentsOverlaySheet == null) return;
+        commentsOverlaySheet.setVisibility(View.VISIBLE);
+        commentsOverlaySheet.setTranslationY(80f);
+        commentsOverlaySheet.setAlpha(0f);
+        commentsOverlaySheet.animate().translationY(0f).alpha(1f).setDuration(180).start();
+    }
+
+    private void closeCommentsSheet() {
+        if (commentsOverlaySheet == null || commentsOverlaySheet.getVisibility() != View.VISIBLE) return;
+        commentsOverlaySheet.animate().translationY(60f).alpha(0f).setDuration(150)
+                .withEndAction(() -> {
+                    commentsOverlaySheet.setVisibility(View.GONE);
+                    commentsOverlaySheet.setTranslationY(0f);
+                    commentsOverlaySheet.setAlpha(1f);
+                }).start();
+    }
+
+    private void updateReplySortPills() {
+        boolean isHot = (replySortMode == 3);
+        if (btnSortHot != null) {
+            btnSortHot.setBackgroundResource(isHot ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+            btnSortHot.setTextColor(isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortHot.setTypeface(null, isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+        if (btnSortNew != null) {
+            btnSortNew.setBackgroundResource(!isHot ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+            btnSortNew.setTextColor(!isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortNew.setTypeface(null, !isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
     }
 
     private void openWriteReplyDialog(BiliModels.ReplyItem target) {
@@ -898,19 +1166,6 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void showDetailTab(boolean showReplies) {
-        if (repliesPane != null) repliesPane.setVisibility(showReplies ? View.VISIBLE : View.GONE);
-        if (rvRelated != null) rvRelated.setVisibility(showReplies ? View.GONE : View.VISIBLE);
-        if (tabReplies != null) {
-            tabReplies.setTextColor(showReplies ? ThemeHelper.brandPink(this) : ThemeHelper.textSecondary(this));
-            tabReplies.setTypeface(null, showReplies ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        }
-        if (tabRelated != null) {
-            tabRelated.setTextColor(showReplies ? ThemeHelper.textSecondary(this) : ThemeHelper.brandPink(this));
-            tabRelated.setTypeface(null, showReplies ? android.graphics.Typeface.NORMAL : android.graphics.Typeface.BOLD);
-        }
-    }
-
     private void applyOrientationLayout() {
         if (rootView == null || playerContainer == null || belowPlayerContainer == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
@@ -920,13 +1175,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         isLandscapeFullscreen = land;
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (land) {
+        if (land || (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen)) {
             if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
             belowPlayerContainer.setVisibility(View.GONE);
             playerContainer.setFullBleed(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             playerContainer.setLayoutParams(lp);
+            playerView.setResizeMode((liveRoomId > 0 && isPortraitLive && !land)
+                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(0, 0, 0, 0);
             btnFullscreen.setText("退出全屏");
@@ -935,6 +1193,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 ctrl.hide(WindowInsetsCompat.Type.systemBars());
             }
         } else {
+            playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             float d = getResources().getDisplayMetrics().density;
             float heightDp = h / Math.max(1f, d);
             // YouTube-style ergonomic vertical positioning: solid black status backdrop + gentle top cushion
@@ -976,6 +1235,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             return;
         }
+        if (commentsOverlaySheet != null && commentsOverlaySheet.getVisibility() == View.VISIBLE) {
+            closeCommentsSheet();
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -1005,13 +1268,23 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             AudioKeepAliveService.start(this, tvTitle.getText().toString(), "听视频模式 · 省电纯音频",
                     controller, PhonePlayerActivity.class);
         } else {
-            if (bvid != null && !bvid.isEmpty()) prefs.saveVideoProgress(bvid, controller.getCurrentPosition());
+            if (bvid != null && !bvid.isEmpty()) {
+                long posMs = controller.getCurrentPosition();
+                prefs.saveVideoProgress(bvid, posMs);
+                if (currentAid > 0 && currentCid > 0 && posMs > 3000L) {
+                    repo.reportHeartbeat(currentAid, currentCid, posMs / 1000L);
+                }
+            }
             controller.pause();
         }
     }
 
     @Override
     protected void onDestroy() {
+        if (sleepRunnable != null) {
+            sleepHandler.removeCallbacks(sleepRunnable);
+            sleepRunnable = null;
+        }
         FloatingPlayerWindow.dismissActive();
         AudioKeepAliveService.stop(this);
         if (controller != null) controller.release();

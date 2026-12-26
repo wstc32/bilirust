@@ -107,4 +107,83 @@ public final class UiPrefs {
         if (bvid == null || bvid.isEmpty() || posMs < 3000L) return;
         sp.edit().putLong("prog_" + bvid, posMs).apply();
     }
+
+    // Search history (ordered newest first, up to 12 items)
+    public java.util.List<String> getSearchHistory() {
+        String raw = sp.getString("search_history_v1", "");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String s : raw.split("\n")) {
+            String t = s.trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    public void addSearchHistory(String keyword) {
+        if (keyword == null) return;
+        String kw = keyword.trim().replace("\n", " ");
+        if (kw.isEmpty()) return;
+        java.util.List<String> list = getSearchHistory();
+        list.remove(kw);
+        list.add(0, kw);
+        if (list.size() > 12) list = list.subList(0, 12);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(list.get(i));
+        }
+        sp.edit().putString("search_history_v1", sb.toString()).apply();
+    }
+
+    public void clearSearchHistory() {
+        sp.edit().remove("search_history_v1").apply();
+    }
+
+    // Local blocked UP mids (instant feed filtering)
+    public java.util.Set<Long> getBlockedMids() {
+        String raw = sp.getString("blocked_mids_v1", "");
+        java.util.Set<Long> out = new java.util.LinkedHashSet<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String s : raw.split(",")) {
+            try {
+                long m = Long.parseLong(s.trim());
+                if (m > 0) out.add(m);
+            } catch (NumberFormatException ignored) {}
+        }
+        return out;
+    }
+
+    public boolean isMidBlocked(long mid) {
+        return mid > 0 && getBlockedMids().contains(mid);
+    }
+
+    public void blockMid(long mid) {
+        if (mid <= 0) return;
+        java.util.Set<Long> set = getBlockedMids();
+        set.add(mid);
+        saveBlockedMids(set);
+    }
+
+    public void unblockMid(long mid) {
+        if (mid <= 0) return;
+        java.util.Set<Long> set = getBlockedMids();
+        set.remove(mid);
+        saveBlockedMids(set);
+    }
+
+    public void clearBlockedMids() {
+        sp.edit().remove("blocked_mids_v1").apply();
+    }
+
+    private void saveBlockedMids(java.util.Set<Long> set) {
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (Long m : set) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(m);
+        }
+        sp.edit().putString("blocked_mids_v1", sb.toString()).apply();
+    }
 }

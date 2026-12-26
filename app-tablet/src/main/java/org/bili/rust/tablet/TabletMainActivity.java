@@ -107,6 +107,12 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
 
         videoAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        videoAdapter.setOnVideoLongClickListener((card, pos) ->
+                org.bili.rust.ui.VideoActionSheetHelper.show(this, card, currentListMode, this::openPlayer,
+                        new org.bili.rust.ui.VideoActionSheetHelper.OnMutated() {
+                            @Override public void onRemoveBvid(String bvid) { videoAdapter.removeByBvid(bvid); }
+                            @Override public void onBlockMid(long mid) { videoAdapter.removeByMid(mid); }
+                        }));
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
         rvVideos.setLayoutManager(gridLayoutManager);
@@ -142,9 +148,18 @@ public final class TabletMainActivity extends AppCompatActivity {
                     reloadCurrent();
                 }));
 
-        findViewById(R.id.btn_tablet_history).setOnClickListener(v -> openMineSublist("观看历史", () -> repo.getHistory(24, videoCallback)));
-        findViewById(R.id.btn_tablet_toview).setOnClickListener(v -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
-        findViewById(R.id.btn_tablet_favorites).setOnClickListener(v -> openFavorites());
+        findViewById(R.id.btn_tablet_history).setOnClickListener(v -> {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.HISTORY;
+            openMineSublist("观看历史", () -> repo.getHistory(24, videoCallback));
+        });
+        findViewById(R.id.btn_tablet_toview).setOnClickListener(v -> {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.WATCH_LATER;
+            openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback));
+        });
+        findViewById(R.id.btn_tablet_favorites).setOnClickListener(v -> {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+            openFavorites();
+        });
         View btnTabletMessages = findViewById(R.id.btn_tablet_messages);
         if (btnTabletMessages != null) {
             btnTabletMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
@@ -153,8 +168,28 @@ public final class TabletMainActivity extends AppCompatActivity {
                 i.putExtra("title", t != null ? t : bv);
                 startActivity(i);
             }));
+            if (btnTabletMessages.getParent() instanceof android.widget.LinearLayout) {
+                android.widget.LinearLayout parent = (android.widget.LinearLayout) btnTabletMessages.getParent();
+                int idx = parent.indexOfChild(btnTabletMessages);
+                TextView btnRel = new TextView(this);
+                btnRel.setText("关注与粉丝  ›");
+                btnRel.setTextColor(ThemeHelper.textPrimary(this));
+                btnRel.setTextSize(14f);
+                btnRel.setTypeface(null, android.graphics.Typeface.BOLD);
+                btnRel.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
+                float d = getResources().getDisplayMetrics().density;
+                btnRel.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
+                android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.topMargin = (int) (8 * d);
+                btnRel.setOnClickListener(v -> org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer));
+                parent.addView(btnRel, idx + 1, rlp);
+            }
         }
 
+        etSearch.setFocusable(false);
+        etSearch.setOnClickListener(v ->
+                org.bili.rust.ui.SearchHubDialog.show(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 performSearch();
@@ -185,11 +220,50 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
 
         refreshAccountUi();
+        refreshUnreadBadge();
         updateModeUi();
         rebuildTabletRegions();
         updateVisibility();
         reloadCurrent();
         autoRefreshProfile();
+    }
+
+    private org.bili.rust.ui.VideoActionSheetHelper.ContextMode currentListMode =
+            org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+    private String lastSearchQuery = "";
+    private String lastSearchOrder = "totalrank";
+
+    private List<BiliModels.VideoCard> filterBlocked(List<BiliModels.VideoCard> raw) {
+        if (raw == null || raw.isEmpty()) return raw;
+        java.util.Set<Long> blocked = UiPrefs.get(this).getBlockedMids();
+        if (blocked.isEmpty()) return raw;
+        java.util.List<BiliModels.VideoCard> out = new java.util.ArrayList<>(raw.size());
+        for (BiliModels.VideoCard c : raw) {
+            if (c.ownerMid <= 0 || !blocked.contains(c.ownerMid)) out.add(c);
+        }
+        return out;
+    }
+
+    private void refreshUnreadBadge() {
+        View v = findViewById(R.id.btn_tablet_messages);
+        if (!(v instanceof TextView)) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            ((TextView) v).setText("消息中心");
+            return;
+        }
+        repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
+            @Override
+            public void onSuccess(BiliModels.UnreadCount data) {
+                if (data != null && data.total > 0) {
+                    String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
+                    ((TextView) v).setText("消息中心 (" + badge + ")");
+                } else {
+                    ((TextView) v).setText("消息中心");
+                }
+            }
+            @Override public void onError(String message) {}
+        });
     }
 
     private void rebuildTabletRegions() {
@@ -432,6 +506,9 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void reloadCurrent() {
         loadingMore = false;
+        if (!viewingMineSublist) {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+        }
         if (currentTab == R.id.rail_home) {
             rvVideos.setAdapter(videoAdapter);
             if (selectedRegionRid > 0) {
@@ -514,7 +591,16 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void performSearch() {
         String kw = etSearch.getText().toString().trim();
-        if (kw.isEmpty()) return;
+        performSearchOrdered(kw, lastSearchOrder);
+    }
+
+    private void performSearchOrdered(String kw, String order) {
+        if (kw == null || kw.trim().isEmpty()) return;
+        kw = kw.trim();
+        lastSearchQuery = kw;
+        lastSearchOrder = order != null ? order : "totalrank";
+        currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+        etSearch.setText(kw);
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
         rvVideos.setAdapter(videoAdapter);
@@ -526,14 +612,16 @@ public final class TabletMainActivity extends AppCompatActivity {
             openPlayer(direct);
             return;
         }
-        repo.searchVideos(kw, 1, videoCallback);
+        repo.searchVideosOrdered(kw, 1, lastSearchOrder, videoCallback);
     }
 
     private final BiliRepository.Callback<List<BiliModels.VideoCard>> videoCallback =
             new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    videoAdapter.setItems(data);
+                    List<BiliModels.VideoCard> filtered = currentListMode == org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED
+                            ? filterBlocked(data) : data;
+                    videoAdapter.setItems(filtered);
                 }
                 @Override public void onError(String message) {
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);

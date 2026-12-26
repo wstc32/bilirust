@@ -28,6 +28,10 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         void onReplyClick(BiliModels.ReplyItem item);
     }
 
+    public interface OnSubReplyClickListener {
+        void onSubReplyClick(BiliModels.ReplyItem item);
+    }
+
     private static final java.util.regex.Pattern TS_PATTERN =
             java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)");
     private static final int[] COLORS = {0xFFFB7299, 0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFD97706};
@@ -36,6 +40,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private OnReplyLikeListener likeListener;
     private OnTimestampClickListener timestampListener;
     private OnReplyActionListener replyActionListener;
+    private OnSubReplyClickListener subReplyClickListener;
 
     public void setOnReplyLikeListener(OnReplyLikeListener l) {
         this.likeListener = l;
@@ -47,6 +52,10 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     public void setOnReplyActionListener(OnReplyActionListener l) {
         this.replyActionListener = l;
+    }
+
+    public void setOnSubReplyClickListener(OnSubReplyClickListener l) {
+        this.subReplyClickListener = l;
     }
 
     public void setItems(List<BiliModels.ReplyItem> list) {
@@ -117,7 +126,8 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             h.msg.setMovementMethod(null);
         }
         boolean isLiked = likedRpids.contains(item.rpid);
-        h.stats.setText((isLiked ? "已赞 " : "赞 ") + FormatUtils.formatCount(item.like) + " · " + item.rcount + " 条回复");
+        String subHint = item.rcount > 0 ? " · 查看 " + item.rcount + " 条回复 ›" : "";
+        h.stats.setText((isLiked ? "已赞 " : "赞 ") + FormatUtils.formatCount(item.like) + subHint);
         h.stats.setTextColor(isLiked
                 ? ThemeHelper.brandPink(h.itemView.getContext())
                 : ThemeHelper.textSecondary(h.itemView.getContext()));
@@ -137,10 +147,21 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             });
         });
         if (h.replyAction != null) {
+            h.replyAction.setText(item.rcount > 0 && subReplyClickListener != null
+                    ? "展开 " + item.rcount + " 回复" : "回复");
             h.replyAction.setOnClickListener(v -> {
-                if (replyActionListener != null) replyActionListener.onReplyClick(item);
+                if (item.rcount > 0 && subReplyClickListener != null) {
+                    subReplyClickListener.onSubReplyClick(item);
+                } else if (replyActionListener != null) {
+                    replyActionListener.onReplyClick(item);
+                }
             });
         }
+        h.itemView.setOnClickListener(v -> {
+            if (item.rcount > 0 && subReplyClickListener != null) {
+                subReplyClickListener.onSubReplyClick(item);
+            }
+        });
         h.itemView.setOnLongClickListener(v -> {
             if (replyActionListener != null) {
                 replyActionListener.onReplyClick(item);

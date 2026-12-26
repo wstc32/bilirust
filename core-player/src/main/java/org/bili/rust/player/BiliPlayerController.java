@@ -43,6 +43,7 @@ public final class BiliPlayerController {
         void onSponsorSkipped(BiliModels.SponsorSegment segment);
         void onPositionTick(long posMs, long durationMs, boolean isPlaying);
         default void onDanmakuSegmentNeeded(int segmentIndex) {}
+        default void onVideoSizeChanged(int width, int height, boolean isPortrait) {}
     }
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
@@ -131,6 +132,13 @@ public final class BiliPlayerController {
             playerView.setPlayer(this.player);
         }
         this.player.addListener(new Player.Listener() {
+            @Override
+            public void onVideoSizeChanged(androidx.media3.common.VideoSize videoSize) {
+                if (listener != null && videoSize.width > 0 && videoSize.height > 0) {
+                    listener.onVideoSizeChanged(videoSize.width, videoSize.height, videoSize.height > videoSize.width);
+                }
+            }
+
             @Override
             public void onPlayerError(PlaybackException error) {
                 if (liveMode && currentLiveStream != null && liveUrlIndex + 1 < liveCandidateUrls.size()) {

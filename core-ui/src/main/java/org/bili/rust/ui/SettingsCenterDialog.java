@@ -285,6 +285,18 @@ public final class SettingsCenterDialog {
                         });
                 addSwitchRow(ctx, host, "屏蔽带货卡片与推广内容", "自动过滤商业推广卡片",
                         prefs.isFilterCommerceEnabled(), prefs::setFilterCommerceEnabled, d);
+                int blockedCnt = prefs.getBlockedMids().size();
+                addChoiceRow(ctx, host, "已屏蔽 UP 主名单", blockedCnt > 0 ? ("共 " + blockedCnt + " 人 · 清空") : "空",
+                        "长按视频卡片或在 UP 主空间可屏蔽不想看到的创作者", d, tv -> {
+                            if (prefs.getBlockedMids().isEmpty()) {
+                                Toast.makeText(ctx, "当前没有已屏蔽的 UP 主", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            prefs.clearBlockedMids();
+                            tv.setText("空");
+                            Toast.makeText(ctx, "已清空本地屏蔽 UP 主名单", Toast.LENGTH_SHORT).show();
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        });
                 addChoiceRow(ctx, host, "重新显示「长按改列数」提示", "重置",
                         "回到发现页时再次提示长按底部导航或标题可自定义列数", d, tv -> {
                             prefs.setHasSeenColumnTip(false);

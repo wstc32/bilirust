@@ -216,7 +216,9 @@ pub struct LiveStreamInfo {
     pub play_url: String,
     pub backup_urls: Vec<String>,
     pub is_hls: bool,
+    pub is_portrait: bool,
     pub qn: i32,
+    pub accept_qn: Vec<i32>,
     pub referer: String,
     pub user_agent: String,
 }
@@ -241,6 +243,45 @@ pub struct QrPollResult {
     pub message: String,
     pub logged_in: bool,
     pub session: Option<AccountSession>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserCardInfo {
+    pub mid: i64,
+    pub name: String,
+    pub face: String,
+    pub sign: String,
+    pub level: i32,
+    pub fans: i64,
+    pub attention: i64,
+    pub archive_count: i64,
+    pub like_num: i64,
+    pub following: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RelationUser {
+    pub mid: i64,
+    pub uname: String,
+    pub face: String,
+    pub sign: String,
+    pub attribute: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HotSearchItem {
+    pub keyword: String,
+    pub show_name: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UnreadCount {
+    pub reply: i64,
+    pub at: i64,
+    pub like: i64,
+    pub sys_msg: i64,
+    pub total: i64,
 }
 
 pub struct BiliClient {
@@ -542,11 +583,28 @@ impl BiliClient {
 
     /// Search videos using public WBI search API.
     pub async fn search_videos(&self, keyword: &str, page: i32) -> Result<Vec<VideoCard>, NetError> {
+        self.search_videos_ordered(keyword, page, "totalrank").await
+    }
+
+    /// Search videos with sort order: totalrank | click | pubdate | dm | stow.
+    pub async fn search_videos_ordered(
+        &self,
+        keyword: &str,
+        page: i32,
+        order: &str,
+    ) -> Result<Vec<VideoCard>, NetError> {
         let mut params = BTreeMap::new();
         params.insert("search_type".into(), "video".into());
         params.insert("keyword".into(), keyword.trim().to_string());
         params.insert("page".into(), page.max(1).to_string());
         params.insert("page_size".into(), "20".into());
+        let ord = match order.trim() {
+            "click" | "pubdate" | "dm" | "stow" => order.trim(),
+            _ => "totalrank",
+        };
+        if ord != "totalrank" {
+            params.insert("order".into(), ord.to_string());
+        }
 
         let json = self
             .get_wbi_json("https://api.bilibili.com/x/web-interface/wbi/search/type", params)
@@ -557,6 +615,27 @@ impl BiliClient {
             .map(|arr| arr.iter().filter_map(parse_search_card).collect())
             .unwrap_or_default();
         Ok(list)
+    }
+
+    /// Fetch official Bilibili hot search trending keywords.
+    pub async fn get_hot_search(&self) -> Result<Vec<HotSearchItem>, NetError> {
+        let headers = self.build_headers().await;
+        let url = "https://s.search.bilibili.com/main/hotword";
+        if let Ok(resp) = self.http.get(url).headers(headers.clone()).send().await {
+            if let Ok(json) = resp.json::<Value>().await {
+                let items = parse_hot_search_items(&json);
+                if !items.is_empty() {
+                    return Ok(items);
+                }
+            }
+        }
+        let sq = self
+            .get_wbi_json(
+                "https://api.bilibili.com/x/web-interface/wbi/search/square",
+                BTreeMap::from([("limit".into(), "15".into())]),
+            )
+            .await?;
+        Ok(parse_hot_search_items(&sq))
     }
 
     /// Fetch related recommended videos for a video detail page (anonymous in incognito mode).
@@ -822,20 +901,31 @@ impl BiliClient {
         Ok(DmSegMobileReply::decode(bytes.as_ref())?)
     }
 
-    /// Fetch top-level replies for a video (aid).
-    /// Uses official WBI main endpoint first, and falls back to official `/x/v2/reply` (ps=20, sort=2)
-    /// when guest/WBI response returns sparse replies (< 6 items) so full 20-item pages always load.
+    /// Fetch top-level replies for a video (aid) with sort mode (3=hottest, 2=latest).
+    /// Uses official WBI main endpoint first, and falls back to official `/x/v2/reply`
+    /// when response returns sparse replies (< 6 items) so full 20-item pages always load.
     pub async fn get_replies(&self, aid: i64, next_offset: &str) -> Result<ReplyPage, NetError> {
+        self.get_replies_with_mode(aid, next_offset, 3).await
+    }
+
+    pub async fn get_replies_with_mode(
+        &self,
+        aid: i64,
+        next_offset: &str,
+        mode: i32,
+    ) -> Result<ReplyPage, NetError> {
+        let sort_mode = if mode == 2 { 2 } else { 3 };
+        let classic_sort = if sort_mode == 2 { 0 } else { 2 };
         let trimmed = next_offset.trim();
         if let Some(pn_str) = trimmed.strip_prefix("pn:") {
             let pn = pn_str.parse::<i32>().unwrap_or(1).max(1);
-            return self.get_replies_classic(aid, pn).await;
+            return self.get_replies_classic(aid, pn, classic_sort).await;
         }
 
         let mut params = BTreeMap::new();
         params.insert("oid".into(), aid.to_string());
         params.insert("type".into(), "1".into());
-        params.insert("mode".into(), "3".into());
+        params.insert("mode".into(), sort_mode.to_string());
         params.insert("plat".into(), "1".into());
         params.insert("ps".into(), "20".into());
         params.insert("web_location".into(), "1315875".into());
@@ -853,8 +943,7 @@ impl BiliClient {
             if !trimmed.is_empty() || page.items.len() >= 6 {
                 return Ok(page);
             }
-            // First page was throttled to ~3 items in guest/WBI mode; fetch full 20-item classic page
-            if let Ok(classic) = self.get_replies_classic(aid, 1).await {
+            if let Ok(classic) = self.get_replies_classic(aid, 1, classic_sort).await {
                 if classic.items.len() > page.items.len() {
                     return Ok(classic);
                 }
@@ -862,13 +951,14 @@ impl BiliClient {
             return Ok(page);
         }
 
-        self.get_replies_classic(aid, 1).await
+        self.get_replies_classic(aid, 1, classic_sort).await
     }
 
-    async fn get_replies_classic(&self, aid: i64, pn: i32) -> Result<ReplyPage, NetError> {
+    async fn get_replies_classic(&self, aid: i64, pn: i32, sort: i32) -> Result<ReplyPage, NetError> {
         let url = format!(
-            "https://api.bilibili.com/x/v2/reply?type=1&oid={}&sort=2&pn={}&ps=20",
+            "https://api.bilibili.com/x/v2/reply?type=1&oid={}&sort={}&pn={}&ps=20",
             aid,
+            sort,
             pn.max(1)
         );
         let headers = self.build_authed_headers().await;
@@ -1043,19 +1133,19 @@ impl BiliClient {
         Ok(rooms)
     }
 
-    /// Fetch live room playback stream (HLS / FLV) for Media3.
+    /// Fetch live room playback stream (fMP4 HLS > TS HLS > FLV) with portrait detection & authed high-qn.
     pub async fn get_live_play_url(&self, room_id: i64, qn: i32) -> Result<LiveStreamInfo, NetError> {
         let url = format!(
-            "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id={}&protocol=0,1&format=0,1,2&codec=0,1&qn={}&platform=h5&ptype=8&dolby=5&panorama=1",
+            "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?room_id={}&protocol=0,1&format=0,1,2&codec=0,1&qn={}&platform=web&ptype=8&dolby=5&panorama=1",
             room_id,
             qn.max(150)
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self
             .http
             .get(&url)
             .headers(headers)
-            .header(REFERER, "https://live.bilibili.com/")
+            .header(REFERER, format!("https://live.bilibili.com/{}", room_id))
             .send()
             .await?
             .json()
@@ -1269,6 +1359,196 @@ impl BiliClient {
         }
         self.post_form_authed("https://api.bilibili.com/x/v2/reply/add", &form)
             .await?;
+        Ok(true)
+    }
+
+    /// Fetch sub-replies (楼中楼) for a root comment.
+    pub async fn get_sub_replies(
+        &self,
+        aid: i64,
+        root: i64,
+        pn: i32,
+        ps: i32,
+    ) -> Result<ReplyPage, NetError> {
+        let page_num = pn.max(1);
+        let page_size = ps.clamp(5, 30);
+        let url = format!(
+            "https://api.bilibili.com/x/v2/reply/reply?type=1&oid={}&root={}&pn={}&ps={}",
+            aid, root, page_num, page_size
+        );
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_sub_replies_page(&json, page_num, page_size))
+    }
+
+    /// Fetch UP space card info (avatar, sign, fans, attention, following state).
+    pub async fn get_user_card(&self, mid: i64) -> Result<UserCardInfo, NetError> {
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/card?mid={}&photo=false",
+            mid
+        );
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_user_card_info(&json, mid))
+    }
+
+    /// Fetch UP space uploaded videos via WBI endpoint.
+    pub async fn get_user_videos(
+        &self,
+        mid: i64,
+        pn: i32,
+        ps: i32,
+    ) -> Result<Vec<VideoCard>, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("mid".into(), mid.to_string());
+        params.insert("pn".into(), pn.max(1).to_string());
+        params.insert("ps".into(), ps.clamp(6, 30).to_string());
+        params.insert("order".into(), "pubdate".into());
+        params.insert("tid".into(), "0".into());
+
+        let json = self
+            .get_wbi_json("https://api.bilibili.com/x/space/wbi/arc/search", params)
+            .await?;
+        Ok(parse_space_videos(&json))
+    }
+
+    /// Follow (act=1), unfollow (act=2), block (act=5), or unblock (act=6) a user.
+    pub async fn modify_relation(&self, fid: i64, act: i32) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        let safe_act = match act {
+            1 | 2 | 5 | 6 => act,
+            _ => return Err(NetError::Invalid("无效的关系操作类型".into())),
+        };
+        self.post_form_authed(
+            "https://api.bilibili.com/x/relation/modify",
+            &[
+                ("fid", fid.to_string()),
+                ("act", safe_act.to_string()),
+                ("re_src", "11".to_string()),
+                ("csrf", csrf),
+            ],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Fetch followings ("followings") or followers ("followers") list for a user.
+    pub async fn get_relations(
+        &self,
+        mid: i64,
+        kind: &str,
+        pn: i32,
+        ps: i32,
+    ) -> Result<Vec<RelationUser>, NetError> {
+        let target_mid = if mid > 0 {
+            mid
+        } else {
+            self.session.read().await.mid
+        };
+        if target_mid <= 0 {
+            return Err(NetError::Api {
+                code: -101,
+                message: "请先登录账号查看关注与粉丝列表".into(),
+            });
+        }
+        let endpoint = if kind == "followers" {
+            "followers"
+        } else {
+            "followings"
+        };
+        let url = format!(
+            "https://api.bilibili.com/x/relation/{}?vmid={}&pn={}&ps={}&order=desc",
+            endpoint,
+            target_mid,
+            pn.max(1),
+            ps.clamp(10, 50)
+        );
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_relation_users(&json))
+    }
+
+    /// Fetch unread message badge counts (reply, at, like, sys_msg).
+    pub async fn get_unread_count(&self) -> Result<UnreadCount, NetError> {
+        {
+            let sess = self.session.read().await;
+            if sess.sessdata.is_empty() {
+                return Ok(UnreadCount::default());
+            }
+        }
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .get("https://api.bilibili.com/x/msgfeed/unread")
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        if check_api_code(&json).is_err() {
+            return Ok(UnreadCount::default());
+        }
+        Ok(parse_unread_count(&json))
+    }
+
+    /// Delete a single video from watch history.
+    pub async fn delete_history(&self, aid: i64) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v2/history/delete",
+            &[("kid", format!("archive_{}", aid)), ("csrf", csrf)],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Remove a single video from watch-later list.
+    pub async fn remove_watch_later(&self, aid: i64) -> Result<bool, NetError> {
+        let csrf = self.require_csrf().await?;
+        self.post_form_authed(
+            "https://api.bilibili.com/x/v2/history/toview/del",
+            &[("aid", aid.to_string()), ("csrf", csrf)],
+        )
+        .await?;
+        Ok(true)
+    }
+
+    /// Report playback progress heartbeat (skipped automatically in incognito or guest mode).
+    pub async fn report_heartbeat(
+        &self,
+        aid: i64,
+        cid: i64,
+        played_time_sec: i64,
+    ) -> Result<bool, NetError> {
+        if *self.incognito.read().await {
+            return Ok(false);
+        }
+        let csrf = {
+            let sess = self.session.read().await;
+            if sess.sessdata.is_empty() || sess.bili_jct.is_empty() {
+                return Ok(false);
+            }
+            sess.bili_jct.clone()
+        };
+        if aid <= 0 || cid <= 0 {
+            return Ok(false);
+        }
+        let _ = self
+            .post_form_authed(
+                "https://api.bilibili.com/x/click-interface/web/heartbeat",
+                &[
+                    ("aid", aid.to_string()),
+                    ("cid", cid.to_string()),
+                    ("played_time", played_time_sec.max(0).to_string()),
+                    ("type", "3".to_string()),
+                    ("play_type", "0".to_string()),
+                    ("csrf", csrf),
+                ],
+            )
+            .await;
         Ok(true)
     }
 
@@ -1919,8 +2199,14 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
         .as_array()
         .ok_or_else(|| NetError::Invalid("missing live playurl stream".into()))?;
 
-    let mut hls_urls: Vec<String> = Vec::new();
+    let is_portrait = json["data"]["is_portrait"].as_bool().unwrap_or(false)
+        || json["data"]["is_portrait"].as_i64().unwrap_or(0) == 1;
+
+    // Priority: 1. HLS fMP4 (low-latency + high-quality) -> 2. HLS TS -> 3. HTTP FLV
+    let mut hls_fmp4_urls: Vec<String> = Vec::new();
+    let mut hls_ts_urls: Vec<String> = Vec::new();
     let mut flv_urls: Vec<String> = Vec::new();
+    let mut accept_qn: Vec<i32> = Vec::new();
     let mut current_qn = req_qn;
 
     for stream in streams {
@@ -1930,12 +2216,24 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
             continue;
         };
         for fmt in formats {
+            let fmt_name = fmt["format_name"].as_str().unwrap_or("");
+            let is_fmp4 = fmt_name == "fmp4";
             let Some(codecs) = fmt["codec"].as_array() else {
                 continue;
             };
             for codec in codecs {
                 if let Some(q) = codec["current_qn"].as_i64() {
                     current_qn = q as i32;
+                }
+                if let Some(arr) = codec["accept_qn"].as_array() {
+                    for v in arr {
+                        if let Some(q) = v.as_i64() {
+                            let qi = q as i32;
+                            if !accept_qn.contains(&qi) {
+                                accept_qn.push(qi);
+                            }
+                        }
+                    }
                 }
                 let base_url = codec["base_url"].as_str().unwrap_or("");
                 if base_url.is_empty() {
@@ -1952,7 +2250,11 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
                     }
                     let full = format!("{}{}{}", host, base_url, extra);
                     if is_hls_proto || base_url.contains(".m3u8") {
-                        hls_urls.push(full);
+                        if is_fmp4 {
+                            hls_fmp4_urls.push(full);
+                        } else {
+                            hls_ts_urls.push(full);
+                        }
                     } else {
                         flv_urls.push(full);
                     }
@@ -1961,8 +2263,16 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
         }
     }
 
-    let (is_hls, mut chosen) = if !hls_urls.is_empty() {
-        (true, hls_urls)
+    accept_qn.sort_by(|a, b| b.cmp(a));
+    if accept_qn.is_empty() {
+        accept_qn = vec![10000, 400, 250, 150];
+    }
+
+    let mut ordered_hls = hls_fmp4_urls;
+    ordered_hls.extend(hls_ts_urls);
+
+    let (is_hls, mut chosen) = if !ordered_hls.is_empty() {
+        (true, ordered_hls)
     } else if !flv_urls.is_empty() {
         (false, flv_urls)
     } else {
@@ -1975,8 +2285,10 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
         play_url,
         backup_urls: chosen,
         is_hls,
+        is_portrait,
         qn: current_qn,
-        referer: "https://live.bilibili.com/".to_string(),
+        accept_qn,
+        referer: format!("https://live.bilibili.com/{}", room_id),
         user_agent: DEFAULT_UA.to_string(),
     })
 }
@@ -2015,6 +2327,164 @@ fn parse_dash_track(v: &Value) -> Option<DashMediaTrack> {
             .unwrap_or("")
             .to_string(),
     })
+}
+
+fn parse_hot_search_items(json: &Value) -> Vec<HotSearchItem> {
+    let arr = json["list"]
+        .as_array()
+        .or_else(|| json["data"]["trending"]["list"].as_array());
+    arr.map(|list| {
+        list.iter()
+            .filter_map(|v| {
+                let keyword = v["keyword"].as_str().unwrap_or("").trim().to_string();
+                if keyword.is_empty() {
+                    return None;
+                }
+                let show_name = v["show_name"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(&keyword)
+                    .to_string();
+                let icon = normalize_url(v["icon"].as_str().unwrap_or(""));
+                Some(HotSearchItem {
+                    keyword,
+                    show_name,
+                    icon,
+                })
+            })
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn parse_sub_replies_page(json: &Value, pn: i32, ps: i32) -> ReplyPage {
+    let items: Vec<ReplyItem> = json["data"]["replies"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|r| ReplyItem {
+                    rpid: r["rpid"].as_i64().unwrap_or(0),
+                    uname: r["member"]["uname"].as_str().unwrap_or("用户").to_string(),
+                    avatar: normalize_url(r["member"]["avatar"].as_str().unwrap_or("")),
+                    message: r["content"]["message"].as_str().unwrap_or("").to_string(),
+                    like: r["like"].as_i64().unwrap_or(0),
+                    ctime: r["ctime"].as_i64().unwrap_or(0),
+                    rcount: r["rcount"].as_i64().unwrap_or(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = json["data"]["page"]["count"].as_i64().unwrap_or(0);
+    let loaded = (pn as i64) * (ps as i64);
+    let is_end = items.is_empty() || (count > 0 && loaded >= count) || (items.len() as i32) < ps;
+    let next_offset = if is_end {
+        String::new()
+    } else {
+        (pn + 1).to_string()
+    };
+    ReplyPage {
+        items,
+        next_offset,
+        is_end,
+    }
+}
+
+fn parse_user_card_info(json: &Value, fallback_mid: i64) -> UserCardInfo {
+    let d = &json["data"];
+    let c = &d["card"];
+    let mid = c["mid"]
+        .as_str()
+        .and_then(|s| s.parse::<i64>().ok())
+        .or_else(|| c["mid"].as_i64())
+        .unwrap_or(fallback_mid);
+    UserCardInfo {
+        mid,
+        name: c["name"].as_str().unwrap_or("UP主").to_string(),
+        face: normalize_url(c["face"].as_str().unwrap_or("")),
+        sign: c["sign"].as_str().unwrap_or("").to_string(),
+        level: c["level_info"]["current_level"].as_i64().unwrap_or(0) as i32,
+        fans: d["follower"]
+            .as_i64()
+            .or_else(|| c["fans"].as_i64())
+            .unwrap_or(0),
+        attention: c["attention"]
+            .as_i64()
+            .or_else(|| c["friend"].as_i64())
+            .unwrap_or(0),
+        archive_count: d["archive_count"].as_i64().unwrap_or(0),
+        like_num: d["like_num"].as_i64().unwrap_or(0),
+        following: d["following"].as_bool().unwrap_or(false),
+    }
+}
+
+fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
+    json["data"]["list"]["vlist"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| {
+                    let bvid = v["bvid"].as_str().unwrap_or("").to_string();
+                    if bvid.is_empty() {
+                        return None;
+                    }
+                    Some(VideoCard {
+                        bvid,
+                        aid: v["aid"].as_i64().unwrap_or(0),
+                        cid: 0,
+                        title: v["title"].as_str().unwrap_or("").to_string(),
+                        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
+                        owner_name: v["author"].as_str().unwrap_or("").to_string(),
+                        owner_mid: v["mid"].as_i64().unwrap_or(0),
+                        owner_face: String::new(),
+                        duration: parse_duration_str(v["length"].as_str().unwrap_or("0:00")),
+                        view: v["play"]
+                            .as_i64()
+                            .unwrap_or_else(|| parse_count_text(v["play"].as_str().unwrap_or("0"))),
+                        danmaku: v["video_review"].as_i64().unwrap_or(0),
+                        pubdate: v["created"].as_i64().unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_relation_users(json: &Value) -> Vec<RelationUser> {
+    json["data"]["list"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|u| {
+                    let mid = u["mid"].as_i64()?;
+                    if mid <= 0 {
+                        return None;
+                    }
+                    Some(RelationUser {
+                        mid,
+                        uname: u["uname"].as_str().unwrap_or("用户").to_string(),
+                        face: normalize_url(u["face"].as_str().unwrap_or("")),
+                        sign: u["sign"].as_str().unwrap_or("").to_string(),
+                        attribute: u["attribute"].as_i64().unwrap_or(0) as i32,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_unread_count(json: &Value) -> UnreadCount {
+    let d = &json["data"];
+    let reply = d["reply"].as_i64().unwrap_or(0).max(0);
+    let at = d["at"].as_i64().unwrap_or(0).max(0);
+    let like = d["like"].as_i64().unwrap_or(0).max(0);
+    let sys_msg = d["sys_msg"].as_i64().unwrap_or(0).max(0);
+    UnreadCount {
+        reply,
+        at,
+        like,
+        sys_msg,
+        total: reply + at + like + sys_msg,
+    }
 }
 
 #[cfg(test)]
@@ -2145,5 +2615,118 @@ mod tests {
         client.set_session(sess).await;
         client.set_incognito(true).await;
         assert_eq!(client.require_csrf().await.expect("csrf"), "j");
+    }
+
+    #[test]
+    fn parse_piliplus_parity_models_work() {
+        let hot = serde_json::json!({
+            "list": [
+                { "keyword": "Rust", "show_name": "Rust 2026", "icon": "//i0.hdslb.com/hot.png" },
+                { "keyword": "", "show_name": "skip" }
+            ]
+        });
+        let hot_items = parse_hot_search_items(&hot);
+        assert_eq!(hot_items.len(), 1);
+        assert_eq!(hot_items[0].keyword, "Rust");
+        assert_eq!(hot_items[0].show_name, "Rust 2026");
+
+        let card_json = serde_json::json!({
+            "data": {
+                "following": true,
+                "archive_count": 88,
+                "follower": 123456,
+                "like_num": 999999,
+                "card": {
+                    "mid": "42",
+                    "name": "极客湾",
+                    "face": "//a.jpg",
+                    "sign": "硬核评测",
+                    "attention": 15,
+                    "level_info": { "current_level": 6 }
+                }
+            }
+        });
+        let card = parse_user_card_info(&card_json, 42);
+        assert_eq!(card.mid, 42);
+        assert_eq!(card.name, "极客湾");
+        assert_eq!(card.level, 6);
+        assert_eq!(card.fans, 123456);
+        assert!(card.following);
+
+        let space_json = serde_json::json!({
+            "data": {
+                "list": {
+                    "vlist": [{
+                        "bvid": "BV1ab411c7mD",
+                        "aid": 555,
+                        "title": "评测",
+                        "pic": "//p.jpg",
+                        "author": "极客湾",
+                        "mid": 42,
+                        "length": "15:20",
+                        "play": 88888,
+                        "video_review": 321,
+                        "created": 1700000000
+                    }]
+                }
+            }
+        });
+        let vids = parse_space_videos(&space_json);
+        assert_eq!(vids.len(), 1);
+        assert_eq!(vids[0].duration, 920);
+        assert_eq!(vids[0].view, 88888);
+
+        let rel_json = serde_json::json!({
+            "data": {
+                "list": [{
+                    "mid": 77,
+                    "uname": "测试粉丝",
+                    "face": "//f.jpg",
+                    "sign": "你好",
+                    "attribute": 6
+                }]
+            }
+        });
+        let rels = parse_relation_users(&rel_json);
+        assert_eq!(rels.len(), 1);
+        assert_eq!(rels[0].attribute, 6);
+
+        let unread_json = serde_json::json!({
+            "data": { "reply": 3, "at": 1, "like": 10, "sys_msg": 2 }
+        });
+        let unread = parse_unread_count(&unread_json);
+        assert_eq!(unread.total, 16);
+
+        let sub_json = serde_json::json!({
+            "data": {
+                "page": { "count": 25 },
+                "replies": [{
+                    "rpid": 101,
+                    "like": 5,
+                    "ctime": 1700000001,
+                    "rcount": 0,
+                    "member": { "uname": "Bob", "avatar": "//b.jpg" },
+                    "content": { "message": "回复楼中楼" }
+                }]
+            }
+        });
+        let sub = parse_sub_replies_page(&sub_json, 1, 1);
+        assert_eq!(sub.items.len(), 1);
+        assert!(!sub.is_end);
+        assert_eq!(sub.next_offset, "2");
+    }
+
+    #[tokio::test]
+    async fn report_heartbeat_skips_in_incognito() {
+        let client = BiliClient::new().expect("client");
+        client
+            .set_session(AccountSession {
+                sessdata: "s".into(),
+                bili_jct: "j".into(),
+                ..Default::default()
+            })
+            .await;
+        client.set_incognito(true).await;
+        assert!(!client.report_heartbeat(123, 456, 30).await.expect("incognito skip"));
     }
 }

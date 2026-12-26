@@ -37,6 +37,10 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         void onVideoFocused(BiliModels.VideoCard card, int position);
     }
 
+    public interface OnVideoLongClickListener {
+        void onVideoLongClick(BiliModels.VideoCard card, int position);
+    }
+
     private static final int[] AVATAR_COLORS = {
             0xFF2563EB, 0xFFDB2777, 0xFF7C3AED, 0xFF059669, 0xFF0284C7, 0xFFD97706
     };
@@ -46,6 +50,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     private final OnVideoClickListener clickListener;
     private final CardStyle style;
     private OnVideoFocusListener focusListener;
+    private OnVideoLongClickListener longClickListener;
 
     public VideoCardAdapter(OnVideoClickListener listener, CardStyle style) {
         this.clickListener = listener;
@@ -58,6 +63,33 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
 
     public void setOnVideoFocusListener(OnVideoFocusListener listener) {
         this.focusListener = listener;
+    }
+
+    public void setOnVideoLongClickListener(OnVideoLongClickListener listener) {
+        this.longClickListener = listener;
+    }
+
+    public void removeByBvid(String bvid) {
+        if (bvid == null || bvid.isEmpty()) return;
+        for (int i = 0; i < items.size(); i++) {
+            if (bvid.equals(items.get(i).bvid)) {
+                items.remove(i);
+                notifyItemRemoved(i);
+                return;
+            }
+        }
+    }
+
+    public void removeByMid(long mid) {
+        if (mid <= 0) return;
+        boolean changed = false;
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (items.get(i).ownerMid == mid) {
+                items.remove(i);
+                changed = true;
+            }
+        }
+        if (changed) notifyDataSetChanged();
     }
 
     public void setItems(List<BiliModels.VideoCard> list) {
@@ -141,6 +173,14 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
 
         h.itemView.setOnClickListener(v -> {
             if (clickListener != null) clickListener.onVideoClick(card);
+        });
+        h.itemView.setOnLongClickListener(v -> {
+            if (longClickListener != null) {
+                int pos = h.getBindingAdapterPosition();
+                longClickListener.onVideoLongClick(card, pos);
+                return true;
+            }
+            return false;
         });
 
         if (style == CardStyle.TV_SWIMLANE) {

@@ -141,7 +141,9 @@ public final class BiliModels {
         public String playUrl = "";
         public final List<String> backupUrls = new ArrayList<>();
         public boolean isHls;
+        public boolean isPortrait;
         public int qn;
+        public final List<Integer> acceptQn = new ArrayList<>();
         public String referer = "https://live.bilibili.com/";
         public String userAgent = "Mozilla/5.0";
     }
@@ -211,5 +213,40 @@ public final class BiliModels {
         public long durationMs;
         public boolean danmakuEnabled = true;
         public int qn = 80;
+    }
+
+    public static final class UserCardInfo {
+        public long mid;
+        public String name = "";
+        public String face = "";
+        public String sign = "";
+        public int level;
+        public long fans;
+        public long attention;
+        public long archiveCount;
+        public long likeNum;
+        public boolean following;
+    }
+
+    public static final class RelationUser {
+        public long mid;
+        public String uname = "";
+        public String face = "";
+        public String sign = "";
+        public int attribute;
+    }
+
+    public static final class HotSearchItem {
+        public String keyword = "";
+        public String showName = "";
+        public String icon = "";
+    }
+
+    public static final class UnreadCount {
+        public long reply;
+        public long at;
+        public long like;
+        public long sysMsg;
+        public long total;
     }
 }

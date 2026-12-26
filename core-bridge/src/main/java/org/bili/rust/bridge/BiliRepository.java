@@ -158,8 +158,12 @@ public final class BiliRepository {
     }
 
     public void getReplies(long aid, String nextOffset, Callback<BiliModels.ReplyPage> cb) {
+        getReplies(aid, nextOffset, 3, cb);
+    }
+
+    public void getReplies(long aid, String nextOffset, int mode, Callback<BiliModels.ReplyPage> cb) {
         final String off = nextOffset != null ? nextOffset : "";
-        runAsync(() -> parseReplyPage((JSONObject) unwrapData(BiliNative.nativeGetReplies(aid, off))), cb);
+        runAsync(() -> parseReplyPage((JSONObject) unwrapData(BiliNative.nativeGetRepliesSorted(aid, off, mode))), cb);
     }
 
     public void getHistory(int ps, Callback<List<BiliModels.VideoCard>> cb) {
@@ -231,6 +235,54 @@ public final class BiliRepository {
 
     public void getMessageFeed(String kind, Callback<List<BiliModels.MessageItem>> cb) {
         runAsync(() -> parseMessageItems((JSONArray) unwrapData(BiliNative.nativeGetMessageFeed(kind))), cb);
+    }
+
+    public void searchVideosOrdered(String keyword, int page, String order, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeSearchVideosOrdered(keyword, page, order))), cb);
+    }
+
+    public void getHotSearch(Callback<List<BiliModels.HotSearchItem>> cb) {
+        runAsync(() -> parseHotSearch((JSONArray) unwrapData(BiliNative.nativeGetHotSearch())), cb);
+    }
+
+    public void getSubReplies(long aid, long root, int pn, int ps, Callback<BiliModels.ReplyPage> cb) {
+        runAsync(() -> parseReplyPage((JSONObject) unwrapData(BiliNative.nativeGetSubReplies(aid, root, pn, ps))), cb);
+    }
+
+    public void getUserCard(long mid, Callback<BiliModels.UserCardInfo> cb) {
+        runAsync(() -> parseUserCard((JSONObject) unwrapData(BiliNative.nativeGetUserCard(mid))), cb);
+    }
+
+    public void getUserVideos(long mid, int pn, int ps, Callback<List<BiliModels.VideoCard>> cb) {
+        runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetUserVideos(mid, pn, ps))), cb);
+    }
+
+    public void modifyRelation(long fid, int act, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeModifyRelation(fid, act))), cb);
+    }
+
+    public void getRelations(long mid, String kind, int pn, int ps, Callback<List<BiliModels.RelationUser>> cb) {
+        runAsync(() -> parseRelationUsers((JSONArray) unwrapData(BiliNative.nativeGetRelations(mid, kind, pn, ps))), cb);
+    }
+
+    public void getUnreadCount(Callback<BiliModels.UnreadCount> cb) {
+        runAsync(() -> parseUnreadCount((JSONObject) unwrapData(BiliNative.nativeGetUnreadCount())), cb);
+    }
+
+    public void deleteHistory(long aid, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeDeleteHistory(aid))), cb);
+    }
+
+    public void removeWatchLater(long aid, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeRemoveWatchLater(aid))), cb);
+    }
+
+    public void reportHeartbeat(long aid, long cid, long playedTimeSec) {
+        executor.execute(() -> {
+            try {
+                BiliNative.nativeReportHeartbeat(aid, cid, playedTimeSec);
+            } catch (Throwable ignored) {}
+        });
     }
 
     public void getSponsorSegments(String bvid, Callback<List<BiliModels.SponsorSegment>> cb) {
@@ -635,7 +687,15 @@ public final class BiliRepository {
         info.roomId = o.optLong("room_id");
         info.playUrl = o.optString("play_url", "");
         info.isHls = o.optBoolean("is_hls", false);
+        info.isPortrait = o.optBoolean("is_portrait", false);
         info.qn = o.optInt("qn", 10000);
+        JSONArray qnArr = o.optJSONArray("accept_qn");
+        if (qnArr != null) {
+            for (int i = 0; i < qnArr.length(); i++) {
+                int q = qnArr.optInt(i, 0);
+                if (q > 0) info.acceptQn.add(q);
+            }
+        }
         info.referer = o.optString("referer", "https://live.bilibili.com/");
         info.userAgent = o.optString("user_agent", "Mozilla/5.0");
         JSONArray backups = o.optJSONArray("backup_urls");
@@ -676,5 +736,62 @@ public final class BiliRepository {
             out.add(s);
         }
         return out;
+    }
+
+    private static List<BiliModels.HotSearchItem> parseHotSearch(JSONArray arr) throws Exception {
+        List<BiliModels.HotSearchItem> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.HotSearchItem h = new BiliModels.HotSearchItem();
+            h.keyword = o.optString("keyword", "");
+            h.showName = o.optString("show_name", h.keyword);
+            h.icon = o.optString("icon", "");
+            if (!h.keyword.isEmpty()) out.add(h);
+        }
+        return out;
+    }
+
+    private static BiliModels.UserCardInfo parseUserCard(JSONObject o) {
+        BiliModels.UserCardInfo u = new BiliModels.UserCardInfo();
+        if (o == null) return u;
+        u.mid = o.optLong("mid");
+        u.name = o.optString("name", "UP主");
+        u.face = o.optString("face", "");
+        u.sign = o.optString("sign", "");
+        u.level = o.optInt("level", 0);
+        u.fans = o.optLong("fans", 0);
+        u.attention = o.optLong("attention", 0);
+        u.archiveCount = o.optLong("archive_count", 0);
+        u.likeNum = o.optLong("like_num", 0);
+        u.following = o.optBoolean("following", false);
+        return u;
+    }
+
+    private static List<BiliModels.RelationUser> parseRelationUsers(JSONArray arr) throws Exception {
+        List<BiliModels.RelationUser> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.RelationUser r = new BiliModels.RelationUser();
+            r.mid = o.optLong("mid");
+            r.uname = o.optString("uname", "用户");
+            r.face = o.optString("face", "");
+            r.sign = o.optString("sign", "");
+            r.attribute = o.optInt("attribute", 0);
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static BiliModels.UnreadCount parseUnreadCount(JSONObject o) {
+        BiliModels.UnreadCount c = new BiliModels.UnreadCount();
+        if (o == null) return c;
+        c.reply = o.optLong("reply", 0);
+        c.at = o.optLong("at", 0);
+        c.like = o.optLong("like", 0);
+        c.sysMsg = o.optLong("sys_msg", 0);
+        c.total = o.optLong("total", c.reply + c.at + c.like + c.sysMsg);
+        return c;
     }
 }

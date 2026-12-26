@@ -65,7 +65,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private AspectRatioFrameLayout tabletPlayerContainer;
     private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
     private View infoPane;
-    private TextView tvTitle, tvStats, tvDesc, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies, tabReplies, tabRelated, tabInfo;
+    private TextView tvTitle, tvStats, tvDesc, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies, tabReplies, tabRelated, tabInfo, btnSortHot, btnSortNew;
+    private int replySortMode = 3; // 3=最热门, 2=最新
     private boolean bgAudioEnabled = false;
 
     private String bvid = "";
@@ -73,6 +74,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private long currentAid = 0;
     private long currentCid = 0;
     private int currentQn = 80;
+    private int currentLiveQn = 10000;
+    private String currentLiveUname = "";
+    private BiliModels.LiveStreamInfo lastLiveStream;
     private int currentAudioId = 0;
     private float currentSpeed = 1.0f;
     private String replyNextOffset = "";
@@ -147,6 +151,25 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         tabReplies = findViewById(R.id.tab_replies);
         tabRelated = findViewById(R.id.tab_related);
         tabInfo = findViewById(R.id.tab_info);
+        btnSortHot = findViewById(R.id.btn_sort_hot);
+        btnSortNew = findViewById(R.id.btn_sort_new);
+        if (btnSortHot != null) {
+            btnSortHot.setOnClickListener(v -> {
+                if (replySortMode == 3) return;
+                replySortMode = 3;
+                updateReplySortPills();
+                if (currentAid > 0) loadReplies(currentAid, "", false);
+            });
+        }
+        if (btnSortNew != null) {
+            btnSortNew.setOnClickListener(v -> {
+                if (replySortMode == 2) return;
+                replySortMode = 2;
+                updateReplySortPills();
+                if (currentAid > 0) loadReplies(currentAid, "", false);
+            });
+        }
+        updateReplySortPills();
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
         heatmapView.setVisibility(View.GONE);
@@ -190,11 +213,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             tvStats.setTextSize(14.5f);
         }
         if (liveRoomId > 0) {
-            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_danmaku_toggle, R.id.btn_quality, R.id.btn_speed};
+            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_danmaku_toggle, R.id.btn_send_danmaku, R.id.btn_jump_time, R.id.btn_speed};
             for (int id : vodOnly) {
                 View v = findViewById(id);
                 if (v != null) v.setVisibility(View.GONE);
             }
+            btnQuality.setText("原画");
         }
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
@@ -242,6 +266,13 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
         });
         replyAdapter.setOnReplyActionListener(item -> openWriteReplyDialog(item));
+        replyAdapter.setOnSubReplyClickListener(item ->
+                org.bili.rust.ui.SubReplySheetDialog.show(this, currentAid, item, (targetMs, label) -> {
+                    if (controller != null && liveRoomId <= 0) {
+                        controller.seekTo(targetMs);
+                        Toast.makeText(TabletPlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
+                    }
+                }));
         View btnWriteReply = findViewById(R.id.btn_write_reply);
         if (btnWriteReply != null) {
             btnWriteReply.setOnClickListener(v -> openWriteReplyDialog(null));
@@ -577,7 +608,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         });
         btnQuality.setOnClickListener(v -> {
             if (liveRoomId > 0) {
-                Toast.makeText(this, "直播当前使用最高可用画质", Toast.LENGTH_SHORT).show();
+                showLiveQualityPicker();
                 return;
             }
             String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
@@ -636,7 +667,17 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             return true;
         });
         findViewById(R.id.btn_gesture_help).setOnClickListener(v -> {
-            String[] more = {"发送弹幕", "分享视频", "一键三连（赞+2币+藏）", "加入稍后再看", "自由悬浮窗权限设置", "手势操作说明"};
+            String[] more = {
+                    "发送弹幕",
+                    "分享视频",
+                    "一键三连（赞+2币+藏）",
+                    "加入稍后再看",
+                    "定时关闭（睡眠定时）",
+                    "切换画面比例（适应/裁剪/拉伸）",
+                    "进入 UP 主空间",
+                    "自由悬浮窗权限设置",
+                    "手势操作说明"
+            };
             new AlertDialog.Builder(this).setTitle("更多操作").setItems(more, (d, which) -> {
                 if (which == 0) {
                     openSendDanmakuDialog();
@@ -657,12 +698,73 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         @Override public void onError(String message) { Toast.makeText(TabletPlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
                     });
                 } else if (which == 4) {
-                    requestOverlayPermission();
+                    showSleepTimerDialog();
                 } else if (which == 5) {
+                    cycleAspectRatioMode();
+                } else if (which == 6) {
+                    openUpSpace();
+                } else if (which == 7) {
+                    requestOverlayPermission();
+                } else if (which == 8) {
                     gestureOverlay.showOnboardingGuide(() -> prefs.setHasSeenGestureGuide(true));
                 }
             }).show();
         });
+    }
+
+    private long currentOwnerMid = 0;
+    private String currentOwnerName = "";
+    private String currentOwnerFace = "";
+    private int currentResizeModeIdx = 0;
+    private final android.os.Handler sleepHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable sleepRunnable;
+
+    private void openUpSpace() {
+        if (currentOwnerMid <= 0) {
+            Toast.makeText(this, "正在获取 UP 主信息...", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        org.bili.rust.ui.UpSpaceDialog.show(this, currentOwnerMid, currentOwnerName, currentOwnerFace, card -> {
+            Intent ni = new Intent(this, TabletPlayerActivity.class);
+            ni.putExtra("bvid", card.bvid);
+            ni.putExtra("title", card.title);
+            startActivity(ni);
+            finish();
+        });
+    }
+
+    private void showSleepTimerDialog() {
+        String[] labels = {"关闭定时", "15 分钟后暂停", "30 分钟后暂停", "60 分钟后暂停"};
+        int[] mins = {0, 15, 30, 60};
+        new AlertDialog.Builder(this).setTitle("定时关闭").setItems(labels, (d, which) -> {
+            if (sleepRunnable != null) {
+                sleepHandler.removeCallbacks(sleepRunnable);
+                sleepRunnable = null;
+            }
+            int m = mins[which];
+            if (m <= 0) {
+                Toast.makeText(this, "已关闭定时暂停", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            sleepRunnable = () -> {
+                if (controller != null) controller.pause();
+                Toast.makeText(this, "定时时间到，已自动暂停播放", Toast.LENGTH_LONG).show();
+            };
+            sleepHandler.postDelayed(sleepRunnable, m * 60_000L);
+            Toast.makeText(this, "已设置 " + m + " 分钟后自动暂停", Toast.LENGTH_SHORT).show();
+        }).show();
+    }
+
+    private void cycleAspectRatioMode() {
+        int[] modes = {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+        };
+        String[] names = {"适应屏幕", "填充裁剪", "拉伸撑满"};
+        currentResizeModeIdx = (currentResizeModeIdx + 1) % modes.length;
+        playerView.setResizeMode(modes[currentResizeModeIdx]);
+        Toast.makeText(this, "画面比例：" + names[currentResizeModeIdx], Toast.LENGTH_SHORT).show();
     }
 
     private void openSendDanmakuDialog() {
@@ -781,11 +883,49 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 .show();
     }
 
+    private static String liveQnLabel(int qn) {
+        if (qn >= 20000) return "4K 原画";
+        if (qn >= 10000) return "原画";
+        if (qn >= 400) return "蓝光";
+        if (qn >= 250) return "超清";
+        if (qn >= 150) return "高清";
+        return "流畅";
+    }
+
+    private void showLiveQualityPicker() {
+        java.util.List<Integer> qns = (lastLiveStream != null && !lastLiveStream.acceptQn.isEmpty())
+                ? lastLiveStream.acceptQn
+                : java.util.Arrays.asList(10000, 400, 250, 150);
+        String[] labels = new String[qns.size()];
+        for (int i = 0; i < qns.size(); i++) {
+            int q = qns.get(i);
+            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? " ✓" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择直播清晰度")
+                .setItems(labels, (d, which) -> {
+                    currentLiveQn = qns.get(which);
+                    btnQuality.setText(liveQnLabel(currentLiveQn));
+                    loadLive(currentLiveUname);
+                    Toast.makeText(this, "已切换直播画质：" + liveQnLabel(currentLiveQn), Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void loadLive(String uname) {
-        tvStats.setText((uname != null ? uname + " · " : "") + "直播间 " + liveRoomId);
+        currentLiveUname = uname != null ? uname : "";
+        tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
         tvDesc.setText("正在直播 · 房间 " + liveRoomId);
-        repo.getLivePlayUrl(liveRoomId, 10000, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) { controller.playLiveStream(stream); }
+        repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+            @Override
+            public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                lastLiveStream = stream;
+                currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
+                btnQuality.setText(liveQnLabel(currentLiveQn));
+                playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                controller.playLiveStream(stream);
+            }
             @Override public void onError(String message) { Toast.makeText(TabletPlayerActivity.this, message, Toast.LENGTH_SHORT).show(); }
         });
     }
@@ -796,9 +936,13 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             public void onSuccess(BiliModels.VideoDetail detail) {
                 currentAid = detail.aid;
                 currentCid = detail.cid;
+                currentOwnerMid = detail.ownerMid;
+                currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
+                currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
                 tvTitle.setText(detail.title);
                 tvStats.setText(detail.ownerName + " · " + FormatUtils.formatCount(detail.view) + "次观看 · "
-                        + FormatUtils.formatCount(detail.danmaku) + "弹幕 · " + FormatUtils.formatCount(detail.like) + "赞");
+                        + FormatUtils.formatCount(detail.danmaku) + "弹幕 · " + FormatUtils.formatCount(detail.like) + "赞  ›");
+                tvStats.setOnClickListener(v -> openUpSpace());
                 tvDesc.setText(detail.desc != null && !detail.desc.isEmpty() ? detail.desc : "UP 主很懒，还没有填写简介");
                 controller.resetDanmakuSegments();
                 long savedPos = prefs.getVideoProgress(bvid);
@@ -868,9 +1012,23 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void updateReplySortPills() {
+        boolean isHot = (replySortMode == 3);
+        if (btnSortHot != null) {
+            btnSortHot.setBackgroundResource(isHot ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+            btnSortHot.setTextColor(isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortHot.setTypeface(null, isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+        if (btnSortNew != null) {
+            btnSortNew.setBackgroundResource(!isHot ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
+            btnSortNew.setTextColor(!isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortNew.setTypeface(null, !isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+    }
+
     private void loadReplies(long aid, String offset, boolean append) {
         loadingReplies = true;
-        repo.getReplies(aid, offset, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+        repo.getReplies(aid, offset, replySortMode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 loadingReplies = false;
@@ -1047,13 +1205,23 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             AudioKeepAliveService.start(this, tvTitle.getText().toString(), "听视频模式 · 省电纯音频",
                     controller, TabletPlayerActivity.class);
         } else {
-            if (bvid != null && !bvid.isEmpty()) prefs.saveVideoProgress(bvid, controller.getCurrentPosition());
+            if (bvid != null && !bvid.isEmpty()) {
+                long posMs = controller.getCurrentPosition();
+                prefs.saveVideoProgress(bvid, posMs);
+                if (currentAid > 0 && currentCid > 0 && posMs > 3000L) {
+                    repo.reportHeartbeat(currentAid, currentCid, posMs / 1000L);
+                }
+            }
             controller.pause();
         }
     }
 
     @Override
     protected void onDestroy() {
+        if (sleepRunnable != null) {
+            sleepHandler.removeCallbacks(sleepRunnable);
+            sleepRunnable = null;
+        }
         FloatingPlayerWindow.dismissActive();
         AudioKeepAliveService.stop(this);
         if (controller != null) controller.release();

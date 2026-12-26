@@ -374,7 +374,16 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (controller != null) controller.pause();
+        if (controller != null) {
+            if (bvid != null && !bvid.isEmpty() && liveRoomId <= 0) {
+                long posMs = controller.getCurrentPosition();
+                if (prefs != null) prefs.saveVideoProgress(bvid, posMs);
+                if (currentAid > 0 && currentCid > 0 && posMs > 3000L && repo != null) {
+                    repo.reportHeartbeat(currentAid, currentCid, posMs / 1000L);
+                }
+            }
+            controller.pause();
+        }
     }
 
     @Override
