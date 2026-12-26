@@ -23,8 +23,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/yt_surface_root"
-                android:elevation="2dp"
-                app:elevation="2dp">
+                android:elevation="0dp"
+                android:stateListAnimator="@null"
+                app:elevation="0dp"
+                app:liftOnScroll="false">
 
                 <!-- Scroll-linked Collapsing Top Bar -->
                 <LinearLayout
@@ -217,21 +219,15 @@
                             android:textColor="@color/cinema_text_primary"
                             android:textSize="12.5sp" />
 
-                        <TextView
+                        <ImageView
                             android:id="@+id/chip_refresh"
-                            android:layout_width="wrap_content"
+                            android:layout_width="34dp"
                             android:layout_height="34dp"
                             android:layout_marginStart="8dp"
                             android:background="@drawable/bg_chip_unselected"
                             android:contentDescription="换一批推荐"
-                            android:drawableStart="@drawable/ic_action_refresh"
-                            android:drawablePadding="5dp"
-                            android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="14dp"
-                            android:text="换一批"
-                            android:textColor="@color/bili_pink"
-                            android:textSize="12.5sp" />
+                            android:padding="7dp"
+                            android:src="@drawable/ic_action_refresh" />
                     </LinearLayout>
                 </HorizontalScrollView>
             </com.google.android.material.appbar.AppBarLayout>
