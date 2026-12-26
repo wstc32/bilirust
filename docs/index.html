@@ -105,6 +105,13 @@
     .sec-head h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 850; letter-spacing: -0.7px; margin-bottom: 10px; }
     .sec-head p { color: var(--muted); font-size: 15.5px; }
     .editions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .gallery { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; align-items: start; }
+    .shot { background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); }
+    .shot img { width: 100%; height: auto; display: block; }
+    .shot figcaption { padding: 12px 16px; font-size: 13px; font-weight: 700; color: var(--muted); }
+    .span-3 { grid-column: span 3; }
+    .span-6 { grid-column: span 6; }
+    .span-12 { grid-column: span 12; }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 22px;
       padding: 28px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px;
@@ -122,6 +129,7 @@
     footer { border-top: 1px solid var(--border); padding: 36px 0; text-align: center; font-size: 13.5px; color: var(--muted); }
     @media (max-width: 860px) {
       .editions, .bento { grid-template-columns: 1fr; }
+      .span-3, .span-6, .span-12 { grid-column: span 12; }
       .nav-links { display: none; }
     }
   </style>
@@ -202,6 +210,37 @@
               <li>护眼深色主题，夜间观影更舒适</li>
             </ul>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="preview">
+      <div class="container">
+        <div class="sec-head">
+          <h2>实机界面预览（游客模式）</h2>
+          <p>真实 Android 手机、平板与电视形态截图，所见即所得</p>
+        </div>
+        <div class="gallery">
+          <figure class="shot span-3">
+            <img src="screenshots/go-home.jpg" alt="BiliRust Go 手机首页" loading="lazy" />
+            <figcaption>BiliRust Go · 手机清爽首页</figcaption>
+          </figure>
+          <figure class="shot span-3">
+            <img src="screenshots/go-columns.jpg" alt="BiliRust Go 自定义网格列数" loading="lazy" />
+            <figcaption>BiliRust Go · 长按自定义列数</figcaption>
+          </figure>
+          <figure class="shot span-6">
+            <img src="screenshots/hd-home.jpg" alt="BiliRust HD 平板首页" loading="lazy" />
+            <figcaption>BiliRust HD · 平板多列无边框网格</figcaption>
+          </figure>
+          <figure class="shot span-6">
+            <img src="screenshots/hd-player.jpg" alt="BiliRust HD 双栏播放页" loading="lazy" />
+            <figcaption>BiliRust HD · 双栏播放与弹幕手势</figcaption>
+          </figure>
+          <figure class="shot span-6">
+            <img src="screenshots/tv-home.jpg" alt="BiliRust TV 电视首页" loading="lazy" />
+            <figcaption>BiliRust TV · 客厅影院大屏首页</figcaption>
+          </figure>
         </div>
       </div>
     </section>
