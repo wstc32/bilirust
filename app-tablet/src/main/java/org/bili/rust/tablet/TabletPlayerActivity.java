@@ -144,14 +144,18 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
         heatmapView.setVisibility(View.GONE);
-        View btnTabletFs = findViewById(R.id.btn_tablet_fullscreen);
+        View overlayBottomRight = findViewById(R.id.overlay_bottom_right);
+        TextView btnOverlayQuality = findViewById(R.id.btn_overlay_quality);
+        if (btnOverlayQuality != null) {
+            btnOverlayQuality.setOnClickListener(v -> btnQuality.performClick());
+        }
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
-            if (btnTabletFs != null) {
-                btnTabletFs.setVisibility(shown ? View.VISIBLE : View.GONE);
+            if (overlayBottomRight != null) {
+                overlayBottomRight.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
             if (miniProgressBar != null) {
                 miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
@@ -535,8 +539,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 public void onQualitySelected(int qn, String desc) {
                     currentQn = qn;
                     btnQuality.setText(desc);
-                    if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
-                    Toast.makeText(TabletPlayerActivity.this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                    TextView ovQ = findViewById(R.id.btn_overlay_quality);
+                    if (ovQ != null) ovQ.setText(desc);
+                    if (lastStream != null && hasDashTrack(lastStream, qn)) {
+                        lastStream.quality = qn;
+                        controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
+                        if (Math.abs(currentSpeed - 1.0f) > 0.01f) controller.setSpeed(currentSpeed);
+                    } else if (currentCid > 0) {
+                        fetchPlayUrl(currentCid, controller.getCurrentPosition());
+                    }
+                    Toast.makeText(TabletPlayerActivity.this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
                 }
                 @Override
                 public void onAudioSelected(int audioId, String desc) {
@@ -767,15 +779,26 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         });
     }
 
+    private static boolean hasDashTrack(BiliModels.PlayStreamInfo stream, int qn) {
+        if (stream == null || stream.dashVideos == null) return false;
+        for (BiliModels.DashTrack t : stream.dashVideos) {
+            if (t.id == qn) return true;
+        }
+        return false;
+    }
+
     private void fetchPlayUrl(long cid, long seekMs) {
         repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
                 lastStream = stream;
-                if (stream.quality > 0) {
-                    currentQn = stream.quality;
-                    btnQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
-                }
+                int effectiveQn = hasDashTrack(stream, currentQn) ? currentQn : (stream.quality > 0 ? stream.quality : currentQn);
+                currentQn = effectiveQn;
+                stream.quality = effectiveQn;
+                String desc = QualitySheetDialog.defaultQnDesc(effectiveQn);
+                btnQuality.setText(desc);
+                TextView ovQ = findViewById(R.id.btn_overlay_quality);
+                if (ovQ != null) ovQ.setText(desc);
                 controller.playStreamWithAudio(stream, seekMs, currentAudioId);
                 if (Math.abs(currentSpeed - 1.0f) > 0.01f) {
                     controller.setSpeed(currentSpeed);

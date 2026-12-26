@@ -36,7 +36,7 @@ jobs:
       - name: Set up Rust toolchain & Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
 
       - name: Cache Cargo & Gradle
         uses: actions/cache@v4
@@ -68,20 +68,27 @@ jobs:
           export AR_armv7_linux_androideabi="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$NDK_BIN/armv7a-linux-androideabi24-clang"
 
-          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang"
+          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android21-clang"
           export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android24-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android21-clang"
+
+          export CC_i686_linux_android="$NDK_BIN/i686-linux-android21-clang"
+          export AR_i686_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_I686_LINUX_ANDROID_LINKER="$NDK_BIN/i686-linux-android21-clang"
 
           cargo build --release -p bili-jni --target aarch64-linux-android
           cargo build --release -p bili-jni --target armv7-linux-androideabi
           cargo build --release -p bili-jni --target x86_64-linux-android
+          cargo build --release -p bili-jni --target i686-linux-android
 
           mkdir -p ../core-bridge/src/main/jniLibs/arm64-v8a
           mkdir -p ../core-bridge/src/main/jniLibs/armeabi-v7a
           mkdir -p ../core-bridge/src/main/jniLibs/x86_64
+          mkdir -p ../core-bridge/src/main/jniLibs/x86
           cp target/aarch64-linux-android/release/libbili_core.so ../core-bridge/src/main/jniLibs/arm64-v8a/
           cp target/armv7-linux-androideabi/release/libbili_core.so ../core-bridge/src/main/jniLibs/armeabi-v7a/
           cp target/x86_64-linux-android/release/libbili_core.so ../core-bridge/src/main/jniLibs/x86_64/
+          cp target/i686-linux-android/release/libbili_core.so ../core-bridge/src/main/jniLibs/x86/
 
       - name: Decode persistent release keystore (never lose signing key)
         id: signing
