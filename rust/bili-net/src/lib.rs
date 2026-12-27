@@ -3947,6 +3947,52 @@ fn parse_goods_card(dynamic: &Value) -> (String, String, String, String) {
     )
 }
 
+/// Opus body paragraphs (summary.paragraphs / desc.paragraphs): newer
+/// 图文 payloads carry the real body here while rich_text_nodes may be
+/// empty. Walk nodes in order collecting word/text/orig_text leaves;
+/// pic paragraphs contribute no text (images come from opus.pics).
+fn paragraphs_text(paragraphs: &Value) -> String {
+    fn walk(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(map) => {
+                for key in ["words", "orig_text", "text"] {
+                    if let Some(t) = map.get(key).and_then(|x| x.as_str()) {
+                        if !t.is_empty() && (key != "text" || map.contains_key("node_type")
+                            || map.contains_key("type")) {
+                            out.push_str(t);
+                            return;
+                        }
+                    }
+                }
+                for (k, child) in map {
+                    if k == "pic" || k == "pics" || k == "emoji" { continue; }
+                    walk(child, out);
+                }
+            }
+            Value::Array(arr) => for c in arr { walk(c, out); },
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    if let Some(arr) = paragraphs.as_array() {
+        for para in arr {
+            let before = out.len();
+            walk(para, &mut out);
+            if out.len() > before && !out.ends_with('\n') { out.push('\n'); }
+        }
+    }
+    out.trim().to_string()
+}
+
+fn body_segments(desc: &Value) -> Vec<RichSegment> {
+    let segs = dynamic_desc_segments(desc);
+    let para = paragraphs_text(&desc["paragraphs"]);
+    if para.chars().count() > segments_text(&segs).trim().chars().count() {
+        return segmentize_reply_message(&para, &Value::Null);
+    }
+    segs
+}
+
 fn dynamic_desc_segments(desc: &Value) -> Vec<RichSegment> {
     let segs = rich_segments_from_nodes(&desc["rich_text_nodes"]);
     if !segs.is_empty() {
@@ -4013,7 +4059,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let major = &dynamic["major"];
     let stat = &modules["module_stat"];
 
-    let mut segments = dynamic_desc_segments(&dynamic["desc"]);
+    let mut segments = body_segments(&dynamic["desc"]);
     let mut text = segments
         .iter()
         .map(|seg| seg.text.as_str())
@@ -4053,13 +4099,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             title = opus["title"].as_str().unwrap_or("").to_string();
         }
         {
-            let mut summary_segments =
-                rich_segments_from_nodes(&opus["summary"]["rich_text_nodes"]);
-            if summary_segments.is_empty() {
-                if let Some(t) = opus["summary"]["text"].as_str().filter(|t| !t.trim().is_empty()) {
-                    summary_segments = segmentize_reply_message(t, &Value::Null);
-                }
-            }
+            let mut summary_segments = body_segments(&opus["summary"]);
             segments = merge_body_segments(segments, summary_segments);
             text = segments_text(&segments);
         }
@@ -4090,9 +4130,12 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if let Some(c) = article["covers"].as_array().and_then(|a| a.first()).and_then(|c| c.as_str()) {
             article_cover = normalize_url(c);
         }
-        // Article body text is the summary, kept separate from 图文 text.
-        text = String::new();
-        segments = Vec::new();
+        // Article summary stays separate, but never clear an existing
+        // 图文/opus body: payloads carrying both used to lose all text.
+        if !opus.is_object() && segments_text(&segments).trim().is_empty() {
+            text = String::new();
+            segments = Vec::new();
+        }
         if let Some(covers) = article["covers"].as_array() {
             for c in covers {
                 if let Some(src) = c.as_str().filter(|s| !s.is_empty()) {
@@ -4193,7 +4236,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             title = String::new();
         }
     }
-    let body_kind = if article.is_object() {
+    let body_kind = if article.is_object() && !opus.is_object() {
         "article"
     } else if video.is_some() {
         "video"
@@ -4209,7 +4252,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         "text_only"
     }
     .to_string();
-    let is_article = article.is_object() || kind == "article";
+    let is_article = (article.is_object() && !opus.is_object()) || kind == "article";
     let is_paid = is_paid_payload(&major["archive"])
         || is_paid_payload(item)
         || is_paid_payload(dynamic)
@@ -5561,6 +5604,35 @@ mod tests {
         assert_eq!(ups[0].live_status, 1);
         assert_eq!(ups[0].live_room_id, 555);
         assert!(ups[0].has_update && ups[1].has_update);
+    }
+
+    #[test]
+    fn opus_paragraphs_only_body_text_kept() {
+        // Real shape: desc null, summary rich_text_nodes empty, body in
+        // summary.paragraphs word nodes, images in opus.pics.
+        let d = parse_dynamic_item(&serde_json::json!({
+            "id_str": "42", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {"desc": null, "major": {"opus": {
+                    "title": null,
+                    "summary": {"text": "", "rich_text_nodes": [], "paragraphs": [
+                        {"para_type": 1, "text": {"nodes": [
+                            {"node_type": 1, "word": {"words": "第一段文字"}},
+                            {"node_type": 1, "word": {"words": "继续"}}]}},
+                        {"para_type": 2, "pic": {"pics": [{"url": "//i0.hdslb.com/a.jpg"}]}},
+                        {"para_type": 1, "text": {"nodes": [
+                            {"node_type": 1, "word": {"words": "第二段"}}]}}
+                    ]},
+                    "pics": [{"url": "//i0.hdslb.com/a.jpg", "width": 800, "height": 600}]
+                }}}
+            }
+        }), 0).unwrap();
+        assert!(d.text.contains("第一段文字继续"), "text={:?}", d.text);
+        assert!(d.text.contains("第二段"), "text={:?}", d.text);
+        assert_eq!(d.images.len(), 1);
+        assert_eq!(d.body_kind, "text_image");
+        assert!(!d.is_article);
     }
 
     #[test]

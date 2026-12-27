@@ -49,6 +49,18 @@ public final class ThemeHelper {
         return ContextCompat.getColor(ctx, R.color.bili_pink);
     }
 
+    public static int textTertiary(Context ctx) {
+        return ContextCompat.getColor(ctx, R.color.cinema_text_tertiary);
+    }
+
+    public static int surface(Context ctx) {
+        return ContextCompat.getColor(ctx, R.color.cinema_surface_1);
+    }
+
+    public static int brandPinkSoft(Context ctx) {
+        return ContextCompat.getColor(ctx, R.color.bili_pink_translucent);
+    }
+
     public static int ctaText(Context ctx) {
         return ContextCompat.getColor(ctx, R.color.bili_cta_text);
     }

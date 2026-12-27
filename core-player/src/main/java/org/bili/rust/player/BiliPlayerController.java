@@ -872,6 +872,10 @@ public final class BiliPlayerController {
         return Math.max(0, player.getDuration());
     }
 
+    public boolean isEnded() {
+        return !released && player.getPlaybackState() == androidx.media3.common.Player.STATE_ENDED;
+    }
+
     public boolean isPlaying() {
         if (released) return false;
         return player.isPlaying();

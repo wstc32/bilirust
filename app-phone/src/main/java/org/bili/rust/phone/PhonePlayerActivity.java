@@ -2284,7 +2284,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
         // Playback guard: shrink/expand must never pause playback.
         if (controller != null) {
-            if (controller.isPlayWhenReady()) {
+            if (controller.isEnded()) {
+                // Ended: drag must shrink/scroll freely; never auto-replay
+                // (play() here fought the gesture and pushed content back).
+                stickyWasPlaying = false;
+            } else if (controller.isPlayWhenReady()) {
                 stickyWasPlaying = true;
             } else if (org.bili.rust.ui.PortraitStickyLogic.shouldResumePlayback(
                     stickyWasPlaying, false, collapsePx != lastStickyCollapsePx)) {

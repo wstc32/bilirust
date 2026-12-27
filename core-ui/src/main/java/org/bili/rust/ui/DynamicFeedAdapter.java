@@ -202,8 +202,21 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         BiliModels.DynamicItem item = items.get(position - 1);
         buildAuthorRow(ctx, root, item, false);
         buildBody(ctx, root, item, false);
-        root.setOnClickListener(v -> openDetail(item));
+        root.setOnClickListener(v -> openItem(item));
         root.addView(buildStatRow(ctx, item));
+    }
+
+    /** Video/live dynamics go straight to the player; 图文/专栏 to detail. */
+    private void openItem(BiliModels.DynamicItem item) {
+        if (item.video != null && videoListener != null) {
+            videoListener.onVideoClick(item.video);
+        } else if (item.liveRoomId > 0 && liveListener != null) {
+            liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+        } else if (item.forward != null && item.forward.video != null && videoListener != null) {
+            videoListener.onVideoClick(item.forward.video);
+        } else {
+            openDetail(item);
+        }
     }
 
     private void openDetail(BiliModels.DynamicItem item) {
@@ -776,7 +789,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         }
         buildBody(ctx, box, shallow, true);
         box.setClickable(true);
-        box.setOnClickListener(v -> openDetail(fwd));
+        box.setOnClickListener(v -> openItem(fwd));
         return box;
     }
 

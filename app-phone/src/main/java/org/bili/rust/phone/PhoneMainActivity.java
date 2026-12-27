@@ -375,17 +375,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         int cur = prefs.getTabColumns(tabKey);
         String[] labels = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
         int checked = Math.max(0, Math.min(5, cur));
-        new AlertDialog.Builder(this)
-                .setTitle(tabLabel + " · 自定义网格列数")
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+        org.bili.rust.ui.ChoiceSheetDialog.show(this, tabLabel + " · 网格列数", labels, checked, which -> {
                     prefs.setTabColumns(tabKey, which);
                     applyResponsiveFeedLayout(cachedVideos);
                     String msg = which == 0 ? tabLabel + "已恢复自动适配" : tabLabel + "已设为 " + which + " 列";
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-                    dialog.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
