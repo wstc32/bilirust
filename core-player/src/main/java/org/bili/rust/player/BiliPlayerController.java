@@ -511,6 +511,8 @@ public final class BiliPlayerController {
                     break;
             }
             activeFilterTier = tier;
+            android.util.Log.i("BiliRust", "Quality filter tier=" + tier
+                    + " source=" + lastSourceW + "x" + lastSourceH);
         } catch (Throwable ignored) {}
     }
 
