@@ -77,6 +77,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private View liveChatPane, cardCommentPreviewView;
     private org.bili.rust.ui.LiveChatAdapter liveChatAdapter;
     private boolean isFollowingUp = false;
+    private org.bili.rust.ui.LiveRoomChrome liveChrome;
     private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
     private int replySortMode = 3; // 3=最热门, 2=最新
     private View rootView;
@@ -357,6 +358,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
                 if (liveRoomId > 0 && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
+                    if (liveChrome != null) liveChrome.setPortrait(isPortraitLive, liveChatAdapter);
                     if (isPortrait) requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                     applyOrientationLayout();
                 } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
@@ -424,6 +426,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
             setupLiveDanmakuInput();
+            liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, playerContainer,
+                    liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
+                        @Override public void onBack() { finish(); }
+                        @Override public void onFollow() { toggleFollowUp(); }
+                        @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
+                        @Override public void onMiniWindow() { launchMiniWindow(); }
+                        @Override public void onFullscreen() { togglePhoneFullscreen(); }
+                    }, liveRoomId);
         }
 
         View commentHeader = findViewById(R.id.comment_preview_header);
@@ -1238,6 +1248,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onSuccess(Boolean data) {
                 if (isFinishing() || isDestroyed()) return;
                 isFollowingUp = !isFollowingUp;
+                if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
                 updateFollowButtonUi();
                 Toast.makeText(PhonePlayerActivity.this,
                         isFollowingUp ? "已关注 " + currentOwnerName : "已取消关注", Toast.LENGTH_SHORT).show();
@@ -1394,6 +1405,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 if (tvLiveChatBadge != null) {
                     tvLiveChatBadge.setText(info.liveStatus == 1 ? (info.areaName + " · 直播中") : "未开播");
                 }
+                if (info.isFollowing) isFollowingUp = true;
+                if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
                 if (info.uid > 0) syncFollowState(info.uid);
             }
             @Override public void onError(String message) {}
@@ -1408,6 +1421,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 btnQuality.setText(liveQnLabel(currentLiveQn));
                 if (stream.isPortrait && !isPortraitLive) {
                     isPortraitLive = true;
+                    if (liveChrome != null) liveChrome.setPortrait(true, liveChatAdapter);
                     requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                     applyOrientationLayout();
                 }

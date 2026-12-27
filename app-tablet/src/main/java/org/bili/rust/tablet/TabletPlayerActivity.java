@@ -68,6 +68,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private android.widget.ImageView ivUpAvatar;
     private TextView tvUpName, btnFollowUp;
     private boolean isFollowingUp = false;
+    private org.bili.rust.ui.LiveRoomChrome liveChrome;
     private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
     private LinearLayout rootPane;
     private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
@@ -430,6 +431,17 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
             setupLiveDanmakuInput();
+            liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, tabletPlayerContainer,
+                    liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
+                        @Override public void onBack() { finish(); }
+                        @Override public void onFollow() { toggleFollowUp(); }
+                        @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
+                        @Override public void onMiniWindow() { launchMiniWindow(); }
+                        @Override public void onFullscreen() { setTabletFullscreen(!isTabletFullscreen); }
+                    }, liveRoomId);
+            boolean portrait = getResources().getConfiguration().orientation
+                    == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+            if (liveChrome != null) liveChrome.setPortrait(portrait, liveChatAdapter);
         }
         showRightTab(0);
 
@@ -1255,6 +1267,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             public void onSuccess(Boolean data) {
                 if (isFinishing() || isDestroyed()) return;
                 isFollowingUp = !isFollowingUp;
+                if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
                 updateFollowButtonUi();
                 Toast.makeText(TabletPlayerActivity.this,
                         isFollowingUp ? "已关注 " + currentOwnerName : "已取消关注", Toast.LENGTH_SHORT).show();
@@ -1411,6 +1424,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         + FormatUtils.formatCount(info.fans) + "粉丝 · 房间 " + info.roomId);
                 tvDesc.setText("主播：" + anchor + "\n分区：" + info.areaName + "\n房间号：" + info.roomId
                         + "\n状态：" + (info.liveStatus == 1 ? "直播中" : "未开播"));
+                if (info.isFollowing) isFollowingUp = true;
+                if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
                 if (info.uid > 0) syncFollowState(info.uid);
             }
             @Override public void onError(String message) {}

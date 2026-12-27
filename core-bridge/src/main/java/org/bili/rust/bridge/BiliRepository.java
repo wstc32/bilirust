@@ -392,6 +392,20 @@ public final class BiliRepository {
         runAsync(() -> parseLiveDanmakuList((JSONArray) unwrapData(BiliNative.nativeGetLiveDanmakuHistory(roomId))), cb);
     }
 
+    /** Rust-parsed live WS event; null = dropped (paid/commerce/unknown). */
+    public static BiliModels.LiveDanmakuMsg parseLiveDanmakuEvent(String rawJson) {
+        try {
+            Object data = unwrapData(BiliNative.nativeParseLiveDanmakuEvent(rawJson));
+            if (!(data instanceof JSONObject)) return null;
+            JSONArray wrap = new JSONArray();
+            wrap.put((JSONObject) data);
+            List<BiliModels.LiveDanmakuMsg> list = parseLiveDanmakuList(wrap);
+            return list.isEmpty() ? null : list.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public void sendLiveDanmaku(long roomId, String msg, Callback<Boolean> cb) {
         runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendLiveDanmaku(roomId, msg))), cb);
     }
@@ -1106,6 +1120,8 @@ public final class BiliRepository {
         info.uname = o.optString("uname", "");
         info.face = o.optString("face", "");
         info.fans = o.optLong("fans");
+        info.likeCount = o.optLong("like_count");
+        info.isFollowing = o.optBoolean("is_following", false);
         return info;
     }
 
@@ -1121,6 +1137,10 @@ public final class BiliRepository {
             m.timeline = o.optString("timeline", "");
             m.medalName = o.optString("medal_name", "");
             m.medalLevel = o.optInt("medal_level", 0);
+            m.kind = o.optString("kind", "danmu");
+            m.userLevel = o.optInt("user_level", 0);
+            m.isAdmin = o.optBoolean("is_admin", false);
+            m.medalColor = o.optLong("medal_color", 0);
             out.add(m);
         }
         return out;

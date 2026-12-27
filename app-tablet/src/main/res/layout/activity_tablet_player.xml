@@ -665,7 +665,7 @@
                             android:layout_height="42dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_search_pill"
-                            android:hint="发一条友善的直播弹幕..."
+                            android:hint="弹幕支持下~"
                             android:imeOptions="actionSend"
                             android:inputType="text"
                             android:maxLength="30"

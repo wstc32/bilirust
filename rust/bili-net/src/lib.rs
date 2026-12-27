@@ -493,9 +493,14 @@ pub struct LiveRoomInfo {
     pub uname: String,
     pub face: String,
     pub fans: i64,
+    /// Anchor like count when the API reports it; 0 = hide.
+    #[serde(default)]
+    pub like_count: i64,
+    #[serde(default)]
+    pub is_following: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LiveDanmakuMsg {
     pub uid: i64,
     pub uname: String,
@@ -503,6 +508,18 @@ pub struct LiveDanmakuMsg {
     pub timeline: String,
     pub medal_name: String,
     pub medal_level: i32,
+    /// danmu | enter | follow | share
+    #[serde(default)]
+    pub kind: String,
+    /// User level (UL) from info[4][0]; 0 = hide badge.
+    #[serde(default)]
+    pub user_level: i32,
+    /// Room admin （房管） from info[2][2].
+    #[serde(default)]
+    pub is_admin: bool,
+    /// Fan medal colour (info[3][4] int); 0 = default.
+    #[serde(default)]
+    pub medal_color: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1724,6 +1741,18 @@ impl BiliClient {
             uname: base["uname"].as_str().unwrap_or("").to_string(),
             face: normalize_url(base["face"].as_str().unwrap_or("")),
             fans: rel["attention"].as_i64().unwrap_or(0),
+            like_count: [
+                value_i64(&ri["like_info"]["total_likes"]),
+                value_i64(&ri["like_info"]["like_count"]),
+                value_i64(&ri["like_count"]),
+                value_i64(&json["data"]["like_info"]["total_likes"]),
+            ]
+            .into_iter()
+            .find(|n| *n > 0)
+            .unwrap_or(0),
+            is_following: rel["is_follow"].as_bool().unwrap_or(false)
+                || value_i64(&rel["is_follow"]) > 0
+                || value_i64(&rel["following"]) > 0,
         })
     }
 
@@ -1816,6 +1845,8 @@ impl BiliClient {
                     timeline: item["timeline"].as_str().unwrap_or("").to_string(),
                     medal_name,
                     medal_level,
+                    kind: "danmu".to_string(),
+                    ..Default::default()
                 });
             }
         }
@@ -3994,6 +4025,78 @@ fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     }
 }
 
+/// Parse one live WS/TCP event JSON in Rust (Java only renders).
+/// DANMU_MSG info layout (verified): [1]=text, [2]=[uid,uname,is_admin,...],
+/// [3]=[medal_level,medal_name,anchor_uname,room_id,medal_color,...],
+/// [4]=[user_level,...]. INTERACT_WORD data: msg_type 1=enter 2=follow
+/// 3=share, uid/uname, fans_medal{medal_name,medal_level}.
+/// Paid/commerce events (SUPER_CHAT, gifts, guard buys) return None.
+pub fn parse_live_danmaku_event(json: &Value) -> Option<LiveDanmakuMsg> {
+    let cmd = json["cmd"].as_str().unwrap_or("");
+    if cmd.starts_with("DANMU_MSG") {
+        let info = json["info"].as_array()?;
+        let text = info.get(1)?.as_str()?.trim().to_string();
+        if text.is_empty() {
+            return None;
+        }
+        let user = info.get(2).and_then(|v| v.as_array());
+        let medal = info.get(3).and_then(|v| v.as_array());
+        let level = info.get(4).and_then(|v| v.as_array());
+        let ts = info
+            .first()
+            .and_then(|v| v.as_array())
+            .and_then(|a| a.get(4))
+            .map(|v| value_i64(v))
+            .unwrap_or(0);
+        return Some(LiveDanmakuMsg {
+            uid: user.and_then(|u| u.first()).map(|v| value_i64(v)).unwrap_or(0),
+            uname: user
+                .and_then(|u| u.get(1))
+                .and_then(|v| v.as_str())
+                .filter(|t| !t.is_empty())
+                .unwrap_or("观众")
+                .to_string(),
+            text,
+            timeline: if ts > 0 { ts.to_string() } else { String::new() },
+            medal_level: medal.and_then(|m| m.first()).map(|v| value_i64(v) as i32).unwrap_or(0),
+            medal_name: medal
+                .and_then(|m| m.get(1))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            medal_color: medal.and_then(|m| m.get(4)).map(|v| value_i64(v)).unwrap_or(0),
+            user_level: level.and_then(|l| l.first()).map(|v| value_i64(v) as i32).unwrap_or(0),
+            is_admin: user
+                .and_then(|u| u.get(2))
+                .map(|v| v.as_bool().unwrap_or(false) || value_i64(v) > 0)
+                .unwrap_or(false),
+            kind: "danmu".to_string(),
+        });
+    }
+    if cmd.starts_with("INTERACT_WORD") {
+        let data = &json["data"];
+        let kind = match value_i64(&data["msg_type"]) {
+            1 => "enter",
+            2 => "follow",
+            3 => "share",
+            _ => return None,
+        };
+        let uname = data["uname"].as_str().filter(|t| !t.is_empty())?;
+        let medal = &data["fans_medal"];
+        return Some(LiveDanmakuMsg {
+            uid: value_i64(&data["uid"]),
+            uname: uname.to_string(),
+            text: String::new(),
+            timeline: value_i64(&data["timestamp"]).to_string(),
+            medal_name: medal["medal_name"].as_str().unwrap_or("").to_string(),
+            medal_level: value_i64(&medal["medal_level"]) as i32,
+            kind: kind.to_string(),
+            ..Default::default()
+        });
+    }
+    None
+}
+
 fn parse_live_room_card(v: &Value) -> Option<LiveRoomCard> {
     let room_id = v["roomid"].as_i64().or_else(|| v["room_id"].as_i64())?;
     if room_id <= 0 {
@@ -4973,6 +5076,38 @@ mod tests {
         assert_eq!(live.live_online, 12345);
         assert_eq!(live.author_official_type, -1);
         assert!(live.author_pendant.is_empty());
+    }
+
+    #[test]
+    fn live_danmaku_event_parse_and_commerce_dropped() {
+        let msg = parse_live_danmaku_event(&serde_json::json!({
+            "cmd": "DANMU_MSG",
+            "info": [[0, 1, 25, 16777215, 1700000000], "主播好", [42, "观众甲", 1, 0],
+                     [12, "粉丝牌", "主播", 66, 5816798], [25, 0]]
+        })).unwrap();
+        assert_eq!(msg.kind, "danmu");
+        assert_eq!(msg.uname, "观众甲");
+        assert!(msg.is_admin);
+        assert_eq!(msg.medal_name, "粉丝牌");
+        assert_eq!(msg.medal_level, 12);
+        assert_eq!(msg.medal_color, 5816798);
+        assert_eq!(msg.user_level, 25);
+
+        let enter = parse_live_danmaku_event(&serde_json::json!({
+            "cmd": "INTERACT_WORD",
+            "data": {"msg_type": 1, "uid": 7, "uname": "路人", "timestamp": 1700000001,
+                     "fans_medal": {"medal_name": "牌", "medal_level": 3}}
+        })).unwrap();
+        assert_eq!(enter.kind, "enter");
+        assert_eq!(enter.uname, "路人");
+
+        // Paid/commerce events never render.
+        assert!(parse_live_danmaku_event(&serde_json::json!({
+            "cmd": "SUPER_CHAT_MESSAGE", "data": {"message": "付费留言"}
+        })).is_none());
+        assert!(parse_live_danmaku_event(&serde_json::json!({
+            "cmd": "SEND_GIFT", "data": {"giftName": "礼物"}
+        })).is_none());
     }
 
     #[test]

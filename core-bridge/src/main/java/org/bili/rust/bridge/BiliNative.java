@@ -41,6 +41,7 @@ public final class BiliNative {
     public static native String nativeGetSubRepliesTyped(long oid, int replyType, long root, int pn, int ps);
     public static native String nativePostReplyTyped(long oid, int replyType, String message, long root, long parent, String picturesJson);
     public static native String nativeUploadReplyImage(byte[] bytes, String filename, String mime);
+    public static native String nativeParseLiveDanmakuEvent(String rawJson);
     public static native String nativeGetLiveRooms(int page, int pageSize);
     public static native String nativeGetLivePlayUrl(long roomId, int qn);
     public static native String nativeGetLiveRoomInfo(long roomId);

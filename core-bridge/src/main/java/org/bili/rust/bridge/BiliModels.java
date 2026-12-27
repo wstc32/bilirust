@@ -300,6 +300,8 @@ public final class BiliModels {
         public String uname = "";
         public String face = "";
         public long fans;
+        public long likeCount;
+        public boolean isFollowing;
     }
 
     public static final class LiveDanmakuMsg {
@@ -309,6 +311,11 @@ public final class BiliModels {
         public String timeline = "";
         public String medalName = "";
         public int medalLevel;
+        /** danmu|enter|follow|share (Rust-parsed WS event). */
+        public String kind = "danmu";
+        public int userLevel;
+        public boolean isAdmin;
+        public long medalColor;
     }
 
     public static final class SponsorSegment {

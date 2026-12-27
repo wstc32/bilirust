@@ -22,7 +22,7 @@ import java.util.zip.Inflater;
 
 /**
  * Pure Java Bilibili Live Danmaku TCP binary protocol client (protover=2 zlib + op=7 auth + 30s op=2 heartbeat).
- * Delivers real-time DANMU_MSG and SUPER_CHAT_MESSAGE events without external WebSocket dependencies.
+ * Delivers Rust-parsed DANMU_MSG / INTERACT_WORD events (paid SC/gift dropped) without external WebSocket dependencies.
  */
 public final class LiveDanmakuClient {
     public interface Listener {
@@ -251,45 +251,14 @@ public final class LiveDanmakuClient {
     }
 
     private static void parseJsonEvent(String raw, List<BiliModels.LiveDanmakuMsg> out) {
-        try {
-            JSONObject obj = new JSONObject(raw);
-            String cmd = obj.optString("cmd", "");
-            if (cmd.startsWith("DANMU_MSG")) {
-                JSONArray info = obj.optJSONArray("info");
-                if (info == null || info.length() < 3) return;
-                String text = info.optString(1, "").trim();
-                if (text.isEmpty()) return;
-                JSONArray user = info.optJSONArray(2);
-                long uid = user != null ? user.optLong(0, 0) : 0;
-                String uname = user != null ? user.optString(1, "观众") : "观众";
-                String medalName = "";
-                int medalLevel = 0;
-                JSONArray medal = info.optJSONArray(3);
-                if (medal != null && medal.length() >= 2) {
-                    medalLevel = medal.optInt(0, 0);
-                    medalName = medal.optString(1, "");
-                }
-                BiliModels.LiveDanmakuMsg msg = new BiliModels.LiveDanmakuMsg();
-                msg.uid = uid;
-                msg.uname = uname;
-                msg.text = text;
-                msg.medalName = medalName;
-                msg.medalLevel = medalLevel;
+        // Event JSON is parsed in Rust; paid/commerce events come back null.
+        BiliModels.LiveDanmakuMsg msg =
+                org.bili.rust.bridge.BiliRepository.parseLiveDanmakuEvent(raw);
+        if (msg != null) {
+            if (msg.timeline == null || msg.timeline.isEmpty()) {
                 msg.timeline = String.valueOf(System.nanoTime());
-                out.add(msg);
-            } else if ("SUPER_CHAT_MESSAGE".equals(cmd)) {
-                JSONObject data = obj.optJSONObject("data");
-                if (data == null) return;
-                String text = data.optString("message", "").trim();
-                if (text.isEmpty()) return;
-                JSONObject u = data.optJSONObject("user_info");
-                BiliModels.LiveDanmakuMsg msg = new BiliModels.LiveDanmakuMsg();
-                msg.uid = data.optLong("uid", 0);
-                msg.uname = u != null ? u.optString("uname", "SC 观众") : "SC 观众";
-                msg.text = "[SC] " + text;
-                msg.timeline = String.valueOf(System.nanoTime());
-                out.add(msg);
             }
-        } catch (Throwable ignored) {}
+            out.add(msg);
+        }
     }
 }

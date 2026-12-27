@@ -3,7 +3,7 @@ use bili_cast::{
     TvCastReceiver, TvPlaybackStatus,
 };
 use bili_danmaku::DanmakuFilterConfig;
-use bili_net::{AccountSession, BiliClient};
+use bili_net::{parse_live_danmaku_event, AccountSession, BiliClient};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -374,6 +374,21 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicFeed
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
     }
+}
+
+/// Parse one live WS event JSON in Rust; data=null for dropped
+/// (paid/commerce/unknown) events.
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeParseLiveDanmakuEvent(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw: JString,
+) -> jstring {
+    let text = jstr_to_string(&mut env, raw);
+    let parsed = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| parse_live_danmaku_event(&v));
+    ok_json(&mut env, &parsed)
 }
 
 #[no_mangle]
