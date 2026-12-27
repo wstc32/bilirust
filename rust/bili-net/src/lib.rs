@@ -252,12 +252,35 @@ pub struct ReplyPage {
 pub struct MessageItem {
     pub id: i64,
     pub kind: String,
+    pub sender_mid: i64,
     pub sender_name: String,
     pub sender_avatar: String,
     pub content: String,
     pub target_title: String,
     pub bvid: String,
+    pub dynamic_id: String,
+    pub uri: String,
     pub time_sec: i64,
+}
+
+/// One private-message session row (official 消息 page conversation list).
+/// Names/faces come from account_info (system), group fields (fans group)
+/// or the batch user-cards API (normal users). VIP is never carried here:
+/// pink names / 大 badge are not rendered.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MessageSession {
+    pub talker_id: i64,
+    pub session_type: i64,
+    pub name: String,
+    pub face: String,
+    pub summary: String,
+    pub time_sec: i64,
+    pub unread_count: i64,
+    pub is_dnd: bool,
+    pub is_follow: bool,
+    pub system_msg_type: i64,
+    pub official_type: i64,
+    pub live_status: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -577,6 +600,8 @@ pub struct RelationUser {
     pub face: String,
     pub sign: String,
     pub attribute: i32,
+    /// official_verify.type (-1 none, 0 personal, 1 org); -1 when absent.
+    pub official_type: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -584,6 +609,8 @@ pub struct HotSearchItem {
     pub keyword: String,
     pub show_name: String,
     pub icon: String,
+    /// 热/梗 style tag when the API provides one; empty = hide.
+    pub tag: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -2450,11 +2477,14 @@ impl BiliClient {
                 out.push(MessageItem {
                     id: item["id"].as_i64().unwrap_or(0),
                     kind: "sys".into(),
+                    sender_mid: 0,
                     sender_name: "哔哩哔哩系统通知".into(),
                     sender_avatar: String::new(),
                     content: if content.is_empty() { title.clone() } else { content },
                     target_title: title,
                     bvid: String::new(),
+                    dynamic_id: String::new(),
+                    uri: item["link"].as_str().unwrap_or("").to_string(),
                     time_sec: item["time_at"].as_i64().unwrap_or(0),
                 });
             }
@@ -2471,6 +2501,15 @@ impl BiliClient {
 
         if let Some(items) = arr {
             for entry in items {
+                let sender_mid = if kind == "like" {
+                    entry["users"]
+                        .as_array()
+                        .and_then(|u| u.first())
+                        .and_then(|u| u["mid"].as_i64())
+                        .unwrap_or(0)
+                } else {
+                    entry["user"]["mid"].as_i64().unwrap_or(0)
+                };
                 let (sender_name, sender_avatar) = if kind == "like" {
                     let users = entry["users"].as_array();
                     let first = users.and_then(|u| u.first());
@@ -2513,16 +2552,68 @@ impl BiliClient {
                 out.push(MessageItem {
                     id: entry["id"].as_i64().unwrap_or(0),
                     kind: kind.to_string(),
+                    sender_mid,
                     sender_name,
                     sender_avatar,
                     content,
                     target_title,
                     bvid,
+                    dynamic_id: extract_dynamic_id_from_str(uri),
+                    uri: uri.to_string(),
                     time_sec,
                 });
             }
         }
         Ok(out)
+    }
+
+    /// Private-message session list (official 消息 page): system sessions,
+    /// fans groups and user conversations, folded like the official client.
+    pub async fn get_message_sessions(&self) -> Result<Vec<MessageSession>, NetError> {
+        {
+            let sess = self.session.read().await;
+            if sess.sessdata.is_empty() {
+                return Err(NetError::Api {
+                    code: -101,
+                    message: "请先登录账号查看消息".into(),
+                });
+            }
+        }
+        let headers = self.build_authed_headers().await;
+        let url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/get_sessions?session_type=4&group_fold=1&unfollow_fold=1&sort_rule=2&size=50&build=0&mobi_app=web";
+        let json: Value = self
+            .http
+            .get(url)
+            .headers(headers.clone())
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let mut sessions = parse_message_sessions(&json);
+        // Normal user sessions carry no name/face; batch-fill via user cards.
+        let uids: Vec<String> = sessions
+            .iter()
+            .filter(|s| s.name.is_empty() && s.talker_id > 0)
+            .map(|s| s.talker_id.to_string())
+            .collect();
+        if !uids.is_empty() {
+            let cards_url = format!(
+                "https://api.vc.bilibili.com/account/v1/user/cards?uids={}",
+                uids.join(",")
+            );
+            if let Ok(resp) = self.http.get(cards_url).headers(headers).send().await {
+                if let Ok(cards) = resp.json::<Value>().await {
+                    apply_user_cards(&mut sessions, &cards);
+                }
+            }
+        }
+        for s in sessions.iter_mut() {
+            if s.name.is_empty() {
+                s.name = format!("用户{}", s.talker_id);
+            }
+        }
+        Ok(sessions)
     }
 
     /// Fetch BilibiliSponsorBlock segments for auto-skipping sponsor/intro/outro.
@@ -4327,10 +4418,21 @@ fn parse_hot_search_items(json: &Value) -> Vec<HotSearchItem> {
                     .unwrap_or(&keyword)
                     .to_string();
                 let icon = normalize_url(v["icon"].as_str().unwrap_or(""));
+                let tag = v["tag"]
+                    .as_str()
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.to_string())
+                    .unwrap_or_else(|| match v["word_type"].as_i64().unwrap_or(0) {
+                        1 => "热".to_string(),
+                        2 => "梗".to_string(),
+                        3 => "新".to_string(),
+                        _ => String::new(),
+                    });
                 Some(HotSearchItem {
                     keyword,
                     show_name,
                     icon,
+                    tag,
                 })
             })
             .collect()
@@ -4459,6 +4561,119 @@ fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> 
         .unwrap_or_default()
 }
 
+fn extract_dynamic_id_from_str(uri: &str) -> String {
+    for marker in ["t.bilibili.com/", "opus/", "dynamic/"] {
+        if let Some(pos) = uri.find(marker) {
+            let rest = &uri[pos + marker.len()..];
+            let id: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if id.len() >= 6 {
+                return id;
+            }
+        }
+    }
+    String::new()
+}
+
+/// Summary text from a session last_msg: content is a JSON string whose
+/// shape depends on msg_type (1 text, 2 image, 5 recalled, 10 notify,
+/// 11 archive share, ...). Unknown shapes degrade to a type label.
+fn session_summary(last: &Value) -> String {
+    if last.is_null() {
+        return String::new();
+    }
+    let msg_type = last["msg_type"].as_i64().unwrap_or(0);
+    let content = last["content"].as_str().unwrap_or("");
+    if let Ok(inner) = serde_json::from_str::<Value>(content) {
+        for key in ["content", "text", "title", "desc"] {
+            if let Some(t) = inner[key].as_str().filter(|t| !t.is_empty()) {
+                return t.to_string();
+            }
+        }
+    } else if !content.is_empty() && msg_type == 1 {
+        return content.to_string();
+    }
+    match msg_type {
+        2 => "[图片]".into(),
+        3 => "[语音]".into(),
+        4 => "[表情]".into(),
+        5 => "[消息已撤回]".into(),
+        6 => "[表情]".into(),
+        7 => "[分享]".into(),
+        10 => "[通知]".into(),
+        11 => "[分享视频]".into(),
+        12 => "[分享专栏]".into(),
+        13 => "[分享图片]".into(),
+        18 => "[系统提示]".into(),
+        _ => "[消息]".into(),
+    }
+}
+
+pub fn parse_message_sessions(json: &Value) -> Vec<MessageSession> {
+    json["data"]["session_list"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|e| {
+                    let talker_id = e["talker_id"].as_i64()?;
+                    let account = &e["account_info"];
+                    let group_name = e["group_name"].as_str().unwrap_or("");
+                    let name = account["name"]
+                        .as_str()
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or(group_name)
+                        .to_string();
+                    let face = account["pic_url"]
+                        .as_str()
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| e["group_cover"].as_str().unwrap_or(""))
+                        .to_string();
+                    let session_ts = e["session_ts"].as_i64().unwrap_or(0);
+                    Some(MessageSession {
+                        talker_id,
+                        session_type: e["session_type"].as_i64().unwrap_or(1),
+                        name,
+                        face: normalize_url(&face),
+                        summary: session_summary(&e["last_msg"]),
+                        time_sec: if session_ts > 10_000_000_000 {
+                            session_ts / 1_000_000
+                        } else {
+                            session_ts
+                        },
+                        unread_count: e["unread_count"].as_i64().unwrap_or(0),
+                        is_dnd: e["is_dnd"].as_i64().unwrap_or(0) == 1,
+                        is_follow: e["is_follow"].as_i64().unwrap_or(0) == 1,
+                        system_msg_type: e["system_msg_type"].as_i64().unwrap_or(0),
+                        official_type: -1,
+                        live_status: e["live_status"].as_i64().unwrap_or(0),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn apply_user_cards(sessions: &mut [MessageSession], cards: &Value) {
+    let Some(arr) = cards["data"].as_array() else { return };
+    for card in arr {
+        let mid = card["mid"].as_i64().unwrap_or(0);
+        if mid <= 0 {
+            continue;
+        }
+        for s in sessions.iter_mut().filter(|s| s.talker_id == mid) {
+            if s.name.is_empty() {
+                s.name = card["name"].as_str().unwrap_or("").to_string();
+            }
+            if s.face.is_empty() {
+                s.face = normalize_url(card["face"].as_str().unwrap_or(""));
+            }
+            s.official_type = card["official_verify"]["type"]
+                .as_i64()
+                .or_else(|| card["official"]["type"].as_i64())
+                .unwrap_or(-1);
+        }
+    }
+}
+
 fn parse_relation_users(json: &Value) -> Vec<RelationUser> {
     json["data"]["list"]
         .as_array()
@@ -4475,6 +4690,10 @@ fn parse_relation_users(json: &Value) -> Vec<RelationUser> {
                         face: normalize_url(u["face"].as_str().unwrap_or("")),
                         sign: u["sign"].as_str().unwrap_or("").to_string(),
                         attribute: u["attribute"].as_i64().unwrap_or(0) as i32,
+                        official_type: u["official_verify"]["type"]
+                            .as_i64()
+                            .or_else(|| u["official"]["type"].as_i64())
+                            .unwrap_or(-1),
                     })
                 })
                 .collect()
@@ -5076,6 +5295,36 @@ mod tests {
         assert_eq!(live.live_online, 12345);
         assert_eq!(live.author_official_type, -1);
         assert!(live.author_pendant.is_empty());
+    }
+
+    #[test]
+    fn message_sessions_parse_system_user_and_summary() {
+        let json = serde_json::json!({"data":{"session_list":[
+            {"talker_id":844424930131966i64,"session_type":1,"is_follow":1,"is_dnd":1,
+             "session_ts":1712305278098351i64,"unread_count":4,"system_msg_type":7,
+             "account_info":{"name":"UP主小助手","pic_url":"https://message.biliimg.com/x.png"},
+             "last_msg":{"msg_type":10,"content":"{\"title\":\"流量奖励到账通知\",\"text\":\"恭喜\"}","timestamp":1712305278}},
+            {"talker_id":293793435,"session_type":1,"is_follow":0,"is_dnd":0,
+             "session_ts":1709385615744065i64,"unread_count":0,"system_msg_type":0,
+             "last_msg":{"msg_type":1,"content":"{\"content\":\"你好呀\"}","timestamp":1709385615}},
+            {"talker_id":123,"session_type":2,"group_name":"应援团","group_cover":"//i0.hdslb.com/g.png",
+             "session_ts":1709000000000000i64,"unread_count":9,
+             "last_msg":{"msg_type":2,"content":"{\"url\":\"x\"}","timestamp":1709000000}}
+        ]}});
+        let mut sessions = parse_message_sessions(&json);
+        assert_eq!(sessions.len(), 3);
+        assert_eq!(sessions[0].name, "UP主小助手");
+        assert_eq!(sessions[0].summary, "恭喜");
+        assert!(sessions[0].is_dnd);
+        assert_eq!(sessions[0].time_sec, 1712305278);
+        assert_eq!(sessions[1].summary, "你好呀");
+        assert_eq!(sessions[2].name, "应援团");
+        assert_eq!(sessions[2].summary, "[图片]");
+        let cards = serde_json::json!({"data":[{"mid":293793435,"name":"某UP","face":"//i0.hdslb.com/f.jpg","official_verify":{"type":0}}]});
+        apply_user_cards(&mut sessions, &cards);
+        assert_eq!(sessions[1].name, "某UP");
+        assert_eq!(sessions[1].official_type, 0);
+        assert_eq!(extract_dynamic_id_from_str("https://t.bilibili.com/123456789"), "123456789");
     }
 
     #[test]

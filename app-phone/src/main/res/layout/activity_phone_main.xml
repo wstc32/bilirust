@@ -49,7 +49,8 @@
 
                     <TextView
                         android:id="@+id/tv_brand"
-                        android:layout_width="0dp"
+                        android:visibility="gone"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
@@ -73,25 +74,81 @@
                         android:textColor="@color/cinema_text_secondary"
                         android:textSize="11.5sp"
                         android:textStyle="bold"
-                        android:visibility="visible" />
+                        android:visibility="gone" />
 
-                    <ImageView
+                    <LinearLayout
                         android:id="@+id/btn_top_search"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="搜索视频"
-                        android:padding="12dp"
-                        android:src="@drawable/ic_bili_search" />
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_search_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="12dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="搜索"
+                            android:src="@drawable/ic_bili_search" />
+
+                        <TextView
+                            android:id="@+id/tv_search_hint"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="搜索视频、UP 主或 BV 号"
+                            android:textColor="@color/cinema_text_tertiary"
+                            android:textSize="13.5sp" />
+                    </LinearLayout>
 
                     <ImageView
                         android:id="@+id/btn_top_settings"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
+
+                    <FrameLayout
+                        android:id="@+id/btn_top_bell"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
                         android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="应用设置"
-                        android:padding="12dp"
-                        android:src="@drawable/ic_bili_settings" />
+                        android:clickable="true"
+                        android:contentDescription="消息"
+                        android:focusable="true">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:text="🔔"
+                            android:textSize="19sp" />
+
+                        <TextView
+                            android:id="@+id/tv_bell_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="top|end"
+                            android:layout_marginTop="3dp"
+                            android:layout_marginEnd="1dp"
+                            android:background="@drawable/bg_label_pink"
+                            android:paddingStart="5dp"
+                            android:paddingTop="1dp"
+                            android:paddingEnd="5dp"
+                            android:paddingBottom="1dp"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </FrameLayout>
 
                     <FrameLayout
                         android:id="@+id/btn_top_avatar"
@@ -172,7 +229,7 @@
                     android:paddingStart="12dp"
                     android:paddingTop="2dp"
                     android:paddingEnd="12dp"
-                    android:paddingBottom="10dp"
+                    android:paddingBottom="2dp"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -183,43 +240,75 @@
                         android:orientation="horizontal">
 
                         <TextView
+                            android:id="@+id/chip_live"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:gravity="center"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="直播"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
                             android:id="@+id/chip_rcmd"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_chip_selected"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
                             android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="全部推荐"
-                            android:textColor="@color/bili_cta_text"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="推荐"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="15sp" />
 
                         <TextView
                             android:id="@+id/chip_popular"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_chip_unselected"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
                             android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="全站热门"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="热门"
                             android:textColor="@color/cinema_text_primary"
-                            android:textSize="12.5sp" />
+                            android:textSize="15sp" />
 
                         <TextView
-                            android:id="@+id/chip_live"
+                            android:id="@+id/chip_region"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_chip_unselected"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
                             android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="正在直播"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="分区"
                             android:textColor="@color/cinema_text_primary"
-                            android:textSize="12.5sp" />
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/chip_bangumi"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:gravity="center"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="番剧"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/chip_movie"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="4dp"
+                            android:gravity="center"
+                            android:paddingStart="13dp"
+                            android:paddingEnd="13dp"
+                            android:text="影视"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="15sp" />
 
                         <ImageView
                             android:id="@+id/chip_refresh"
@@ -768,81 +857,506 @@
             app:menu="@menu/menu_phone_nav" />
     </LinearLayout>
 
-    <!-- PiliPlus-aligned Dark Navigation Drawer -->
+    <!-- Sidebar drawer: account / nav / library / tools / incognito -->
     <LinearLayout
         android:id="@+id/drawer_panel"
-        android:layout_width="280dp"
+        android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@color/cinema_surface_1"
-        android:orientation="vertical"
-        android:padding="18dp">
+        android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/drawer_account"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="18dp"
-            android:paddingBottom="16dp"
-            android:text="菜单"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingTop="42dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="14dp">
 
+            <FrameLayout
+                android:layout_width="52dp"
+                android:layout_height="52dp">
+
+                <TextView
+                    android:id="@+id/tv_drawer_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_circle_avatar"
+                    android:gravity="center"
+                    android:text="游"
+                    android:textColor="@color/cinema_text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/iv_drawer_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_drawer_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="未登录"
+                    android:textColor="@color/cinema_text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_drawer_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="点击登录账号"
+                    android:textColor="@color/cinema_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="12dp">
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="18dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="4dp"
+            android:text="主导航"
+            android:textColor="@color/cinema_text_tertiary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <LinearLayout
+            android:id="@+id/drawer_nav_home"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="🏠"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="首页"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_nav_dynamic"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="📰"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="动态"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_nav_live"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="📺"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="直播"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_nav_mine"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="👤"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="我的"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_messages"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="✉️"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="消息"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+            <TextView
+                android:id="@+id/tv_drawer_msg_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_label_pink"
+                android:paddingStart="6dp"
+                android:paddingTop="1dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="1dp"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="18dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="4dp"
+            android:text="我的库"
+            android:textColor="@color/cinema_text_tertiary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <LinearLayout
             android:id="@+id/drawer_history"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="50dp"
             android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:text="观看历史"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="14sp" />
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
 
-        <TextView
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="🕘"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="观看历史"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/drawer_toview"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="50dp"
             android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:text="稍后再看"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="14sp" />
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
 
-        <TextView
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="⏰"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="稍后再看"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/drawer_fav"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="50dp"
             android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:text="我的收藏"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="14sp" />
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
 
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="⭐"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="我的收藏"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
         <TextView
-            android:id="@+id/drawer_qr"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
+            android:paddingStart="18dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="4dp"
+            android:text="工具"
+            android:textColor="@color/cinema_text_tertiary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+        <LinearLayout
+            android:id="@+id/drawer_cast"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
             android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:text="账号与无痕浏览"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="14sp" />
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="📡"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="投屏遥控"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_quality"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="🎚️"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="画质档"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_settings"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="⚙️"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="设置"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
             android:background="@color/cinema_divider" />
 
-        <TextView
-            android:id="@+id/drawer_settings"
+        <LinearLayout
+            android:id="@+id/drawer_incognito"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:background="@drawable/bg_ghost_pill"
-            android:gravity="center"
-            android:text="设置"
-            android:textColor="@color/cinema_text_primary"
-            android:textSize="13.5sp" />
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="🕶️"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="无痕浏览"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/drawer_qr"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="16dp">
+
+            <TextView
+                android:layout_width="30dp"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="🔑"
+                android:textSize="17sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="账号"
+                android:textColor="@color/cinema_text_primary"
+                android:textSize="15sp" />
+        </LinearLayout>
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="14dp" />
     </LinearLayout>
 </androidx.drawerlayout.widget.DrawerLayout>

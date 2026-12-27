@@ -148,12 +148,31 @@ public final class BiliModels {
     public static final class MessageItem {
         public long id;
         public String kind = "";
+        public long senderMid;
         public String senderName = "";
         public String senderAvatar = "";
         public String content = "";
         public String targetTitle = "";
         public String bvid = "";
+        public String dynamicId = "";
+        public String uri = "";
         public long timeSec;
+    }
+
+    /** Private-message session row; no VIP fields by design (never rendered). */
+    public static final class MessageSession {
+        public long talkerId;
+        public long sessionType;
+        public String name = "";
+        public String face = "";
+        public String summary = "";
+        public long timeSec;
+        public long unreadCount;
+        public boolean isDnd;
+        public boolean isFollow;
+        public long systemMsgType;
+        public long officialType = -1;
+        public long liveStatus;
     }
 
     public static final class FavFolder {
@@ -426,12 +445,14 @@ public final class BiliModels {
         public String face = "";
         public String sign = "";
         public int attribute;
+        public long officialType = -1;
     }
 
     public static final class HotSearchItem {
         public String keyword = "";
         public String showName = "";
         public String icon = "";
+        public String tag = "";
     }
 
     public static final class UnreadCount {

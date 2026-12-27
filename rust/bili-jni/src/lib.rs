@@ -632,6 +632,17 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReply(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageSessions(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    match state().rt.block_on(state().client.get_message_sessions()) {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed(
     mut env: JNIEnv,
     _class: JClass,

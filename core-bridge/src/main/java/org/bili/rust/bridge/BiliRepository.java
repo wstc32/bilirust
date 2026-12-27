@@ -452,6 +452,10 @@ public final class BiliRepository {
         runAsync(() -> parseMessageItems((JSONArray) unwrapData(BiliNative.nativeGetMessageFeed(kind))), cb);
     }
 
+    public void getMessageSessions(Callback<List<BiliModels.MessageSession>> cb) {
+        runAsync(() -> parseMessageSessions((JSONArray) unwrapData(BiliNative.nativeGetMessageSessions())), cb);
+    }
+
     public void searchVideosOrdered(String keyword, int page, String order, Callback<List<BiliModels.VideoCard>> cb) {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeSearchVideosOrdered(keyword, page, order))), cb);
     }
@@ -914,12 +918,38 @@ public final class BiliRepository {
             BiliModels.MessageItem m = new BiliModels.MessageItem();
             m.id = o.optLong("id");
             m.kind = o.optString("kind", "");
+            m.senderMid = o.optLong("sender_mid");
             m.senderName = o.optString("sender_name", "");
             m.senderAvatar = o.optString("sender_avatar", "");
             m.content = o.optString("content", "");
             m.targetTitle = o.optString("target_title", "");
             m.bvid = o.optString("bvid", "");
+            m.dynamicId = o.optString("dynamic_id", "");
+            m.uri = o.optString("uri", "");
             m.timeSec = o.optLong("time_sec", 0);
+            out.add(m);
+        }
+        return out;
+    }
+
+    static List<BiliModels.MessageSession> parseMessageSessions(JSONArray arr) throws Exception {
+        List<BiliModels.MessageSession> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.MessageSession m = new BiliModels.MessageSession();
+            m.talkerId = o.optLong("talker_id");
+            m.sessionType = o.optLong("session_type", 1);
+            m.name = o.optString("name", "");
+            m.face = o.optString("face", "");
+            m.summary = o.optString("summary", "");
+            m.timeSec = o.optLong("time_sec", 0);
+            m.unreadCount = o.optLong("unread_count", 0);
+            m.isDnd = o.optBoolean("is_dnd", false);
+            m.isFollow = o.optBoolean("is_follow", false);
+            m.systemMsgType = o.optLong("system_msg_type", 0);
+            m.officialType = o.optLong("official_type", -1);
+            m.liveStatus = o.optLong("live_status", 0);
             out.add(m);
         }
         return out;
@@ -1194,6 +1224,7 @@ public final class BiliRepository {
             h.keyword = o.optString("keyword", "");
             h.showName = o.optString("show_name", h.keyword);
             h.icon = o.optString("icon", "");
+            h.tag = o.optString("tag", "");
             if (!h.keyword.isEmpty()) out.add(h);
         }
         return out;
@@ -1226,6 +1257,7 @@ public final class BiliRepository {
             r.face = o.optString("face", "");
             r.sign = o.optString("sign", "");
             r.attribute = o.optInt("attribute", 0);
+            r.officialType = o.optLong("official_type", -1);
             out.add(r);
         }
         return out;

@@ -81,8 +81,8 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
             float d = parent.getResources().getDisplayMetrics().density;
             ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Math.round(12 * d));
-            lp.bottomMargin = Math.round(12 * d);
+            lp.setMarginEnd(Math.round(8 * d));
+            lp.bottomMargin = Math.round(8 * d);
             v.setLayoutParams(lp);
         }
         return new Holder(v);
@@ -99,8 +99,13 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
         if (h.badge != null) {
             h.badge.setVisibility(View.VISIBLE);
             h.badge.setBackgroundResource(R.drawable.bg_live_badge);
-            h.badge.setText("直播 · " + FormatUtils.formatCount(room.online));
+            h.badge.setText("直播中");
         }
+        if (h.coverStats != null) {
+            h.coverStats.setVisibility(room.online > 0 ? View.VISIBLE : View.GONE);
+            h.coverStats.setText("👁 " + FormatUtils.formatCount(room.online) + "人看过");
+        }
+        if (h.more != null) h.more.setVisibility(View.GONE);
 
         if (h.avatar != null) {
             h.avatar.setText(uname.substring(0, 1));
@@ -146,6 +151,8 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
         final TextView title;
         final TextView meta;
         final TextView badge;
+        final TextView coverStats;
+        final TextView more;
         final TextView avatar;
         final ImageView ivAvatar;
 
@@ -155,6 +162,8 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
             title = itemView.findViewById(R.id.tv_title);
             meta = itemView.findViewById(R.id.tv_meta);
             badge = itemView.findViewById(R.id.tv_badge);
+            coverStats = itemView.findViewById(R.id.tv_cover_stats);
+            more = itemView.findViewById(R.id.tv_more);
             avatar = itemView.findViewById(R.id.tv_avatar);
             ivAvatar = itemView.findViewById(R.id.iv_avatar);
         }

@@ -144,8 +144,8 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             float d = parent.getResources().getDisplayMetrics().density;
             ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Math.round(12 * d));
-            lp.bottomMargin = Math.round(12 * d);
+            lp.setMarginEnd(Math.round(8 * d));
+            lp.bottomMargin = Math.round(8 * d);
             v.setLayoutParams(lp);
         }
         return new Holder(v);
@@ -156,7 +156,19 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         BiliModels.VideoCard card = items.get(position);
         h.title.setText(card.title != null ? card.title : "");
         String owner = card.ownerName != null ? card.ownerName.trim() : "";
-        StringBuilder meta = new StringBuilder(owner);
+        StringBuilder meta = new StringBuilder();
+        if (card.labels != null) {
+            for (String l : card.labels) {
+                if (l != null && (l.contains("已关注") || l.contains("竖屏"))) {
+                    if (meta.length() > 0) meta.append(" · ");
+                    meta.append(l);
+                }
+            }
+        }
+        if (!owner.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append("UP ").append(owner);
+        }
         if (card.view > 0) {
             if (meta.length() > 0) meta.append(" · ");
             meta.append(FormatUtils.formatCount(card.view)).append("次观看");
@@ -214,6 +226,18 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         h.itemView.setOnClickListener(v -> {
             if (clickListener != null) clickListener.onVideoClick(card);
         });
+        if (h.more != null) {
+            h.more.setOnClickListener(v -> {
+                if (longClickListener != null) {
+                    int pos = h.getBindingAdapterPosition();
+                    if (pos != RecyclerView.NO_POSITION) {
+                        longClickListener.onVideoLongClick(card, pos);
+                        return;
+                    }
+                }
+                showCardMenu(v.getContext(), card);
+            });
+        }
         h.itemView.setOnLongClickListener(v -> {
             if (longClickListener != null) {
                 int pos = h.getBindingAdapterPosition();
@@ -239,6 +263,42 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         }
     }
 
+    private void showCardMenu(android.content.Context ctx, BiliModels.VideoCard card) {
+        String[] items = {"稍后再看", "不看TA", "复制链接"};
+        new android.app.AlertDialog.Builder(ctx)
+                .setItems(items, (d, which) -> {
+                    org.bili.rust.bridge.BiliRepository repo =
+                            org.bili.rust.bridge.BiliRepository.get(ctx);
+                    if (which == 0 && card.bvid != null && !card.bvid.isEmpty()) {
+                        repo.addWatchLater(card.bvid, new org.bili.rust.bridge.BiliRepository.Callback<Boolean>() {
+                            @Override public void onSuccess(Boolean ok) {
+                                android.widget.Toast.makeText(ctx, "已加入稍后再看",
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                            }
+                            @Override public void onError(String message) {
+                                android.widget.Toast.makeText(ctx, "加入失败: " + message,
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    } else if (which == 1 && card.ownerMid > 0) {
+                        UiPrefs.get(ctx).blockMid(card.ownerMid);
+                        removeByMid(card.ownerMid);
+                        android.widget.Toast.makeText(ctx, "已屏蔽该UP主",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    } else if (which == 2) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("bili",
+                                    "https://www.bilibili.com/video/" + card.bvid));
+                        }
+                        android.widget.Toast.makeText(ctx, "链接已复制",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
     @Override
     public int getItemCount() {
         return items.size();
@@ -251,6 +311,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         final TextView badge;
         final TextView coverStats;
         final TextView labels;
+        final TextView more;
         final TextView avatar;
         final ImageView ivAvatar;
 
@@ -262,6 +323,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             badge = itemView.findViewById(R.id.tv_badge);
             coverStats = itemView.findViewById(R.id.tv_cover_stats);
             labels = itemView.findViewById(R.id.tv_labels);
+            more = itemView.findViewById(R.id.tv_more);
             avatar = itemView.findViewById(R.id.tv_avatar);
             ivAvatar = itemView.findViewById(R.id.iv_avatar);
         }

@@ -1,0 +1,349 @@
+package org.bili.rust.ui;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+
+import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Official-style 消息 page: top bar, three entries （回复与@ / 收到喜欢 /
+ * 新增粉丝）, then the private-message session list full-bleed.
+ * Names are normal colour and no VIP badge is rendered; 认证闪电 kept.
+ */
+public final class MessageCenterActivity extends AppCompatActivity {
+    public interface OnOpenVideo { void onOpenBvid(String bvid, String title); }
+    private static OnOpenVideo pendingOpen;
+
+    public static void launch(Context ctx, OnOpenVideo onOpen) {
+        pendingOpen = onOpen;
+        Intent i = new Intent(ctx, MessageCenterActivity.class);
+        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+    }
+
+    private BiliRepository repo;
+    private LinearLayout sessionBox;
+    private TextView replyDot;
+    private TextView likeDot;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        ThemeHelper.applySavedTheme(this);
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        repo = BiliRepository.get(this);
+        float d = getResources().getDisplayMetrics().density;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
+                this, R.color.yt_surface_root));
+        DisplaySafeAreaHelper.applySafePadding(root);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(6), dp(8), dp(8), dp(8));
+        TextView back = tv("‹", 30f, ThemeHelper.textPrimary(this), false);
+        back.setPadding(dp(10), 0, dp(10), dp(6));
+        back.setClickable(true);
+        back.setOnClickListener(v -> finish());
+        top.addView(back);
+        TextView title = tv("消息", 19f, ThemeHelper.textPrimary(this), true);
+        top.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView more = tv("⋮", 22f, ThemeHelper.textPrimary(this), false);
+        more.setPadding(dp(12), dp(4), dp(12), dp(8));
+        more.setClickable(true);
+        more.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setItems(new String[]{"系统通知", "刷新"}, (dlg, which) -> {
+                    if (which == 0) MessageListActivity.launch(this, "sys", pendingOpen);
+                    else loadAll();
+                }).show());
+        top.addView(more);
+        root.addView(top);
+
+        LinearLayout entries = new LinearLayout(this);
+        entries.setOrientation(LinearLayout.HORIZONTAL);
+        entries.setPadding(dp(8), dp(6), dp(8), dp(10));
+        replyDot = addEntry(entries, "💬", 0xFF2ECC71, "回复与@",
+                v -> MessageListActivity.launch(this, "reply_at", pendingOpen));
+        likeDot = addEntry(entries, "👍", 0xFFFB7299, "收到喜欢",
+                v -> MessageListActivity.launch(this, "like", pendingOpen));
+        addEntry(entries, "👤", 0xFF00A1D6, "新增粉丝",
+                v -> RelationListActivity.launch(this, true, pendingOpen));
+        root.addView(entries);
+
+        View div = new View(this);
+        div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
+                this, R.color.cinema_divider));
+        root.addView(div, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+
+        ScrollView scroll = new ScrollView(this);
+        sessionBox = new LinearLayout(this);
+        sessionBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(sessionBox);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(root);
+        loadAll();
+    }
+
+    private TextView addEntry(LinearLayout parent, String icon, int color, String label,
+                              View.OnClickListener click) {
+        FrameLayout cell = new FrameLayout(this);
+        cell.setClickable(true);
+        cell.setBackgroundResource(android.R.drawable.list_selector_background);
+        cell.setOnClickListener(click);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(0, dp(8), 0, dp(8));
+        TextView ic = tv(icon, 22f, 0xFFFFFFFF, false);
+        ic.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(color);
+        ic.setBackground(bg);
+        col.addView(ic, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView lb = tv(label, 13f, ThemeHelper.textPrimary(this), false);
+        lb.setPadding(0, dp(6), 0, 0);
+        col.addView(lb);
+        cell.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView dot = tv("", 10f, 0xFFFFFFFF, true);
+        dot.setGravity(Gravity.CENTER);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.RECTANGLE);
+        dotBg.setColor(0xFFE53935);
+        dotBg.setCornerRadius(dp(999));
+        dot.setBackground(dotBg);
+        dot.setPadding(dp(5), dp(1), dp(5), dp(1));
+        dot.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dotLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        dotLp.setMarginStart(dp(44));
+        dotLp.topMargin = dp(4);
+        cell.addView(dot, dotLp);
+        parent.addView(cell, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return dot;
+    }
+
+    private void loadAll() {
+        repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
+            @Override public void onSuccess(BiliModels.UnreadCount c) {
+                if (isFinishing() || c == null) return;
+                setDot(replyDot, c.reply + c.at);
+                setDot(likeDot, c.like);
+            }
+            @Override public void onError(String message) {}
+        });
+        sessionBox.removeAllViews();
+        TextView loading = tv("正在加载会话…", 13f, ThemeHelper.textSecondary(this), false);
+        loading.setGravity(Gravity.CENTER);
+        loading.setPadding(0, dp(40), 0, dp(40));
+        sessionBox.addView(loading);
+        repo.getMessageSessions(new BiliRepository.Callback<List<BiliModels.MessageSession>>() {
+            @Override public void onSuccess(List<BiliModels.MessageSession> data) {
+                if (isFinishing() || isDestroyed()) return;
+                sessionBox.removeAllViews();
+                if (data == null || data.isEmpty()) {
+                    TextView empty = tv("暂无会话", 13f, ThemeHelper.textSecondary(
+                            MessageCenterActivity.this), false);
+                    empty.setGravity(Gravity.CENTER);
+                    empty.setPadding(0, dp(40), 0, dp(40));
+                    sessionBox.addView(empty);
+                    return;
+                }
+                for (BiliModels.MessageSession s : data) sessionBox.addView(sessionRow(s));
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                sessionBox.removeAllViews();
+                TextView err = tv("会话加载失败：" + message, 13f,
+                        ThemeHelper.textSecondary(MessageCenterActivity.this), false);
+                err.setGravity(Gravity.CENTER);
+                err.setPadding(dp(20), dp(40), dp(20), dp(40));
+                sessionBox.addView(err);
+            }
+        });
+    }
+
+    private void setDot(TextView dot, long count) {
+        if (count <= 0) { dot.setVisibility(View.GONE); return; }
+        dot.setText(count > 99 ? "99+" : String.valueOf(count));
+        dot.setVisibility(View.VISIBLE);
+    }
+
+    private View sessionRow(BiliModels.MessageSession s) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(11), dp(16), dp(11));
+        row.setClickable(true);
+        row.setBackgroundResource(android.R.drawable.list_selector_background);
+
+        FrameLayout avatarWrap = new FrameLayout(this);
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (s.face != null && !s.face.isEmpty()) ImageLoader.loadCircle(avatar, s.face);
+        avatarWrap.addView(avatar, new FrameLayout.LayoutParams(dp(50), dp(50)));
+        if (s.officialType == 0 || s.officialType == 1) {
+            TextView bolt = tv("⚡", 10f, 0xFFFFFFFF, true);
+            bolt.setGravity(Gravity.CENTER);
+            GradientDrawable bb = new GradientDrawable();
+            bb.setShape(GradientDrawable.OVAL);
+            bb.setColor(s.officialType == 0 ? 0xFFF5A623 : 0xFF00AEEC);
+            bolt.setBackground(bb);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(17), dp(17));
+            blp.gravity = Gravity.BOTTOM | Gravity.END;
+            avatarWrap.addView(bolt, blp);
+        }
+        if (s.liveStatus == 1) {
+            TextView live = tv("直播中", 9f, 0xFFFFFFFF, true);
+            live.setGravity(Gravity.CENTER);
+            GradientDrawable lb = new GradientDrawable();
+            lb.setShape(GradientDrawable.RECTANGLE);
+            lb.setColor(0xFFFB7299);
+            lb.setCornerRadius(dp(999));
+            live.setBackground(lb);
+            live.setPadding(dp(5), dp(1), dp(5), dp(1));
+            FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            avatarWrap.addView(live, llp);
+        }
+        row.addView(avatarWrap);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMarginStart(dp(12));
+        col.setLayoutParams(colLp);
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = tv(s.name != null ? s.name : "", 15f,
+                ThemeHelper.textPrimary(this), false);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nameRow.addView(name, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView time = tv(formatTime(s.timeSec), 11.5f,
+                ThemeHelper.textSecondary(this), false);
+        nameRow.addView(time);
+        col.addView(nameRow);
+        LinearLayout sumRow = new LinearLayout(this);
+        sumRow.setOrientation(LinearLayout.HORIZONTAL);
+        sumRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView summary = tv(s.summary != null ? s.summary : "", 13f,
+                ThemeHelper.textSecondary(this), false);
+        summary.setMaxLines(1);
+        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sumRow.addView(summary, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (s.isDnd) {
+            TextView dnd = tv("🔕", 12f, ThemeHelper.textSecondary(this), false);
+            dnd.setPadding(dp(6), 0, 0, 0);
+            sumRow.addView(dnd);
+        }
+        if (s.unreadCount > 0) {
+            TextView badge = tv(s.unreadCount > 99 ? "99+" : String.valueOf(s.unreadCount),
+                    10.5f, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER);
+            GradientDrawable bb = new GradientDrawable();
+            bb.setShape(GradientDrawable.RECTANGLE);
+            bb.setColor(s.isDnd ? 0xFF9E9E9E : 0xFFE53935);
+            bb.setCornerRadius(dp(999));
+            badge.setBackground(bb);
+            badge.setPadding(dp(6), dp(1), dp(6), dp(1));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.setMarginStart(dp(6));
+            sumRow.addView(badge, badgeLp);
+        }
+        col.addView(sumRow);
+        row.addView(col);
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(row);
+        View div = new View(this);
+        div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
+                this, R.color.cinema_divider));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        divLp.setMarginStart(dp(78));
+        wrap.addView(div, divLp);
+
+        row.setOnClickListener(v -> {
+            if (s.systemMsgType > 0) {
+                MessageListActivity.launch(this, "sys", pendingOpen);
+            } else if (s.sessionType == 2) {
+                Toast.makeText(this, "应援团会话详情暂未实现", Toast.LENGTH_SHORT).show();
+            } else if (s.talkerId > 0) {
+                Toast.makeText(this, "私信会话详情暂未实现，先打开对方主页",
+                        Toast.LENGTH_SHORT).show();
+                UpSpaceDialog.show(this, s.talkerId, s.name, s.face,
+                        card -> { if (pendingOpen != null && card != null) pendingOpen.onOpenBvid(card.bvid, card.title); });
+            }
+        });
+        return wrap;
+    }
+
+    static String formatTime(long sec) {
+        if (sec <= 0) return "";
+        long now = System.currentTimeMillis() / 1000;
+        long diff = now - sec;
+        if (diff < 60) return "刚刚";
+        if (diff < 3600) return (diff / 60) + "分钟前";
+        SimpleDateFormat day = new SimpleDateFormat("yyyyMMdd", Locale.CHINA);
+        String today = day.format(new Date());
+        String that = day.format(new Date(sec * 1000));
+        if (today.equals(that)) {
+            return new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(sec * 1000));
+        }
+        if (diff < 86400 * 365L) {
+            return new SimpleDateFormat("M月d日", Locale.CHINA).format(new Date(sec * 1000));
+        }
+        return new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(new Date(sec * 1000));
+    }
+
+    private TextView tv(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(null, android.graphics.Typeface.BOLD);
+        return t;
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

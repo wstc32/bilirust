@@ -320,14 +320,14 @@ public final class TvMainActivity extends AppCompatActivity {
                 .setTitle(s.uname)
                 .setItems(opts, (d, which) -> {
                     if (which == 0) {
-                        org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+                        org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
                             Intent i = new Intent(this, TvPlayerActivity.class);
                             i.putExtra("bvid", bv);
                             i.putExtra("title", t != null ? t : bv);
                             startActivity(i);
                         });
                     } else if (which == 1) {
-                        org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                        org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
                     } else if (which == 2) {
                         repo.setIncognito(!anon);
                         updateModeUi();

@@ -72,7 +72,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private org.bili.rust.ui.MineLibraryHelper.HistoryStripAdapter mineHistoryAdapter;
     private TextView btnQrLogin;
     private TextView btnModeToggle;
-    private TextView chipRcmd, chipPopular, chipLive;
+    private TextView chipRcmd, chipPopular, chipLive, chipRegion, chipBangumi, chipMovie;
     private android.widget.LinearLayout chipContainer;
     private View columnTipBar;
     private final java.util.List<TextView> dynamicRegionChips = new java.util.ArrayList<>();
@@ -113,6 +113,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
         tvBrand = findViewById(R.id.tv_brand);
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
+        int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
+        rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
+        rvVideos.setClipToPadding(false);
+        rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
         swipeRefresh.setColorSchemeColors(0xFFD81B60);
         org.bili.rust.ui.SmoothFeedHelper.apply(rvVideos);
         org.bili.rust.ui.SmoothFeedHelper.applySwipeRefresh(swipeRefresh);
@@ -142,7 +146,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             btnStatFol.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                    org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
                 }
             });
         }
@@ -150,7 +154,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             btnStatFan.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListDialog.show(this, true, this::openPlayer);
+                    org.bili.rust.ui.RelationListActivity.launch(this, true, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
                 }
             });
         }
@@ -168,6 +172,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         btnQrLogin = findViewById(R.id.btn_qr_login);
         btnModeToggle = findViewById(R.id.btn_mode_toggle);
         chipRcmd = findViewById(R.id.chip_rcmd);
+        chipRegion = findViewById(R.id.chip_region);
+        chipBangumi = findViewById(R.id.chip_bangumi);
+        chipMovie = findViewById(R.id.chip_movie);
         chipPopular = findViewById(R.id.chip_popular);
         chipLive = findViewById(R.id.chip_live);
         chipContainer = findViewById(R.id.chip_container);
@@ -388,6 +395,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         // Dynamic tab is a single-column mixed feed, not a video grid.
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
+            rvVideos.setPadding(0, 0, 0, 0);
             rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
             if (dynamicAdapter != null) rvVideos.setAdapter(dynamicAdapter);
             return;
@@ -395,8 +403,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
         int customCols = UiPrefs.get(this).getTabColumns(currentTabGridKey());
         int cols = customCols > 0
                 ? customCols
-                : (widthDp >= 600f ? Math.max(2, Math.min(6, (int) (widthDp / 280f))) : 1);
+                : (widthDp >= 600f ? Math.max(2, Math.min(6, (int) (widthDp / 280f))) : 2);
         boolean wide = cols >= 2;
+        int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
+        rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
         boolean showingLive = (rvVideos.getAdapter() == liveAdapter);
 
         if (videoAdapter == null || wide != isWideFeed) {
@@ -409,7 +419,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
         }
         if (cols >= 2) {
-            rvVideos.setLayoutManager(new GridLayoutManager(this, cols));
+            // Official double-column waterfall: independent column heights.
+            rvVideos.setLayoutManager(new androidx.recyclerview.widget.StaggeredGridLayoutManager(
+                    cols, androidx.recyclerview.widget.StaggeredGridLayoutManager.VERTICAL));
         } else {
             rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
         }
@@ -438,7 +450,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void updateModeToggleUi() {
         boolean anon = repo.isIncognito();
-        btnModeToggle.setVisibility(View.VISIBLE);
+        btnModeToggle.setVisibility(View.GONE);
         btnModeToggle.setText(anon ? "无痕" : "有痕");
         btnModeToggle.setBackgroundResource(anon
                 ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
@@ -455,6 +467,22 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void setupTopAndDrawer() {
+        View bell = findViewById(R.id.btn_top_bell);
+        if (bell != null) bell.setOnClickListener(v ->
+                org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
+                    Intent i = new Intent(this, PhonePlayerActivity.class);
+                    i.putExtra("bvid", bv);
+                    i.putExtra("title", t != null ? t : bv);
+                    startActivity(i);
+                }));
+        repo.getHotSearch(new BiliRepository.Callback<java.util.List<BiliModels.HotSearchItem>>() {
+            @Override public void onSuccess(java.util.List<BiliModels.HotSearchItem> data) {
+                if (isFinishing() || isDestroyed() || data == null || data.isEmpty()) return;
+                TextView hint = findViewById(R.id.tv_search_hint);
+                if (hint != null) hint.setText(data.get(0).showName);
+            }
+            @Override public void onError(String message) {}
+        });
         findViewById(R.id.btn_menu).setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
         btnModeToggle.setOnClickListener(v -> {
             boolean next = !repo.isIncognito();
@@ -464,7 +492,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             reloadCurrentTab();
         });
         findViewById(R.id.btn_top_search).setOnClickListener(v ->
-                SearchHubDialog.show(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
+                org.bili.rust.ui.SearchActivity.launch(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
         findViewById(R.id.btn_top_settings).setOnClickListener(v ->
                 SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
         btnTopAvatar.setOnClickListener(v -> openAuthHub());
@@ -478,6 +506,53 @@ public final class PhoneMainActivity extends AppCompatActivity {
             return false;
         });
 
+        // Sidebar nav rows mirror the bottom bar.
+        int[][] drawerNav = {{R.id.drawer_nav_home, R.id.nav_home},
+                {R.id.drawer_nav_dynamic, R.id.nav_dynamic},
+                {R.id.drawer_nav_live, R.id.nav_live},
+                {R.id.drawer_nav_mine, R.id.nav_mine}};
+        for (int[] pair : drawerNav) {
+            View rowView = findViewById(pair[0]);
+            if (rowView != null) rowView.setOnClickListener(v -> {
+                drawerLayout.closeDrawers();
+                com.google.android.material.bottomnavigation.BottomNavigationView nav =
+                        findViewById(R.id.bottom_nav);
+                if (nav != null) nav.setSelectedItemId(pair[1]);
+            });
+        }
+        View drawerMessages = findViewById(R.id.drawer_messages);
+        if (drawerMessages != null) drawerMessages.setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            View bellBtn = findViewById(R.id.btn_top_bell);
+            if (bellBtn != null) bellBtn.performClick();
+        });
+        View drawerCast = findViewById(R.id.drawer_cast);
+        if (drawerCast != null) drawerCast.setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show();
+        });
+        View drawerQuality = findViewById(R.id.drawer_quality);
+        if (drawerQuality != null) drawerQuality.setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            org.bili.rust.ui.SettingsActivity.launch(this,
+                    () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); }, false);
+        });
+        View drawerAccount = findViewById(R.id.drawer_account);
+        if (drawerAccount != null) drawerAccount.setOnClickListener(v -> {
+            drawerLayout.closeDrawers();
+            openAuthHub();
+        });
+        View drawerIncognito = findViewById(R.id.drawer_incognito);
+        if (drawerIncognito != null) drawerIncognito.setOnClickListener(v -> {
+            boolean next = !repo.isIncognito();
+            repo.setIncognito(next);
+            updateModeToggleUi();
+            refreshDrawerAccount();
+            Toast.makeText(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
+                    Toast.LENGTH_SHORT).show();
+            reloadCurrentTab();
+        });
+        refreshDrawerAccount();
         findViewById(R.id.drawer_history).setOnClickListener(v -> {
             drawerLayout.closeDrawers();
             currentListMode = VideoActionSheetHelper.ContextMode.HISTORY;
@@ -502,6 +577,33 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
     }
 
+    private void refreshDrawerAccount() {
+        TextView name = findViewById(R.id.tv_drawer_name);
+        TextView sub = findViewById(R.id.tv_drawer_sub);
+        TextView avatarText = findViewById(R.id.tv_drawer_avatar);
+        android.widget.ImageView avatarImg = findViewById(R.id.iv_drawer_avatar);
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        boolean loggedIn = sess != null && sess.mid > 0;
+        if (name != null) name.setText(loggedIn
+                ? (sess.uname != null && !sess.uname.isEmpty() ? sess.uname : "已登录")
+                : "未登录");
+        if (sub != null) sub.setText(loggedIn
+                ? ("LV" + sess.level + (repo.isIncognito() ? " · 无痕浏览中" : ""))
+                : "点击登录账号");
+        if (avatarText != null) {
+            avatarText.setText(loggedIn && sess.uname != null && !sess.uname.isEmpty()
+                    ? sess.uname.substring(0, 1) : "游");
+        }
+        if (avatarImg != null) {
+            if (loggedIn && sess.face != null && !sess.face.isEmpty()) {
+                avatarImg.setVisibility(View.VISIBLE);
+                org.bili.rust.ui.ImageLoader.loadCircle(avatarImg, sess.face);
+            } else {
+                avatarImg.setVisibility(View.GONE);
+            }
+        }
+    }
+
     private void setupChips() {
         chipRcmd.setOnClickListener(v -> { viewingSearch = false; homeFilter = 0; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
         chipPopular.setOnClickListener(v -> { viewingSearch = false; homeFilter = 1; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
@@ -509,6 +611,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
         bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
         bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
         bindLongPressColumnPicker(chipLive, "phone_live", "直播");
+        if (chipRegion != null) chipRegion.setOnClickListener(v ->
+                org.bili.rust.ui.BiliRegions.showPickerDialog(this, () -> {
+                    rebuildChips();
+                    reloadCurrentTab();
+                }));
+        if (chipBangumi != null) chipBangumi.setOnClickListener(v -> {
+            viewingSearch = false; homeFilter = 3; selectedRegionRid = 13; regionPage = 1;
+            styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab();
+        });
+        if (chipMovie != null) chipMovie.setOnClickListener(v -> {
+            viewingSearch = false; homeFilter = 3; selectedRegionRid = 181; regionPage = 1;
+            styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab();
+        });
         findViewById(R.id.chip_refresh).setOnClickListener(v -> advanceAndReload());
         rebuildChips();
     }
@@ -538,11 +653,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
             tv.setTag("dyn_region");
             tv.setText(r.name);
             tv.setGravity(android.view.Gravity.CENTER);
-            tv.setTextSize(12.5f);
-            tv.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
+            tv.setTextSize(14f);
+            tv.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
             android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
-            lp.setMarginStart((int) (8 * d));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
+            lp.setMarginStart((int) (4 * d));
             tv.setOnClickListener(v -> {
                 viewingSearch = false;
                 homeFilter = 3;
@@ -588,6 +703,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         styleChip(chipRcmd, homeFilter == 0);
         styleChip(chipPopular, homeFilter == 1);
         styleChip(chipLive, homeFilter == 2);
+        styleChip(chipBangumi, homeFilter == 3 && selectedRegionRid == 13);
+        styleChip(chipMovie, homeFilter == 3 && selectedRegionRid == 181);
+        styleChip(chipRegion, homeFilter == 3 && selectedRegionRid != 13 && selectedRegionRid != 181);
         for (int i = 0; i < dynamicRegionChips.size(); i++) {
             styleChip(dynamicRegionChips.get(i), homeFilter == 3 && dynamicRegionRids.get(i) == selectedRegionRid);
         }
@@ -600,8 +718,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void styleChip(TextView tv, boolean selected) {
-        tv.setBackgroundResource(selected ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
-        tv.setTextColor(selected ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+        if (tv == null) return;
+        // Official underline tab style.
+        tv.setBackgroundResource(selected ? org.bili.rust.ui.R.drawable.bg_tab_underline : 0);
+        tv.setTextColor(selected ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
+        tv.setTypeface(null, selected ? android.graphics.Typeface.BOLD
+                : android.graphics.Typeface.NORMAL);
     }
 
     private void setupMinePanel() {
@@ -634,7 +756,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
         View btnMessages = findViewById(R.id.btn_messages);
         if (btnMessages != null) {
-            btnMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+            btnMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
                 Intent i = new Intent(this, PhonePlayerActivity.class);
                 i.putExtra("bvid", bv);
                 i.putExtra("title", t != null ? t : bv);
@@ -655,7 +777,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rlp.topMargin = (int) (8 * d);
-                btnRelations.setOnClickListener(v -> RelationListDialog.show(this, false, this::openPlayer));
+                btnRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
                 parent.addView(btnRelations, idx + 1, rlp);
             }
         }
@@ -744,6 +866,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void refreshUnreadBadge() {
+        View bellBadge = findViewById(R.id.tv_bell_badge);
         View v = findViewById(R.id.tv_messages_label);
         if (!(v instanceof TextView)) return;
         BiliModels.AccountSession s = repo.getSavedSession();
@@ -757,6 +880,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 if (data != null && data.total > 0) {
                     String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
+                    if (bellBadge instanceof TextView) {
+                        ((TextView) bellBadge).setText(badge);
+                        bellBadge.setVisibility(View.VISIBLE);
+                    }
+                    View drawerBadge = findViewById(R.id.tv_drawer_msg_badge);
+                    if (drawerBadge instanceof TextView) {
+                        ((TextView) drawerBadge).setText(badge);
+                        drawerBadge.setVisibility(View.VISIBLE);
+                    }
                     ((TextView) v).setText("消息中心 (" + badge + ")");
                 } else {
                     ((TextView) v).setText("消息中心");

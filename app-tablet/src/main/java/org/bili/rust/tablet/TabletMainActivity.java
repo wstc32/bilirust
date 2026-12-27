@@ -119,7 +119,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             btnTabFol.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                    org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
                 }
             });
         }
@@ -127,7 +127,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             btnTabFan.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListDialog.show(this, true, this::openPlayer);
+                    org.bili.rust.ui.RelationListActivity.launch(this, true, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
                 }
             });
         }
@@ -216,6 +216,8 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
         rvVideos.setLayoutManager(gridLayoutManager);
+        rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(
+                Math.round(5 * getResources().getDisplayMetrics().density)));
         rvVideos.setAdapter(videoAdapter);
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -240,6 +242,60 @@ public final class TabletMainActivity extends AppCompatActivity {
             Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
             reloadCurrent();
         });
+        // HD sidebar rows + top bell.
+        View sideMessages = findViewById(R.id.side_messages);
+        View.OnClickListener openMessages = v ->
+                org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
+                    Intent i = new Intent(this, TabletPlayerActivity.class);
+                    i.putExtra("bvid", bv);
+                    i.putExtra("title", t != null ? t : bv);
+                    startActivity(i);
+                });
+        if (sideMessages != null) sideMessages.setOnClickListener(openMessages);
+        View tabletBell = findViewById(R.id.btn_tablet_bell);
+        if (tabletBell != null) tabletBell.setOnClickListener(openMessages);
+        View sideHistory = findViewById(R.id.side_history);
+        if (sideHistory != null) sideHistory.setOnClickListener(v -> {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.HISTORY;
+            openMineSublist("观看历史", () -> repo.getHistory(24, videoCallback));
+        });
+        View sideToview = findViewById(R.id.side_toview);
+        if (sideToview != null) sideToview.setOnClickListener(v -> {
+            currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.WATCH_LATER;
+            openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback));
+        });
+        View sideFav = findViewById(R.id.side_fav);
+        if (sideFav != null) sideFav.setOnClickListener(v -> openFavorites());
+        View sideCast = findViewById(R.id.side_cast);
+        if (sideCast != null) sideCast.setOnClickListener(v ->
+                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+        View sideQuality = findViewById(R.id.side_quality);
+        if (sideQuality != null) sideQuality.setOnClickListener(v ->
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); }, false));
+        View sideAccount = findViewById(R.id.side_account);
+        if (sideAccount != null) sideAccount.setOnClickListener(v ->
+                AuthHubDialog.showPhoneTabletAuth(this, sess -> {
+                    refreshAccountUi();
+                    updateModeUi();
+                    reloadCurrent();
+                }));
+        View sideIncognito = findViewById(R.id.side_incognito);
+        if (sideIncognito != null) sideIncognito.setOnClickListener(v -> {
+            boolean next = !repo.isIncognito();
+            repo.setIncognito(next);
+            updateModeUi();
+            Toast.makeText(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
+                    Toast.LENGTH_SHORT).show();
+            reloadCurrent();
+        });
+        repo.getHotSearch(new BiliRepository.Callback<java.util.List<BiliModels.HotSearchItem>>() {
+            @Override public void onSuccess(java.util.List<BiliModels.HotSearchItem> data) {
+                if (isFinishing() || isDestroyed() || data == null || data.isEmpty()) return;
+                if (etSearch != null) etSearch.setHint(data.get(0).showName);
+            }
+            @Override public void onError(String message) {}
+        });
         findViewById(R.id.btn_tablet_refresh).setOnClickListener(v -> advanceAndReload());
         btnTabletQr.setOnClickListener(v ->
                 AuthHubDialog.showPhoneTabletAuth(this, s -> {
@@ -262,7 +318,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
         View btnTabletMessages = findViewById(R.id.btn_tablet_messages);
         if (btnTabletMessages != null) {
-            btnTabletMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+            btnTabletMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
                 Intent i = new Intent(this, TabletPlayerActivity.class);
                 i.putExtra("bvid", bv);
                 i.putExtra("title", t != null ? t : bv);
@@ -281,14 +337,14 @@ public final class TabletMainActivity extends AppCompatActivity {
                 android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
                         0, (int) (48 * d), 1f);
                 rlp.setMarginEnd((int) (10 * d));
-                btnRel.setOnClickListener(v -> org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer));
+                btnRel.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
                 parent.addView(btnRel, idx + 1, rlp);
             }
         }
 
         etSearch.setFocusable(false);
         etSearch.setOnClickListener(v ->
-                org.bili.rust.ui.SearchHubDialog.show(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
+                org.bili.rust.ui.SearchActivity.launch(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 performSearch();
@@ -450,6 +506,13 @@ public final class TabletMainActivity extends AppCompatActivity {
                 if (data != null && data.total > 0) {
                     String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
                     ((TextView) v).setText("消息中心 (" + badge + ")");
+                    for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
+                        View b = findViewById(badgeId);
+                        if (b instanceof TextView) {
+                            ((TextView) b).setText(badge);
+                            b.setVisibility(View.VISIBLE);
+                        }
+                    }
                 } else {
                     ((TextView) v).setText("消息中心");
                 }
