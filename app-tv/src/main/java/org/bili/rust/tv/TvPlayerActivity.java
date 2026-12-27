@@ -291,12 +291,16 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
         }
         currentQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
+        liveQn = prefs.getLiveQn();
         boolean dm = intent.getBooleanExtra("danmaku", repo.isDanmakuEnabled());
         String title = intent.getStringExtra("title");
 
         tvTitle.setText(title != null && !title.isEmpty() ? title : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
         danmakuView.setDanmakuEnabled(dm);
-        if (btnTvDanmaku != null) btnTvDanmaku.setText(dm ? "弹幕：开" : "弹幕：关");
+        if (btnTvDanmaku != null) {
+            btnTvDanmaku.setText(dm ? "弹幕：开" : "弹幕：关");
+            btnTvDanmaku.setTextColor(dm ? 0xFFFB7299 : 0xFFFFFFFF);
+        }
         heatmapView.setVisibility(View.GONE);
         if (liveDanmakuClient != null) liveDanmakuClient.stop();
         isLiked = false;
@@ -497,6 +501,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void switchLiveQn(int qn) {
         if (liveRoomId <= 0 || qn <= 0) return;
         liveQn = qn;
+        prefs.setLiveQn(qn);
         if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
         repo.getLivePlayUrl(liveRoomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
             @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
@@ -515,6 +520,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void switchVodQn(int qn, String desc) {
         if (qn <= 0) return;
         currentQn = qn;
+        prefs.setDefaultWifiQn(qn);
         if (btnTvQuality != null) btnTvQuality.setText(desc);
         if (lastStream != null && lastStream.dashVideos != null) {
             for (BiliModels.DashTrack t : lastStream.dashVideos) {
@@ -560,7 +566,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         boolean next = !danmakuView.isDanmakuEnabled();
         danmakuView.setDanmakuEnabled(next);
         repo.setDanmakuEnabled(next);
-        if (btnTvDanmaku != null) btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
+        if (btnTvDanmaku != null) {
+            btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
+            btnTvDanmaku.setTextColor(next ? 0xFFFB7299 : 0xFFFFFFFF);
+        }
         Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
     }
 

@@ -809,12 +809,50 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return d;
     }
 
+    private void onStatClick(Context ctx, BiliModels.DynamicItem item, int idx, TextView tv) {
+        if (idx == 1) { openDetail(item); return; } // 评论 -> detail comments
+        if (idx == 0) { // 转发 -> system share
+            String link = item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()
+                    ? "https://www.bilibili.com/video/" + item.video.bvid
+                    : "https://t.bilibili.com/" + item.idStr;
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, (item.title != null ? item.title + " " : "") + link);
+            try { ctx.startActivity(Intent.createChooser(send, "转发")); }
+            catch (Exception e) { copyText(ctx, link, "链接已复制"); }
+            return;
+        }
+        // 点赞: video dynamics like the video; others open detail.
+        if (item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()) {
+            boolean[] liked = {tv.getTag() != null};
+            org.bili.rust.bridge.BiliRepository.get(ctx).likeVideo(item.video.bvid, !liked[0],
+                new org.bili.rust.bridge.BiliRepository.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean ok) {
+                        tv.setTag(liked[0] ? null : Boolean.TRUE);
+                        long n = Math.max(0, item.likeCount + (liked[0] ? -1 : 1));
+                        item.likeCount = n;
+                        tv.setText(DynamicFeedLogic.statLabel("点赞", n));
+                        tv.setTextColor(liked[0] ? secondary(ctx) : ThemeHelper.brandPink(ctx));
+                    }
+                    @Override public void onError(String m) {
+                        Toast.makeText(ctx, "点赞失败: " + m, Toast.LENGTH_SHORT).show();
+                    }
+                });
+        } else {
+            openDetail(item);
+        }
+    }
+
     private View buildStatRow(Context ctx, BiliModels.DynamicItem item) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams lp = wrapLp();
         lp.topMargin = dp(ctx, 10);
         row.setLayoutParams(lp);
+        // Blank area of the stat row follows the card: video dynamics go
+        // straight to the player instead of the unplayable detail page.
+        row.setClickable(true);
+        row.setOnClickListener(v -> openItem(item));
         int[] icons = {R.drawable.ic_line_share, R.drawable.ic_line_chat,
                 R.drawable.ic_line_heart};
         String[] labels = {
@@ -829,7 +867,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             tv.setLayoutParams(new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tv.setClickable(true);
-            tv.setOnClickListener(v -> openDetail(item));
+            final int idx = i;
+            tv.setOnClickListener(v -> onStatClick(ctx, item, idx, tv));
             row.addView(tv);
         }
         return row;
@@ -1151,8 +1190,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                     ? DynamicFeedLogic.singleImageHeightDp(cardWidthDp, meta.width, meta.height)
                     : 230;
             FrameLayout wrap = new FrameLayout(ctx);
+            boolean portrait0 = meta != null && meta.width > 0 && meta.height > meta.width;
+            int displayWidthDp = portrait0 && !isLong
+                    ? Math.min(cardWidthDp, Math.round(heightDp * (float) meta.width / meta.height))
+                    : cardWidthDp;
             LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp));
+                    dp(ctx, displayWidthDp), dp(ctx, heightDp));
             wrapLp.topMargin = dp(ctx, 8);
             wrap.setLayoutParams(wrapLp);
             ImageView iv = new ImageView(ctx);
@@ -1163,7 +1206,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             iv.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             roundCorners(iv, dp(ctx, 12));
-            ImageLoader.load(iv, images.get(0));
+            // Sized to the aspect box: plain load() crops to 720x405 landscape,
+            // which left portrait 图文 as a strip in a tall blank box.
+            ImageLoader.loadSized(iv, images.get(0),
+                    dp(ctx, displayWidthDp), dp(ctx, heightDp));
             iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, 0));
             wrap.addView(iv);
             if (isLong) {

@@ -73,6 +73,8 @@ public final class QualitySheetDialog {
         }
 
         ScrollView scroll = new ScrollView(ctx);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, (int) (8 * d), 0, (int) (6 * d));
@@ -151,6 +153,20 @@ public final class QualitySheetDialog {
             dialog.getWindow().setLayout(w, LinearLayout.LayoutParams.WRAP_CONTENT);
         }
         dialog.show();
+        // TV/remote: land focus on the active quality row immediately.
+        list.post(() -> {
+            for (int i = 0; i < list.getChildCount(); i++) {
+                android.view.View c = list.getChildAt(i);
+                if (c.isFocusable() && c instanceof TextView
+                        && ((TextView) c).getCurrentTextColor() == ThemeHelper.brandPink(ctx)) {
+                    c.requestFocus();
+                    return;
+                }
+            }
+            for (int i = 0; i < list.getChildCount(); i++) {
+                if (list.getChildAt(i).isFocusable()) { list.getChildAt(i).requestFocus(); return; }
+            }
+        });
     }
 
     private static void addSectionHeader(Context ctx, LinearLayout parent, String text, float d) {

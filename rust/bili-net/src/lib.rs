@@ -314,7 +314,7 @@ pub struct FavFolder {
 }
 
 /// One entry of the followed-users dynamic feed (图文/视频/转发/专栏/直播推荐...).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DynamicItem {
     pub id_str: String,
     /// Lower-cased dynamic kind: av | draw | word | forward | article | live_rcmd | ...
@@ -1647,7 +1647,7 @@ impl BiliClient {
             _ => "all",
         };
         let mut url = format!(
-            "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type={}",
+            "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type={}&features=itemOpusStyle,opusBigCover,listOnlyfans,onlyfansVote,forwardListHidden,ugcDelete",
             feed_type
         );
         if !offset.trim().is_empty() {
@@ -3985,6 +3985,9 @@ fn paragraphs_text(paragraphs: &Value) -> String {
 }
 
 fn body_segments(desc: &Value) -> Vec<RichSegment> {
+    if let Some(t) = desc.as_str().filter(|t| !t.trim().is_empty()) {
+        return segmentize_reply_message(t, &Value::Null);
+    }
     let segs = dynamic_desc_segments(desc);
     let para = paragraphs_text(&desc["paragraphs"]);
     if para.chars().count() > segments_text(&segs).trim().chars().count() {
@@ -4045,6 +4048,41 @@ fn merge_body_segments(desc: Vec<RichSegment>, summary: Vec<RichSegment>) -> Vec
     });
     out.extend(summary);
     out
+}
+
+/// Quoted video small card under 图文 (module_dynamic.additional
+/// ADDITIONAL_TYPE_UGC): official feed shows it below the images.
+fn parse_additional_ugc(dynamic: &Value, author: &Value) -> Option<DynamicItem> {
+    let add = &dynamic["additional"];
+    let ty = add["type"].as_str().unwrap_or("");
+    if !ty.contains("UGC") { return None; }
+    let ugc = &add["ugc"];
+    if !ugc.is_object() { return None; }
+    let jump = first_str(ugc, &["jump_url", "url"]);
+    let bvid = ugc["bvid"].as_str().map(|s| s.to_string())
+        .filter(|s| s.starts_with("BV"))
+        .or_else(|| {
+            let i = jump.find("BV")?;
+            let tail: String = jump[i..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            if tail.len() >= 10 { Some(tail) } else { None }
+        })?;
+    let mut card = parse_dynamic_archive(&serde_json::json!({
+        "bvid": bvid,
+        "aid": ugc["aid"],
+        "title": ugc["title"],
+        "cover": ugc["cover"],
+        "duration_text": ugc["duration_text"],
+        "stat": {"play": ugc["stat"]["play"], "danmaku": ugc["stat"]["danmaku"]}
+    }), author)?;
+    if card.view <= 0 { card.view = value_i64(&ugc["stat"]["play"]); }
+    if card.danmaku <= 0 { card.danmaku = value_i64(&ugc["stat"]["danmaku"]); }
+    if card.duration <= 0 { card.duration = value_i64(&ugc["duration"]); }
+    let mut item = DynamicItem::default();
+    item.kind = "av".into();
+    item.title = card.title.clone();
+    item.video = Some(card);
+    item.body_kind = "video".into();
+    Some(item)
 }
 
 /// Parse one dynamic entry tolerantly: unknown/missing modules degrade to
@@ -4191,6 +4229,8 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let labels = video.as_ref().map(|v| v.labels.clone()).unwrap_or_default();
     let forward = if depth < 2 && item["orig"].is_object() {
         parse_dynamic_item(&item["orig"], depth + 1).map(Box::new)
+    } else if depth < 2 {
+        parse_additional_ugc(dynamic, author).map(Box::new)
     } else {
         None
     };
@@ -4528,8 +4568,20 @@ fn parse_portal_up_list(json: &Value) -> (Vec<DynamicUp>, i64) {
             vip_status: decor.vip_status,
         });
     };
-    if let Some(live) = data["live_users"].as_array().or_else(|| data["up_list"]["live_users"].as_array()) {
+    // Real shape (PiliPlus FollowUpModel): live_users is an OBJECT
+    // {count, items:[...]}, not a bare array; tolerate both + list/users.
+    let live_obj = if data["live_users"].is_object() || data["live_users"].is_array() {
+        &data["live_users"]
+    } else { &data["up_list"]["live_users"] };
+    let live_arr = live_obj.as_array()
+        .or_else(|| live_obj["items"].as_array())
+        .or_else(|| live_obj["list"].as_array())
+        .or_else(|| live_obj["users"].as_array());
+    if let Some(live) = live_arr {
         for u in live { push(u, true, &mut out); }
+    } else if live_obj.is_object() {
+        let keys: Vec<&str> = live_obj.as_object().map(|m| m.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
+        eprintln!("[portal] live_users unparsed keys={keys:?}");
     }
     let items = data["up_list"]["items"].as_array()
         .or_else(|| data["up_list"].as_array())
@@ -4537,10 +4589,18 @@ fn parse_portal_up_list(json: &Value) -> (Vec<DynamicUp>, i64) {
     if let Some(items) = items {
         for u in items { push(u, false, &mut out); }
     }
-    let live_count = [value_i64(&data["up_list"]["live_count"]),
+    let live_count = [value_i64(&data["live_users"]["count"]),
+        value_i64(&data["live_users"]["total"]),
+        value_i64(&data["up_list"]["live_users"]["count"]),
+        value_i64(&data["up_list"]["live_count"]),
         value_i64(&data["live_count"]), value_i64(&data["up_list"]["live_num"])]
         .into_iter().find(|n| *n > 0)
         .unwrap_or_else(|| out.iter().filter(|u| u.live_status == 1).count() as i64);
+    if live_count <= 0 {
+        let keys: Vec<&str> = data.as_object().map(|m| m.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
+        let up_keys: Vec<&str> = data["up_list"].as_object().map(|m| m.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
+        eprintln!("[portal] no live parsed data_keys={keys:?} up_list_keys={up_keys:?} ups={}", out.len());
+    }
     (out, live_count)
 }
 
@@ -5604,6 +5664,40 @@ mod tests {
         assert_eq!(ups[0].live_status, 1);
         assert_eq!(ups[0].live_room_id, 555);
         assert!(ups[0].has_update && ups[1].has_update);
+    }
+
+    #[test]
+    fn portal_live_users_object_shape() {
+        // Real portal shape: live_users is {count, items}, not an array.
+        let (ups, live) = parse_portal_up_list(&serde_json::json!({"code":0,"data":{
+            "live_users":{"count":4,"items":[
+                {"mid":9,"uname":"直播甲","face":"//a.jpg","room_id":777,"title":"开播"}]},
+            "up_list":{"items":[{"mid":2,"uname":"乙","face":"//b.jpg","has_update":true}]}
+        }}));
+        assert_eq!(live, 4);
+        assert!(ups.iter().any(|u| u.mid == 9 && u.live_status == 1 && u.live_room_id == 777));
+        assert!(ups.iter().any(|u| u.mid == 2 && u.has_update));
+    }
+
+    #[test]
+    fn opus_additional_ugc_quote_and_summary_text() {
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"code":0,"data":{"items":[{
+            "id_str":"1","type":"DYNAMIC_TYPE_DRAW",
+            "modules":{"module_author":{"mid":1,"name":"甲","face":"//a.jpg"},
+            "module_dynamic":{"desc":null,"major":{"opus":{
+                "summary":"正文文字在这里","pics":[{"url":"//i0.hdslb.com/x.jpg","width":1080,"height":1440}]}},
+            "additional":{"type":"ADDITIONAL_TYPE_UGC","ugc":{
+                "title":"引用视频","cover":"//i0.hdslb.com/c.jpg","duration_text":"42:28",
+                "jump_url":"https://www.bilibili.com/video/BV1xx411c7mD",
+                "stat":{"play":"5451","danmaku":"11"}}}},
+            "module_stat":{"forward":{"count":0},"comment":{"count":6},"like":{"count":87}}}
+        }],"offset":"","has_more":false}}));
+        let d = &feed.dynamics[0];
+        assert!(d.text.contains("正文文字"), "text={}", d.text);
+        assert_eq!(d.images.len(), 1);
+        let fwd = d.forward.as_ref().expect("additional ugc quote");
+        assert_eq!(fwd.video.as_ref().unwrap().bvid, "BV1xx411c7mD");
+        assert_eq!(fwd.video.as_ref().unwrap().view, 5451);
     }
 
     #[test]
