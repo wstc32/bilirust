@@ -176,6 +176,8 @@ public final class SettingsCenterDialog {
         host.removeAllViews();
         switch (group) {
             case 0: // 播放与手势
+                addSwitchRow(ctx, host, "信息流/详情自动播放", "默认关；开启后动态与详情中的视频自动播放",
+                        prefs.isAutoplayEnabled(), prefs::setAutoplayEnabled, d);
                 addChoiceRow(ctx, host, "左半屏长按慢倍速", prefs.getLeftLongPressSpeed() + "x",
                         "长按左半屏临时慢放，松手自动恢复", d, tv -> {
                             float cur = prefs.getLeftLongPressSpeed();

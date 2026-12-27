@@ -1,23 +1,35 @@
 package org.bili.rust.ui;
 
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -25,50 +37,48 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Followed-users dynamic feed (图文/视频/转发/专栏/直播推荐) for Phone & Tablet.
- * Programmatic cards so one adapter serves both form factors; colours come
- * from the cinema_* palette so day/night themes both stay readable.
+ * Followed-users dynamic feed (图文/视频/转发/专栏/直播推荐) for Phone & Tablet,
+ * aligned with the official follow page: 全部/视频 tabs, 最常访问 strip
+ * (unread row + live row), author pendant/verify, action line, bottom-sheet
+ * menu, rich topic/link nodes, forward quote card, cover info overlay.
+ * Commerce is filtered: paid/charge hidden unless 设置「显示付费内容」is on,
+ * ads always hidden, goods degrade to plain text, no VIP badge/pink name.
  */
 public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAdapter.Holder> {
 
-    public interface OnVideoClickListener {
-        void onVideoClick(BiliModels.VideoCard card);
-    }
-
-    public interface OnLiveClickListener {
-        void onLiveClick(long roomId, String title, String uname);
-    }
-
-    public interface OnAuthorClickListener {
-        void onAuthorClick(BiliModels.DynamicItem item);
-    }
-
-    public interface OnDetailClickListener {
-        void onDetailClick(BiliModels.DynamicItem item);
-    }
+    public interface OnVideoClickListener { void onVideoClick(BiliModels.VideoCard card); }
+    public interface OnLiveClickListener { void onLiveClick(long roomId, String title, String uname); }
+    public interface OnAuthorClickListener { void onAuthorClick(BiliModels.DynamicItem item); }
+    public interface OnDetailClickListener { void onDetailClick(BiliModels.DynamicItem item); }
+    /** 全部 (videoOnly=false) / 视频 (true); host refetches type=all|video. */
+    public interface OnFeedTabListener { void onFeedTab(boolean videoOnly); }
+    public interface OnLiveListListener { void onLiveList(); }
+    /** Host runs the unfollow API; call done.run() on success to drop the UP. */
+    public interface OnUnfollowListener { void onUnfollow(BiliModels.DynamicItem item, Runnable done); }
+    public interface OnTopicListener { void onTopic(String keyword); }
 
     private OnDetailClickListener detailListener;
+    private OnFeedTabListener tabListener;
+    private OnLiveListListener liveListListener;
+    private OnUnfollowListener unfollowListener;
+    private OnTopicListener topicListener;
 
-    public void setOnDetailClickListener(OnDetailClickListener l) {
-        this.detailListener = l;
-    }
+    public void setOnDetailClickListener(OnDetailClickListener l) { this.detailListener = l; }
+    public void setOnFeedTabListener(OnFeedTabListener l) { this.tabListener = l; }
+    public void setOnLiveListListener(OnLiveListListener l) { this.liveListListener = l; }
+    public void setOnUnfollowListener(OnUnfollowListener l) { this.unfollowListener = l; }
+    public void setOnTopicListener(OnTopicListener l) { this.topicListener = l; }
 
     private final List<BiliModels.DynamicItem> items = new ArrayList<>();
     private final List<BiliModels.DynamicUp> upList = new ArrayList<>();
     private boolean upExpanded;
+    private boolean videoOnlyTab;
+    private long liveUpCount;
+    private int filteredCount;
 
-    /** Top-strip UPs （最常访问/最新未读）; empty hides the strip entirely. */
-    public void setUpList(List<BiliModels.DynamicUp> list) {
-        upList.clear();
-        if (list != null) upList.addAll(list);
-        notifyDataSetChanged();
-    }
-
-    private int headerCount() {
-        return upList.isEmpty() ? 0 : 1;
-    }
     private final OnVideoClickListener videoListener;
     private final OnLiveClickListener liveListener;
     private final OnAuthorClickListener authorListener;
@@ -81,9 +91,49 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         this.authorListener = authorListener;
     }
 
+    public boolean isVideoOnlyTab() { return videoOnlyTab; }
+
+    /** Sync tab UI without firing the listener (host-driven switch). */
+    public void setVideoOnlyTab(boolean videoOnly) {
+        if (videoOnlyTab != videoOnly) {
+            videoOnlyTab = videoOnly;
+            notifyItemChanged(0);
+        }
+    }
+
+    public void setUpList(List<BiliModels.DynamicUp> list) { setUpList(list, 0); }
+
+    public void setUpList(List<BiliModels.DynamicUp> list, long liveCount) {
+        upList.clear();
+        if (list != null) upList.addAll(list);
+        liveUpCount = liveCount > 0 ? liveCount
+                : upList.stream().filter(u -> u.liveStatus == 1).count();
+        notifyDataSetChanged();
+    }
+
+    private List<BiliModels.DynamicItem> visible(Context ctx, List<BiliModels.DynamicItem> raw,
+                                                  boolean resetCount) {
+        List<BiliModels.DynamicItem> out = new ArrayList<>();
+        if (resetCount) filteredCount = 0;
+        if (raw == null) return out;
+        UiPrefs prefs = ctx != null ? UiPrefs.get(ctx) : null;
+        boolean showPaid = prefs != null && prefs.isShowPaidContent();
+        Set<Long> blocked = prefs != null ? prefs.getBlockedMids() : new HashSet<>();
+        for (BiliModels.DynamicItem d : raw) {
+            if (DynamicFeedLogic.isVisible(d, showPaid, blocked)) {
+                out.add(d);
+            } else if (DynamicFeedLogic.isFiltered(d, showPaid)) {
+                filteredCount++;
+            }
+        }
+        return out;
+    }
+
+    private Context lastContext;
+
     public void setItems(List<BiliModels.DynamicItem> list) {
         items.clear();
-        if (list != null) items.addAll(list);
+        items.addAll(visible(lastContext, list, true));
         notifyDataSetChanged();
     }
 
@@ -93,107 +143,156 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         for (BiliModels.DynamicItem d : items) {
             if (d.idStr != null && !d.idStr.isEmpty()) seen.add(d.idStr);
         }
-        int start = items.size() + headerCount();
+        int beforeFiltered = filteredCount;
+        List<BiliModels.DynamicItem> vis = visible(lastContext, list, false);
+        int start = items.size() + 1;
         int added = 0;
-        for (BiliModels.DynamicItem d : list) {
+        for (BiliModels.DynamicItem d : vis) {
             if (d.idStr != null && !d.idStr.isEmpty() && !seen.add(d.idStr)) continue;
             items.add(d);
             added++;
         }
         if (added > 0) notifyItemRangeInserted(start, added);
+        if (filteredCount != beforeFiltered) notifyItemChanged(0);
         return added;
     }
 
-    @Override
-    public int getItemCount() {
-        return items.size() + headerCount();
+    public void removeByMid(long mid) {
+        int before = items.size();
+        items.removeIf(d -> d.authorMid == mid);
+        upList.removeIf(u -> u.mid == mid);
+        if (items.size() != before) notifyDataSetChanged();
     }
 
+    public int getFilteredCount() { return filteredCount; }
+
     @Override
-    public int getItemViewType(int position) {
-        return headerCount() > 0 && position == 0 ? 0 : 1;
-    }
+    public int getItemCount() { return items.size() + 1; }
+
+    @Override
+    public int getItemViewType(int position) { return position == 0 ? 0 : 1; }
 
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         Context ctx = parent.getContext();
-        if (viewType == 0) {
-            LinearLayout strip = new LinearLayout(ctx);
-            strip.setOrientation(LinearLayout.VERTICAL);
-            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            strip.setLayoutParams(lp);
-            return new Holder(strip);
-        }
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundResource(R.drawable.bg_dialog_card);
-        int pad = dp(ctx, 12);
-        card.setPadding(pad, dp(ctx, 12), pad, dp(ctx, 10));
+        lastContext = ctx;
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
         RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // Official follow feed is near edge-to-edge: <=8dp side margins
-        // (6dp phone / 8dp tablet-HD, which keeps its wider canvas).
-        float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
-                / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
-        int side = dp(ctx, widthDp >= 600f ? 8 : 6);
-        lp.setMarginStart(side);
-        lp.setMarginEnd(side);
-        lp.topMargin = dp(ctx, 4);
-        lp.bottomMargin = dp(ctx, 4);
-        card.setLayoutParams(lp);
-        return new Holder(card);
+        if (viewType == 1) {
+            root.setBackgroundResource(R.drawable.bg_dialog_card);
+            root.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 10));
+            float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                    / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+            int side = dp(ctx, widthDp >= 600f ? 8 : 6);
+            lp.setMarginStart(side);
+            lp.setMarginEnd(side);
+            lp.topMargin = dp(ctx, 4);
+            lp.bottomMargin = dp(ctx, 4);
+        }
+        root.setLayoutParams(lp);
+        return new Holder(root);
     }
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        if (getItemViewType(position) == 0) {
-            buildUpStrip((LinearLayout) holder.itemView);
+        Context ctx = holder.itemView.getContext();
+        lastContext = ctx;
+        LinearLayout root = (LinearLayout) holder.itemView;
+        root.removeAllViews();
+        if (position == 0) {
+            buildHeader(ctx, root);
             return;
         }
-        BiliModels.DynamicItem item = items.get(position - headerCount());
-        LinearLayout card = (LinearLayout) holder.itemView;
-        card.removeAllViews();
-        Context ctx = card.getContext();
-        buildHeader(ctx, card, item, false);
-        buildBody(ctx, card, item);
-        card.setOnClickListener(v -> {
-            if (detailListener != null) detailListener.onDetailClick(item);
-        });
-        // Stat row: 转发 / 评论 / 点赞
-        TextView stat = text(ctx, "↗ 转发 " + FormatUtils.formatCount(item.forwardCount)
-                + "    💬 评论 " + FormatUtils.formatCount(item.commentCount)
-                + "    ♥ 点赞 " + FormatUtils.formatCount(item.likeCount),
-                12.5f, secondary(ctx), false);
-        LinearLayout.LayoutParams statLp = wrapLp();
-        statLp.topMargin = dp(ctx, 10);
-        stat.setLayoutParams(statLp);
-        stat.setOnClickListener(v -> {
-            if (detailListener != null) detailListener.onDetailClick(item);
-        });
-        card.addView(stat);
+        BiliModels.DynamicItem item = items.get(position - 1);
+        buildAuthorRow(ctx, root, item, false);
+        buildBody(ctx, root, item, false);
+        root.setOnClickListener(v -> openDetail(item));
+        root.addView(buildStatRow(ctx, item));
     }
 
+    private void openDetail(BiliModels.DynamicItem item) {
+        if (detailListener != null) detailListener.onDetailClick(item);
+    }
 
-    /**
-     * Official-style top strip: horizontally scrolling UP avatars with
-     * name, unread dot and a clickable 直播中 badge; 更多 › expands inline.
-     */
-    private void buildUpStrip(LinearLayout root) {
-        root.removeAllViews();
-        Context ctx = root.getContext();
-        root.setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 6), dp(ctx, 4));
+    // ---- header: tabs + filtered hint + 最常访问 strip ----
 
+    private void buildHeader(Context ctx, LinearLayout root) {
+        root.setPadding(dp(ctx, 14), dp(ctx, 6), dp(ctx, 14), dp(ctx, 2));
+        LinearLayout tabs = new LinearLayout(ctx);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        tabs.addView(buildTab(ctx, "全部", !videoOnlyTab, false));
+        tabs.addView(buildTab(ctx, "视频", videoOnlyTab, true));
+        root.addView(tabs);
+
+        if (filteredCount > 0) {
+            TextView hint = text(ctx, "已过滤付费/推广内容 " + filteredCount + " 条",
+                    11.5f, secondary(ctx), false);
+            hint.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = wrapLp();
+            lp.topMargin = dp(ctx, 6);
+            hint.setLayoutParams(lp);
+            root.addView(hint);
+        }
+        if (!upList.isEmpty()) buildUpStrip(ctx, root);
+    }
+
+    private View buildTab(Context ctx, String label, boolean selected, boolean videoOnly) {
+        LinearLayout tab = new LinearLayout(ctx);
+        tab.setOrientation(LinearLayout.VERTICAL);
+        tab.setGravity(Gravity.CENTER_HORIZONTAL);
+        tab.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 2));
+        TextView tv = text(ctx, label, selected ? 16f : 15f,
+                selected ? primary(ctx) : secondary(ctx), selected);
+        tab.addView(tv);
+        View bar = new View(ctx);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(selected ? ThemeHelper.brandPink(ctx) : Color.TRANSPARENT);
+        bg.setCornerRadius(dp(ctx, 999));
+        bar.setBackground(bg);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 3));
+        barLp.topMargin = dp(ctx, 4);
+        bar.setLayoutParams(barLp);
+        tab.addView(bar);
+        tab.setClickable(true);
+        tab.setContentDescription(label + "动态");
+        tab.setOnClickListener(v -> {
+            if (videoOnlyTab == videoOnly) return;
+            videoOnlyTab = videoOnly;
+            notifyItemChanged(0);
+            if (tabListener != null) tabListener.onFeedTab(videoOnly);
+        });
+        return tab;
+    }
+
+    private void buildUpStrip(Context ctx, LinearLayout root) {
         LinearLayout titleRow = new LinearLayout(ctx);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams titleLp = wrapLp();
+        titleLp.topMargin = dp(ctx, 8);
+        titleRow.setLayoutParams(titleLp);
         TextView title = text(ctx, "最常访问", 14f, primary(ctx), true);
         title.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         titleRow.addView(title);
-        TextView more = text(ctx, upExpanded ? "收起 ‹" : "更多 ›", 13f, secondary(ctx), false);
-        more.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 4), dp(ctx, 8));
+        if (liveUpCount > 0) {
+            TextView live = text(ctx, liveUpCount + "人直播中", 12.5f,
+                    ThemeHelper.brandPink(ctx), false);
+            live.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
+            live.setClickable(true);
+            live.setContentDescription("查看直播列表");
+            live.setOnClickListener(v -> {
+                if (liveListListener != null) liveListListener.onLiveList();
+            });
+            titleRow.addView(live);
+        }
+        TextView more = text(ctx, upExpanded ? "收起 ‹" : "更多 ›", 12.5f, secondary(ctx), false);
+        more.setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
         more.setClickable(true);
         more.setOnClickListener(v -> {
             upExpanded = !upExpanded;
@@ -203,7 +302,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         root.addView(titleRow);
 
         if (upExpanded) {
-            // Wrapped rows of every UP.
             LinearLayout row = null;
             for (int i = 0; i < upList.size(); i++) {
                 if (i % 5 == 0) {
@@ -216,59 +314,48 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 row.addView(cell);
             }
-        } else {
-            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(ctx);
-            hsv.setHorizontalScrollBarEnabled(false);
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (BiliModels.DynamicUp up : upList) {
-                row.addView(buildUpCell(ctx, up));
-            }
-            hsv.addView(row);
-            root.addView(hsv);
+            return;
         }
+        List<BiliModels.DynamicUp> unread = new ArrayList<>();
+        List<BiliModels.DynamicUp> live = new ArrayList<>();
+        List<BiliModels.DynamicUp> rest = new ArrayList<>();
+        for (BiliModels.DynamicUp up : upList) {
+            if (up.hasUpdate) unread.add(up);
+            if (up.liveStatus == 1 && up.liveRoomId > 0) live.add(up);
+            if (!up.hasUpdate && up.liveStatus != 1) rest.add(up);
+        }
+        // Row 1: unread (fallback rest/all), row 2: live. Each scrolls alone.
+        List<BiliModels.DynamicUp> row1 = !unread.isEmpty() ? unread
+                : (!live.isEmpty() ? rest : upList);
+        if (!row1.isEmpty()) root.addView(buildUpRow(ctx, row1));
+        if (!live.isEmpty()) root.addView(buildUpRow(ctx, live));
+    }
+
+    private View buildUpRow(Context ctx, List<BiliModels.DynamicUp> ups) {
+        HorizontalScrollView hsv = new HorizontalScrollView(ctx);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (BiliModels.DynamicUp up : ups) row.addView(buildUpCell(ctx, up));
+        hsv.addView(row);
+        return hsv;
     }
 
     private View buildUpCell(Context ctx, BiliModels.DynamicUp up) {
+        boolean isLive = up.liveStatus == 1 && up.liveRoomId > 0;
         LinearLayout cell = new LinearLayout(ctx);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+        cell.setPadding(dp(ctx, 5), dp(ctx, 6), dp(ctx, 5), dp(ctx, 4));
         cell.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(ctx, 68), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        FrameLayout avatarWrap = new FrameLayout(ctx);
-        avatarWrap.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 52), dp(ctx, 52)));
-        ImageView avatar = new ImageView(ctx);
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatar.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ImageLoader.loadCircle(avatar, up.face);
-        avatarWrap.addView(avatar);
-        if (up.hasUpdate) {
-            View dot = new View(ctx);
-            GradientDrawable dotBg = new GradientDrawable();
-            dotBg.setShape(GradientDrawable.OVAL);
-            dotBg.setColor(ThemeHelper.brandPink(ctx));
-            dot.setBackground(dotBg);
-            FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(ctx, 10), dp(ctx, 10));
-            dotLp.gravity = Gravity.TOP | Gravity.END;
-            avatarWrap.addView(dot, dotLp);
-        }
-        cell.addView(avatarWrap);
-
-        if (up.liveStatus == 1 && up.liveRoomId > 0) {
-            TextView badge = text(ctx, "直播中", 10.5f, 0xFFFFFFFF, true);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setColor(ContextCompat.getColor(ctx, R.color.live_red));
-            bg.setCornerRadius(dp(ctx, 999));
-            badge.setBackground(bg);
-            badge.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
-            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                dp(ctx, 66), ViewGroup.LayoutParams.WRAP_CONTENT));
+        cell.addView(buildAvatar(ctx, up.face, up.pendant, up.officialType, 50, isLive, up.hasUpdate));
+        if (isLive) {
+            TextView badge = pill(ctx, "直播中", ThemeHelper.brandPink(ctx), 10f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            badgeLp.topMargin = dp(ctx, -8);
-            badge.setLayoutParams(badgeLp);
+            lp.topMargin = dp(ctx, -9);
+            badge.setLayoutParams(lp);
             badge.setClickable(true);
             badge.setContentDescription("进入直播间");
             badge.setOnClickListener(v -> {
@@ -276,77 +363,147 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             });
             cell.addView(badge);
         }
-        TextView name = text(ctx, up.name != null ? up.name : "", 11.5f, primary(ctx), false);
+        TextView name = text(ctx, up.name != null ? up.name : "", 11f, primary(ctx), false);
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nameLp = wrapLp();
+        nameLp.topMargin = dp(ctx, isLive ? 2 : 4);
+        name.setLayoutParams(nameLp);
         cell.addView(name);
-
         cell.setClickable(true);
         cell.setOnClickListener(v -> {
-            if (up.liveStatus == 1 && up.liveRoomId > 0 && liveListener != null) {
+            if (isLive && liveListener != null) {
                 liveListener.onLiveClick(up.liveRoomId, "", up.name);
             } else if (authorListener != null) {
                 BiliModels.DynamicItem synthetic = new BiliModels.DynamicItem();
                 synthetic.authorMid = up.mid;
                 synthetic.authorName = up.name;
                 synthetic.authorFace = up.face;
+                synthetic.authorPendant = up.pendant;
+                synthetic.authorOfficialType = up.officialType;
                 authorListener.onAuthorClick(synthetic);
             }
         });
         return cell;
     }
 
-    private void buildHeader(Context ctx, LinearLayout parent, BiliModels.DynamicItem item, boolean embedded) {
+    /** Avatar + pendant frame overlay + official ⚡ badge; no VIP badge. */
+    private View buildAvatar(Context ctx, String face, String pendant, int officialType,
+                             int sizeDp, boolean liveRing, boolean unreadDot) {
+        FrameLayout wrap = new FrameLayout(ctx);
+        int wrapSize = dp(ctx, sizeDp + 8);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(wrapSize, wrapSize));
+        if (liveRing) {
+            View ring = new View(ctx);
+            GradientDrawable ringBg = new GradientDrawable();
+            ringBg.setShape(GradientDrawable.OVAL);
+            ringBg.setColor(Color.TRANSPARENT);
+            ringBg.setStroke(dp(ctx, 2), ThemeHelper.brandPink(ctx));
+            ring.setBackground(ringBg);
+            FrameLayout.LayoutParams ringLp = new FrameLayout.LayoutParams(
+                    dp(ctx, sizeDp + 4), dp(ctx, sizeDp + 4));
+            ringLp.gravity = Gravity.CENTER;
+            wrap.addView(ring, ringLp);
+        }
+        ImageView avatar = new ImageView(ctx);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        FrameLayout.LayoutParams avatarLp = new FrameLayout.LayoutParams(
+                dp(ctx, sizeDp), dp(ctx, sizeDp));
+        avatarLp.gravity = Gravity.CENTER;
+        avatar.setLayoutParams(avatarLp);
+        ImageLoader.loadCircle(avatar, face);
+        wrap.addView(avatar);
+        if (pendant != null && !pendant.isEmpty()) {
+            ImageView frame = new ImageView(ctx);
+            frame.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            frame.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ImageLoader.load(frame, pendant);
+            wrap.addView(frame);
+        }
+        if (officialType >= 0) {
+            TextView badge = text(ctx, "⚡", 9f, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            // Personal verify amber, institution blue (official convention).
+            bg.setColor(officialType == 1 ? 0xFF00AEEC : 0xFFF5A623);
+            badge.setBackground(bg);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(ctx, 16), dp(ctx, 16));
+            lp.gravity = Gravity.BOTTOM | Gravity.END;
+            wrap.addView(badge, lp);
+        }
+        if (unreadDot) {
+            View dot = new View(ctx);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(ThemeHelper.brandPink(ctx));
+            dot.setBackground(dotBg);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(ctx, 10), dp(ctx, 10));
+            lp.gravity = Gravity.TOP | Gravity.END;
+            wrap.addView(dot, lp);
+        }
+        return wrap;
+    }
+
+    // ---- author row + menu ----
+
+    private void buildAuthorRow(Context ctx, LinearLayout parent,
+                                BiliModels.DynamicItem item, boolean embedded) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-
-        ImageView avatar = new ImageView(ctx);
-        int avatarSize = dp(ctx, embedded ? 30 : 40);
-        avatar.setLayoutParams(new LinearLayout.LayoutParams(avatarSize, avatarSize));
-        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        ImageLoader.loadCircle(avatar, item.authorFace);
-        row.addView(avatar);
+        row.addView(buildAvatar(ctx, item.authorFace, item.authorPendant,
+                item.authorOfficialType, embedded ? 30 : 40, false, false));
 
         LinearLayout nameCol = new LinearLayout(ctx);
         nameCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        nameLp.setMarginStart(dp(ctx, 10));
+        nameLp.setMarginStart(dp(ctx, 8));
         nameCol.setLayoutParams(nameLp);
-        nameCol.addView(text(ctx,
+        // Normal name colour always: VIP pink is not rendered.
+        TextView name = text(ctx,
                 item.authorName != null && !item.authorName.isEmpty() ? item.authorName : "UP主",
-                embedded ? 13.5f : 15f, primary(ctx), true));
+                embedded ? 13.5f : 15f, primary(ctx), true);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nameCol.addView(name);
         String when = timeLabel(item);
-        if (!when.isEmpty()) {
-            nameCol.addView(text(ctx, when, 11.5f, secondary(ctx), false));
-        }
+        String action = item.actionText != null ? item.actionText.trim() : "";
+        String sub = when.isEmpty() ? action
+                : (action.isEmpty() ? when : when + " · " + action);
+        if (!sub.isEmpty()) nameCol.addView(text(ctx, sub, 11.5f, secondary(ctx), false));
         row.addView(nameCol);
 
-        String kindLabel = kindLabel(item);
-        if (!kindLabel.isEmpty()) {
-            TextView chip = text(ctx, kindLabel, 11f, ThemeHelper.brandPink(ctx), true);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setColor(ContextCompat.getColor(ctx, R.color.bili_pink_translucent));
-            bg.setCornerRadius(dp(ctx, 999));
-            chip.setBackground(bg);
-            chip.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
-            if (item.liveRoomId > 0 && item.liveStatus != 0) {
-                // 直播中 chip is a direct entry to the room; it consumes the
-                // tap ahead of the author row / whole-card click.
-                chip.setText("● 直播中");
-                chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
-                chip.setClickable(true);
-                chip.setContentDescription("进入直播间");
-                chip.setOnClickListener(v -> {
-                    if (liveListener != null) {
-                        liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
-                    }
-                });
-            }
+        if (!embedded && item.decorationUrl != null && !item.decorationUrl.isEmpty()) {
+            ImageView decor = new ImageView(ctx);
+            decor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            decor.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 64), dp(ctx, 30)));
+            ImageLoader.load(decor, item.decorationUrl);
+            row.addView(decor);
+        }
+        if (item.liveRoomId > 0 && item.liveStatus != 0 && !embedded) {
+            TextView chip = pill(ctx, "● 直播中", ThemeHelper.brandPink(ctx), 11f);
+            chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+            chip.setClickable(true);
+            chip.setContentDescription("进入直播间");
+            chip.setOnClickListener(v -> {
+                if (liveListener != null) {
+                    liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+                }
+            });
             row.addView(chip);
+        }
+        if (!embedded) {
+            TextView menu = text(ctx, "⋮", 20f, secondary(ctx), true);
+            menu.setGravity(Gravity.CENTER);
+            menu.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
+            menu.setClickable(true);
+            menu.setContentDescription("更多操作");
+            menu.setOnClickListener(v -> showMenuSheet(ctx, item));
+            row.addView(menu);
         }
         if (authorListener != null && item.authorMid > 0) {
             row.setClickable(true);
@@ -355,24 +512,179 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         parent.addView(row);
     }
 
-    private void buildBody(Context ctx, LinearLayout parent, BiliModels.DynamicItem item) {
+    private static String dynamicLink(BiliModels.DynamicItem item) {
+        if (item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()) {
+            return "https://www.bilibili.com/video/" + item.video.bvid;
+        }
+        return "https://t.bilibili.com/" + (item.idStr != null ? item.idStr : "");
+    }
+
+    /** Official-style bottom sheet: icon + label rows + cancel. */
+    private void showMenuSheet(Context ctx, BiliModels.DynamicItem item) {
+        Dialog dialog = new Dialog(ctx);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet = new LinearLayout(ctx);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundResource(R.drawable.bg_dialog_card);
+        sheet.setPadding(dp(ctx, 8), dp(ctx, 10), dp(ctx, 8), dp(ctx, 10));
+
+        boolean isVideo = item.video != null && item.video.bvid != null
+                && !item.video.bvid.isEmpty();
+        if (isVideo) {
+            sheet.addView(menuRow(ctx, "🕐", "稍后再看", () -> {
+                dialog.dismiss();
+                BiliRepository.get(ctx).addWatchLater(item.video.bvid,
+                        new BiliRepository.Callback<Boolean>() {
+                            @Override public void onSuccess(Boolean data) {
+                                Toast.makeText(ctx, "已加入稍后再看", Toast.LENGTH_SHORT).show();
+                            }
+                            @Override public void onError(String message) {
+                                Toast.makeText(ctx, "加入失败: " + message, Toast.LENGTH_SHORT).show();
+                            }
+                        });
+            }));
+            boolean autoplay = UiPrefs.get(ctx).isAutoplayEnabled();
+            sheet.addView(menuRow(ctx, "▶", autoplay ? "自动播放已开启" : "前往开启自动播放", () -> {
+                dialog.dismiss();
+                SettingsCenterDialog.show(ctx, null);
+            }));
+        }
+        sheet.addView(menuRow(ctx, "↗", "分享", () -> {
+            dialog.dismiss();
+            String title = item.video != null && item.video.title != null
+                    && !item.video.title.isEmpty() ? item.video.title
+                    : (item.title != null && !item.title.isEmpty() ? item.title
+                    : (item.text != null ? item.text : "哔哩哔哩动态"));
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, title);
+            send.putExtra(Intent.EXTRA_TEXT, title + "\n" + dynamicLink(item));
+            try {
+                ctx.startActivity(Intent.createChooser(send, "分享"));
+            } catch (Exception e) {
+                copyText(ctx, dynamicLink(item), "链接已复制");
+            }
+        }));
+        if (item.authorMid > 0) {
+            sheet.addView(menuRow(ctx, "⊘", "取消关注", () -> {
+                dialog.dismiss();
+                confirmUnfollow(ctx, item);
+            }));
+        }
+        sheet.addView(menuRow(ctx, "⚑", "举报", () -> {
+            dialog.dismiss();
+            // No verified report API: degrade to the official dynamic page,
+            // where the report entry lives. Never fake a submission.
+            Toast.makeText(ctx, "将在官方动态页打开，可在页面内举报", Toast.LENGTH_SHORT).show();
+            openUrl(ctx, "https://t.bilibili.com/" + (item.idStr != null ? item.idStr : ""));
+        }));
+        // Secondary (kept from earlier spec, below the official five).
+        if (item.authorMid > 0) {
+            sheet.addView(menuRow(ctx, "🚫", "不看TA", () -> {
+                dialog.dismiss();
+                UiPrefs.get(ctx).blockMid(item.authorMid);
+                removeByMid(item.authorMid);
+                Toast.makeText(ctx, "已屏蔽该UP主的动态", Toast.LENGTH_SHORT).show();
+            }));
+        }
+        sheet.addView(menuRow(ctx, "🔗", "复制链接", () -> {
+            dialog.dismiss();
+            copyText(ctx, dynamicLink(item), "链接已复制");
+        }));
+
+        TextView cancel = text(ctx, "取消", 15f, primary(ctx), false);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(ctx, 14), 0, dp(ctx, 10));
+        cancel.setClickable(true);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        sheet.addView(cancel);
+
+        dialog.setContentView(sheet);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
+    }
+
+    private View menuRow(Context ctx, String icon, String label, Runnable action) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14));
+        TextView iconTv = text(ctx, icon, 17f, secondary(ctx), false);
+        iconTv.setGravity(Gravity.CENTER);
+        iconTv.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 34),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(iconTv);
+        row.addView(text(ctx, label, 15f, primary(ctx), false));
+        row.setClickable(true);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    private void confirmUnfollow(Context ctx, BiliModels.DynamicItem item) {
+        new AlertDialog.Builder(ctx)
+                .setTitle("取消关注")
+                .setMessage("确定取消关注「" + item.authorName + "」吗？其动态将不再出现在关注流中。")
+                .setNegativeButton("再想想", null)
+                .setPositiveButton("取消关注", (d, w) -> {
+                    if (unfollowListener != null) {
+                        unfollowListener.onUnfollow(item, () -> removeByMid(item.authorMid));
+                    } else {
+                        Toast.makeText(ctx, "当前页面不支持取消关注", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private static void copyText(Context ctx, String text, String toast) {
+        ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("bilibili", text));
+        Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show();
+    }
+
+    private static void openUrl(Context ctx, String url) {
+        if (url == null || url.isEmpty()) return;
+        try {
+            ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            copyText(ctx, url, "链接已复制");
+        }
+    }
+
+    // ---- body ----
+
+    private void buildBody(Context ctx, LinearLayout parent,
+                           BiliModels.DynamicItem item, boolean embedded) {
         if (item.isArticle) {
             parent.addView(buildArticleCard(ctx, item));
             return;
         }
         if (item.text != null && !item.text.trim().isEmpty()) {
             TextView body = text(ctx, "", 14.5f, primary(ctx), false);
-            RichTextHelper.apply(body, item.segments, item.text.trim());
-            RichTextHelper.makeSelectable(body);
-            body.setLineSpacing(0, 1.25f);
-            body.setMaxLines(10);
+            RichTextHelper.apply(body, item.segments, item.text.trim(),
+                    seg -> onSegmentClick(ctx, seg));
+            body.setLineSpacing(0, 1.3f);
+            body.setMaxLines(embedded ? 3 : 4);
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = wrapLp();
-            lp.topMargin = dp(ctx, 10);
+            lp.topMargin = dp(ctx, 8);
             body.setLayoutParams(lp);
             parent.addView(body);
+            if (DynamicFeedLogic.needsFullText(item.text)) {
+                TextView full = text(ctx, "全文", 14f, 0xFF00AEEC, false);
+                full.setPadding(0, dp(ctx, 2), dp(ctx, 16), dp(ctx, 2));
+                full.setClickable(true);
+                full.setOnClickListener(v -> openDetail(item));
+                parent.addView(full);
+            }
         }
-        if (item.title != null && !item.title.trim().isEmpty() && item.video == null && item.liveRoomId <= 0) {
+        if (item.title != null && !item.title.trim().isEmpty()
+                && item.video == null && item.liveRoomId <= 0 && item.forward == null) {
             TextView title = text(ctx, item.title.trim(), 15.5f, primary(ctx), true);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -382,76 +694,154 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             parent.addView(title);
         }
         if (item.video != null) {
-            parent.addView(buildVideoCard(ctx, item.video));
+            parent.addView(embedded ? buildVideoSmallCard(ctx, item.video)
+                    : buildVideoCard(ctx, item.video));
         } else if (item.liveRoomId > 0) {
             parent.addView(buildLiveCard(ctx, item));
         } else if (!item.images.isEmpty()) {
             parent.addView(buildImageGrid(ctx, item));
         }
-        if (item.forward != null) {
-            LinearLayout box = new LinearLayout(ctx);
-            box.setOrientation(LinearLayout.VERTICAL);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.RECTANGLE);
-            bg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_2));
-            bg.setCornerRadius(dp(ctx, 14));
-            box.setBackground(bg);
-            int pad = dp(ctx, 12);
-            box.setPadding(pad, pad, pad, pad);
+        // Goods degrade to one plain-text line; no card, no purchase entry.
+        if (item.goodsTitle != null && !item.goodsTitle.trim().isEmpty()
+                && (item.text == null || !item.text.contains(item.goodsTitle.trim()))) {
+            TextView goods = text(ctx, "商品：" + item.goodsTitle.trim(),
+                    12.5f, secondary(ctx), false);
+            goods.setMaxLines(1);
+            goods.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = wrapLp();
-            lp.topMargin = dp(ctx, 10);
-            box.setLayoutParams(lp);
-            buildHeader(ctx, box, item.forward, true);
-            buildBody(ctx, box, item.forward);
-            parent.addView(box);
+            lp.topMargin = dp(ctx, 8);
+            goods.setLayoutParams(lp);
+            parent.addView(goods);
+        }
+        if (item.forward != null) parent.addView(buildForwardCard(ctx, item.forward));
+    }
+
+    private void onSegmentClick(Context ctx, BiliModels.RichSegment seg) {
+        if ("topic".equals(seg.kind)) {
+            String keyword = DynamicFeedLogic.topicKeyword(seg.text);
+            if (topicListener != null && !keyword.isEmpty()) {
+                topicListener.onTopic(keyword);
+            } else {
+                Toast.makeText(ctx, seg.text, Toast.LENGTH_SHORT).show();
+            }
+        } else if ("at".equals(seg.kind) && seg.rid > 0 && authorListener != null) {
+            BiliModels.DynamicItem synthetic = new BiliModels.DynamicItem();
+            synthetic.authorMid = seg.rid;
+            synthetic.authorName = seg.text != null ? seg.text.replace("@", "") : "";
+            authorListener.onAuthorClick(synthetic);
+        } else if ("web".equals(seg.kind)) {
+            openUrl(ctx, seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text);
         }
     }
 
+    /** Forwarded original as a quote card (video/article/image/text). */
+    private View buildForwardCard(Context ctx, BiliModels.DynamicItem fwd) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_2));
+        bg.setCornerRadius(dp(ctx, 12));
+        box.setBackground(bg);
+        box.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        LinearLayout.LayoutParams lp = wrapLp();
+        lp.topMargin = dp(ctx, 8);
+        box.setLayoutParams(lp);
+        buildAuthorRow(ctx, box, fwd, true);
+        // Nested forward inside the original: text summary only, no recursion.
+        BiliModels.DynamicItem shallow = fwd;
+        if (fwd.forward != null) {
+            shallow = copyShallow(fwd);
+            shallow.forward = null;
+            if ((shallow.text == null || shallow.text.isEmpty())
+                    && fwd.forward.text != null) {
+                shallow.text = fwd.forward.text;
+                shallow.segments.clear();
+                shallow.segments.addAll(fwd.forward.segments);
+            }
+        }
+        buildBody(ctx, box, shallow, true);
+        box.setClickable(true);
+        box.setOnClickListener(v -> openDetail(fwd));
+        return box;
+    }
 
-    /** 专栏 card: cover + title + summary + 专栏 chip + 阅读量 (not 图文). */
+    private static BiliModels.DynamicItem copyShallow(BiliModels.DynamicItem src) {
+        BiliModels.DynamicItem d = new BiliModels.DynamicItem();
+        d.idStr = src.idStr; d.kind = src.kind; d.authorName = src.authorName;
+        d.authorMid = src.authorMid; d.authorFace = src.authorFace;
+        d.authorPendant = src.authorPendant; d.authorOfficialType = src.authorOfficialType;
+        d.pubTs = src.pubTs; d.pubTime = src.pubTime; d.actionText = src.actionText;
+        d.text = src.text; d.segments.addAll(src.segments); d.title = src.title;
+        d.images.addAll(src.images); d.imageMetas.addAll(src.imageMetas);
+        d.video = src.video; d.liveRoomId = src.liveRoomId; d.liveStatus = src.liveStatus;
+        d.liveOnline = src.liveOnline; d.isArticle = src.isArticle;
+        d.articleId = src.articleId; d.articleSummary = src.articleSummary;
+        d.articleCover = src.articleCover; d.articleView = src.articleView;
+        d.goodsTitle = src.goodsTitle;
+        return d;
+    }
+
+    private View buildStatRow(Context ctx, BiliModels.DynamicItem item) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = wrapLp();
+        lp.topMargin = dp(ctx, 10);
+        row.setLayoutParams(lp);
+        String[] labels = {
+                "↗ " + DynamicFeedLogic.statLabel("转发", item.forwardCount),
+                "💬 " + DynamicFeedLogic.statLabel("评论", item.commentCount),
+                "♥ " + DynamicFeedLogic.statLabel("点赞", item.likeCount)};
+        for (String label : labels) {
+            TextView tv = text(ctx, label, 12.5f, secondary(ctx), false);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, dp(ctx, 4), 0, dp(ctx, 2));
+            tv.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setClickable(true);
+            tv.setOnClickListener(v -> openDetail(item));
+            row.addView(tv);
+        }
+        return row;
+    }
+
+    // ---- media cards ----
+
+    /** Non-commerce manuscript labels only （付费/充电 labels never shown). */
+    private static List<String> displayLabels(BiliModels.VideoCard card) {
+        List<String> out = new ArrayList<>();
+        if (card.labels != null) {
+            for (String l : card.labels) {
+                if (l != null && !l.contains("付费") && !l.contains("充电")) out.add(l);
+            }
+        }
+        return out;
+    }
+
     private View buildArticleCard(Context ctx, BiliModels.DynamicItem item) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lp = wrapLp();
-        lp.topMargin = dp(ctx, 10);
+        lp.topMargin = dp(ctx, 8);
         box.setLayoutParams(lp);
         String cover = item.articleCover != null && !item.articleCover.isEmpty()
                 ? item.articleCover
                 : (!item.images.isEmpty() ? item.images.get(0) : "");
         if (!cover.isEmpty()) {
-            FrameLayout coverWrap = new FrameLayout(ctx);
-            coverWrap.setLayoutParams(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 180)));
-            ImageView iv = new ImageView(ctx);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            roundCorners(iv, dp(ctx, 12));
-            ImageLoader.load(iv, cover);
+            FrameLayout coverWrap = coverFrame(ctx, 180);
+            ImageView iv = coverImage(ctx, cover);
             coverWrap.addView(iv);
-            TextView chip = text(ctx, "专栏", 11f, 0xFFFFFFFF, true);
-            GradientDrawable chipBg = new GradientDrawable();
-            chipBg.setShape(GradientDrawable.RECTANGLE);
-            chipBg.setColor(ThemeHelper.brandPink(ctx));
-            chipBg.setCornerRadius(dp(ctx, 4));
-            chip.setBackground(chipBg);
-            chip.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
-            FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            chipLp.gravity = Gravity.TOP | Gravity.START;
-            chipLp.setMarginStart(dp(ctx, 8));
-            chipLp.topMargin = dp(ctx, 8);
-            chip.setLayoutParams(chipLp);
-            coverWrap.addView(chip);
+            coverWrap.addView(chipAt(ctx, "专栏", ThemeHelper.brandPink(ctx),
+                    Gravity.TOP | Gravity.START));
             box.addView(coverWrap);
         }
         if (item.title != null && !item.title.trim().isEmpty()) {
             TextView title = text(ctx, item.title.trim(), 16f, primary(ctx), true);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams titleLp = wrapLp();
-            titleLp.topMargin = dp(ctx, 8);
-            title.setLayoutParams(titleLp);
+            LinearLayout.LayoutParams tLp = wrapLp();
+            tLp.topMargin = dp(ctx, 8);
+            title.setLayoutParams(tLp);
             box.addView(title);
         }
         if (item.articleSummary != null && !item.articleSummary.trim().isEmpty()) {
@@ -459,110 +849,146 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             summary.setMaxLines(3);
             summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
             summary.setLineSpacing(0, 1.3f);
-            LinearLayout.LayoutParams sumLp = wrapLp();
-            sumLp.topMargin = dp(ctx, 4);
-            summary.setLayoutParams(sumLp);
+            LinearLayout.LayoutParams sLp = wrapLp();
+            sLp.topMargin = dp(ctx, 4);
+            summary.setLayoutParams(sLp);
             box.addView(summary);
         }
         if (item.articleView > 0) {
             TextView view = text(ctx, FormatUtils.formatCount(item.articleView) + "阅读",
                     12f, secondary(ctx), false);
-            LinearLayout.LayoutParams viewLp = wrapLp();
-            viewLp.topMargin = dp(ctx, 4);
-            view.setLayoutParams(viewLp);
+            LinearLayout.LayoutParams vLp = wrapLp();
+            vLp.topMargin = dp(ctx, 4);
+            view.setLayoutParams(vLp);
             box.addView(view);
         }
+        box.setClickable(true);
+        box.setOnClickListener(v -> openDetail(item));
         return box;
+    }
+
+    private FrameLayout coverFrame(Context ctx, int heightDp) {
+        FrameLayout wrap = new FrameLayout(ctx);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp)));
+        return wrap;
+    }
+
+    private ImageView coverImage(Context ctx, String url) {
+        ImageView iv = new ImageView(ctx);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        roundCorners(iv, dp(ctx, 12));
+        ImageLoader.load(iv, url);
+        return iv;
+    }
+
+    private TextView chipAt(Context ctx, String label, int color, int gravity) {
+        TextView chip = pill(ctx, label, color, 11f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = gravity;
+        lp.setMarginStart(dp(ctx, 8));
+        lp.setMarginEnd(dp(ctx, 8));
+        lp.topMargin = dp(ctx, 8);
+        lp.bottomMargin = dp(ctx, 8);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private TextView pill(Context ctx, String label, int color, float sizeSp) {
+        TextView tv = text(ctx, label, sizeSp, 0xFFFFFFFF, true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(color);
+        bg.setCornerRadius(dp(ctx, 999));
+        tv.setBackground(bg);
+        tv.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
+        return tv;
+    }
+
+    private TextView overlayText(Context ctx, String label, int gravity) {
+        TextView tv = text(ctx, label, 11.5f, 0xFFFFFFFF, true);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(0x80000000);
+        bg.setCornerRadius(dp(ctx, 6));
+        tv.setBackground(bg);
+        tv.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = gravity;
+        lp.setMarginStart(dp(ctx, 8));
+        lp.setMarginEnd(dp(ctx, 8));
+        lp.topMargin = dp(ctx, 8);
+        lp.bottomMargin = dp(ctx, 8);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    /** Cover info layer: ▶播放 ☰弹幕 bottom-start, duration + play mark bottom-end. */
+    private void addVideoOverlay(Context ctx, FrameLayout coverWrap, BiliModels.VideoCard card) {
+        StringBuilder stats = new StringBuilder();
+        if (card.view > 0) stats.append("▶ ").append(FormatUtils.formatCount(card.view));
+        if (card.danmaku > 0) {
+            if (stats.length() > 0) stats.append("  ");
+            stats.append("☰ ").append(FormatUtils.formatCount(card.danmaku));
+        }
+        if (stats.length() > 0) {
+            coverWrap.addView(overlayText(ctx, stats.toString(), Gravity.BOTTOM | Gravity.START));
+        }
+        LinearLayout endRow = new LinearLayout(ctx);
+        endRow.setOrientation(LinearLayout.HORIZONTAL);
+        endRow.setGravity(Gravity.CENTER_VERTICAL);
+        if (card.duration > 0) {
+            TextView dur = overlayText(ctx, FormatUtils.formatDuration(card.duration),
+                    Gravity.BOTTOM | Gravity.END);
+            FrameLayout.LayoutParams durLp = (FrameLayout.LayoutParams) dur.getLayoutParams();
+            durLp.setMarginEnd(dp(ctx, 4));
+            durLp.bottomMargin = 0;
+            durLp.topMargin = 0;
+            endRow.addView(dur);
+        }
+        TextView play = text(ctx, "▶", 12f, 0xFFFFFFFF, true);
+        play.setGravity(Gravity.CENTER);
+        GradientDrawable playBg = new GradientDrawable();
+        playBg.setShape(GradientDrawable.OVAL);
+        playBg.setColor(0x66000000);
+        play.setBackground(playBg);
+        play.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 28), dp(ctx, 28)));
+        endRow.addView(play);
+        FrameLayout.LayoutParams rowLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.gravity = Gravity.BOTTOM | Gravity.END;
+        rowLp.setMarginEnd(dp(ctx, 8));
+        rowLp.bottomMargin = dp(ctx, 8);
+        endRow.setLayoutParams(rowLp);
+        coverWrap.addView(endRow);
+        List<String> labels = displayLabels(card);
+        if (!labels.isEmpty()) {
+            coverWrap.addView(chipAt(ctx, String.join(" · ", labels),
+                    ThemeHelper.brandPink(ctx), Gravity.TOP | Gravity.START));
+        }
     }
 
     private View buildVideoCard(Context ctx, BiliModels.VideoCard card) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lp = wrapLp();
-        lp.topMargin = dp(ctx, 10);
+        lp.topMargin = dp(ctx, 8);
         box.setLayoutParams(lp);
-
-        FrameLayout coverWrap = new FrameLayout(ctx);
-        coverWrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 190)));
-        ImageView cover = new ImageView(ctx);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        roundCorners(cover, dp(ctx, 12));
-        ImageLoader.load(cover, card.pic);
-        coverWrap.addView(cover);
-
-        TextView play = text(ctx, "▶", 20, 0xFFFFFFFF, true);
-        play.setGravity(Gravity.CENTER);
-        GradientDrawable playBg = new GradientDrawable();
-        playBg.setShape(GradientDrawable.OVAL);
-        playBg.setColor(0x66000000);
-        play.setBackground(playBg);
-        FrameLayout.LayoutParams playLp = new FrameLayout.LayoutParams(dp(ctx, 52), dp(ctx, 52));
-        playLp.gravity = Gravity.CENTER;
-        play.setLayoutParams(playLp);
-        coverWrap.addView(play);
-
-        if (card.duration > 0) {
-            TextView badge = text(ctx, FormatUtils.formatDuration(card.duration), 11.5f, 0xFFFFFFFF, true);
-            GradientDrawable badgeBg = new GradientDrawable();
-            badgeBg.setShape(GradientDrawable.RECTANGLE);
-            badgeBg.setColor(0x99000000);
-            badgeBg.setCornerRadius(dp(ctx, 6));
-            badge.setBackground(badgeBg);
-            badge.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
-            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            badgeLp.gravity = Gravity.BOTTOM | Gravity.END;
-            badgeLp.setMarginEnd(dp(ctx, 8));
-            badgeLp.bottomMargin = dp(ctx, 8);
-            badge.setLayoutParams(badgeLp);
-            coverWrap.addView(badge);
-        }
-        if (card.labels != null && !card.labels.isEmpty()) {
-            TextView labels = text(ctx, String.join(" · ", card.labels), 11f, 0xFFFFFFFF, true);
-            GradientDrawable labelsBg = new GradientDrawable();
-            labelsBg.setShape(GradientDrawable.RECTANGLE);
-            labelsBg.setColor(ThemeHelper.brandPink(ctx));
-            labelsBg.setCornerRadius(dp(ctx, 4));
-            labels.setBackground(labelsBg);
-            labels.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
-            FrameLayout.LayoutParams labelsLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            labelsLp.gravity = Gravity.TOP | Gravity.START;
-            labelsLp.setMarginStart(dp(ctx, 8));
-            labelsLp.topMargin = dp(ctx, 8);
-            labels.setLayoutParams(labelsLp);
-            coverWrap.addView(labels);
-        }
+        FrameLayout coverWrap = coverFrame(ctx, 190);
+        coverWrap.addView(coverImage(ctx, card.pic));
+        addVideoOverlay(ctx, coverWrap, card);
         box.addView(coverWrap);
-
         TextView title = text(ctx, card.title != null ? card.title : "", 15f, primary(ctx), true);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams titleLp = wrapLp();
-        titleLp.topMargin = dp(ctx, 8);
-        title.setLayoutParams(titleLp);
+        LinearLayout.LayoutParams tLp = wrapLp();
+        tLp.topMargin = dp(ctx, 8);
+        title.setLayoutParams(tLp);
         box.addView(title);
-
-        StringBuilder meta = new StringBuilder();
-        if (card.ownerName != null && !card.ownerName.isEmpty()) meta.append(card.ownerName);
-        if (card.view > 0) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(FormatUtils.formatCount(card.view)).append("播放");
-        }
-        if (card.danmaku > 0) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(FormatUtils.formatCount(card.danmaku)).append("弹幕");
-        }
-        if (meta.length() > 0) {
-            TextView metaTv = text(ctx, meta.toString(), 12f, secondary(ctx), false);
-            LinearLayout.LayoutParams metaLp = wrapLp();
-            metaLp.topMargin = dp(ctx, 3);
-            metaTv.setLayoutParams(metaLp);
-            box.addView(metaTv);
-        }
         box.setClickable(true);
         box.setOnClickListener(v -> {
             if (videoListener != null) videoListener.onVideoClick(card);
@@ -570,30 +996,69 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return box;
     }
 
+    /** Forward quote video: small cover + title + duration/play/danmaku. */
+    private View buildVideoSmallCard(Context ctx, BiliModels.VideoCard card) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = wrapLp();
+        lp.topMargin = dp(ctx, 8);
+        row.setLayoutParams(lp);
+        FrameLayout coverWrap = new FrameLayout(ctx);
+        coverWrap.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 128), dp(ctx, 72)));
+        ImageView cover = coverImage(ctx, card.pic);
+        roundCorners(cover, dp(ctx, 8));
+        coverWrap.addView(cover);
+        if (card.duration > 0) {
+            coverWrap.addView(overlayText(ctx, FormatUtils.formatDuration(card.duration),
+                    Gravity.BOTTOM | Gravity.END));
+        }
+        row.addView(coverWrap);
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.setMarginStart(dp(ctx, 10));
+        col.setLayoutParams(colLp);
+        TextView title = text(ctx, card.title != null ? card.title : "", 14f, primary(ctx), true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(title);
+        StringBuilder meta = new StringBuilder();
+        if (card.view > 0) meta.append("▶ ").append(FormatUtils.formatCount(card.view));
+        if (card.danmaku > 0) {
+            if (meta.length() > 0) meta.append("  ");
+            meta.append("☰ ").append(FormatUtils.formatCount(card.danmaku));
+        }
+        List<String> labels = displayLabels(card);
+        if (!labels.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(String.join(" · ", labels));
+        }
+        if (meta.length() > 0) {
+            TextView metaTv = text(ctx, meta.toString(), 11.5f, secondary(ctx), false);
+            LinearLayout.LayoutParams mLp = wrapLp();
+            mLp.topMargin = dp(ctx, 4);
+            metaTv.setLayoutParams(mLp);
+            col.addView(metaTv);
+        }
+        row.addView(col);
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            if (videoListener != null) videoListener.onVideoClick(card);
+        });
+        return row;
+    }
+
     private View buildLiveCard(Context ctx, BiliModels.DynamicItem item) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams lp = wrapLp();
-        lp.topMargin = dp(ctx, 10);
+        lp.topMargin = dp(ctx, 8);
         box.setLayoutParams(lp);
-
-        FrameLayout coverWrap = new FrameLayout(ctx);
-        coverWrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 190)));
-        ImageView cover = new ImageView(ctx);
-        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        roundCorners(cover, dp(ctx, 12));
-        if (!item.images.isEmpty()) ImageLoader.load(cover, item.images.get(0));
-        coverWrap.addView(cover);
-
-        TextView badge = text(ctx, "● 直播中", 11.5f, 0xFFFFFFFF, true);
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.RECTANGLE);
-        badgeBg.setColor(ContextCompat.getColor(ctx, R.color.live_red));
-        badgeBg.setCornerRadius(dp(ctx, 6));
-        badge.setBackground(badgeBg);
+        FrameLayout coverWrap = coverFrame(ctx, 190);
+        coverWrap.addView(coverImage(ctx, item.images.isEmpty() ? "" : item.images.get(0)));
+        TextView badge = chipAt(ctx, "● 直播中", ThemeHelper.brandPink(ctx),
+                Gravity.TOP | Gravity.START);
         badge.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
         badge.setClickable(true);
         badge.setContentDescription("进入直播间");
@@ -602,27 +1067,27 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
             }
         });
-        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        badgeLp.gravity = Gravity.TOP | Gravity.START;
-        badgeLp.setMarginStart(dp(ctx, 8));
-        badgeLp.topMargin = dp(ctx, 8);
-        badge.setLayoutParams(badgeLp);
         coverWrap.addView(badge);
+        if (item.liveOnline > 0) {
+            coverWrap.addView(overlayText(ctx,
+                    FormatUtils.formatCount(item.liveOnline) + "人看过",
+                    Gravity.TOP | Gravity.END));
+        }
         box.addView(coverWrap);
-
         if (item.title != null && !item.title.isEmpty()) {
             TextView title = text(ctx, item.title, 15f, primary(ctx), true);
             title.setMaxLines(2);
             title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams titleLp = wrapLp();
-            titleLp.topMargin = dp(ctx, 8);
-            title.setLayoutParams(titleLp);
+            LinearLayout.LayoutParams tLp = wrapLp();
+            tLp.topMargin = dp(ctx, 8);
+            title.setLayoutParams(tLp);
             box.addView(title);
         }
         box.setClickable(true);
         box.setOnClickListener(v -> {
-            if (liveListener != null) liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+            if (liveListener != null) {
+                liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+            }
         });
         return box;
     }
@@ -631,23 +1096,24 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         List<String> images = item.images;
         int count = Math.min(images.size(), 9);
         if (count == 1) {
-            // Single image: aspect-aware height; long images are centre-cropped
-            // with a 长图 badge instead of stretching the whole card.
             BiliModels.DynamicImage meta = item.imageMetas.isEmpty() ? null : item.imageMetas.get(0);
             boolean isLong = meta != null && meta.isLong();
-            int heightDp = 230;
-            if (meta != null && meta.width > 0 && meta.height > 0) {
-                float aspect = (float) meta.height / meta.width;
-                heightDp = Math.max(180, Math.min(420, Math.round(340 * aspect)));
-                if (isLong) heightDp = 320;
-            }
+            float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                    / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+            int cardWidthDp = (int) Math.min(widthDp - 40, 560);
+            int heightDp = meta != null
+                    ? DynamicFeedLogic.singleImageHeightDp(cardWidthDp, meta.width, meta.height)
+                    : 230;
             FrameLayout wrap = new FrameLayout(ctx);
             LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp));
-            wrapLp.topMargin = dp(ctx, 10);
+            wrapLp.topMargin = dp(ctx, 8);
             wrap.setLayoutParams(wrapLp);
             ImageView iv = new ImageView(ctx);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            boolean portrait = meta != null && meta.width > 0 && meta.height > meta.width;
+            // Portrait: whole image visible (FIT_CENTER), never landscape-cropped.
+            iv.setScaleType(portrait && !isLong
+                    ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             iv.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             roundCorners(iv, dp(ctx, 12));
@@ -655,20 +1121,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, 0));
             wrap.addView(iv);
             if (isLong) {
-                TextView badge = text(ctx, "长图", 11f, 0xFFFFFFFF, true);
-                GradientDrawable bg = new GradientDrawable();
-                bg.setShape(GradientDrawable.RECTANGLE);
-                bg.setColor(0x99000000);
-                bg.setCornerRadius(dp(ctx, 4));
-                badge.setBackground(bg);
-                badge.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
-                FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                badgeLp.gravity = Gravity.BOTTOM | Gravity.END;
-                badgeLp.setMarginEnd(dp(ctx, 8));
-                badgeLp.bottomMargin = dp(ctx, 8);
-                badge.setLayoutParams(badgeLp);
-                wrap.addView(badge);
+                wrap.addView(overlayText(ctx, "长图", Gravity.BOTTOM | Gravity.END));
             }
             return wrap;
         }
@@ -677,7 +1130,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         GridLayout grid = new GridLayout(ctx);
         grid.setColumnCount(cols);
         LinearLayout.LayoutParams gridLp = wrapLp();
-        gridLp.topMargin = dp(ctx, 10);
+        gridLp.topMargin = dp(ctx, 8);
         grid.setLayoutParams(gridLp);
         for (int i = 0; i < count; i++) {
             ImageView iv = new ImageView(ctx);
@@ -707,21 +1160,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         });
     }
 
-    private static String kindLabel(BiliModels.DynamicItem item) {
-        if (item.kind == null) return "";
-        switch (item.kind) {
-            case "av": return "视频";
-            case "draw": return "图文";
-            case "word": return "动态";
-            case "forward": return "转发";
-            case "article": return "专栏";
-            case "live_rcmd": return "直播";
-            case "pgc": return "番剧";
-            case "music": return "音频";
-            default: return "";
-        }
-    }
-
     private static String timeLabel(BiliModels.DynamicItem item) {
         if (item.pubTime != null && !item.pubTime.isEmpty()) return item.pubTime;
         if (item.pubTs <= 0) return "";
@@ -733,13 +1171,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(new Date(item.pubTs * 1000L));
     }
 
-    private static int primary(Context ctx) {
-        return ThemeHelper.textPrimary(ctx);
-    }
-
-    private static int secondary(Context ctx) {
-        return ThemeHelper.textSecondary(ctx);
-    }
+    private static int primary(Context ctx) { return ThemeHelper.textPrimary(ctx); }
+    private static int secondary(Context ctx) { return ThemeHelper.textSecondary(ctx); }
 
     private static TextView text(Context ctx, String s, float sizeSp, int color, boolean bold) {
         TextView tv = new TextView(ctx);
@@ -760,8 +1193,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     static final class Holder extends RecyclerView.ViewHolder {
-        Holder(@NonNull View itemView) {
-            super(itemView);
-        }
+        Holder(@NonNull View itemView) { super(itemView); }
     }
 }

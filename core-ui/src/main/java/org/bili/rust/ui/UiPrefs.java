@@ -108,6 +108,10 @@ public final class UiPrefs {
     public boolean isFilterCommerceEnabled() { return sp.getBoolean("filter_commerce", true); }
     public void setFilterCommerceEnabled(boolean v) { sp.edit().putBoolean("filter_commerce", v).apply(); }
 
+    /** Feed/detail video autoplay. Default off; menu jumps to this switch. */
+    public boolean isAutoplayEnabled() { return sp.getBoolean("feed_autoplay", false); }
+    public void setAutoplayEnabled(boolean v) { sp.edit().putBoolean("feed_autoplay", v).apply(); }
+
     /** Show paid/charge-exclusive content in feeds. Default off (filtered). */
     public boolean isShowPaidContent() { return sp.getBoolean("show_paid_content", false); }
     public void setShowPaidContent(boolean v) { sp.edit().putBoolean("show_paid_content", v).apply(); }
