@@ -173,6 +173,9 @@ public final class BiliModels {
         public int commentType = 17;
         public String title = "";
         public final List<String> images = new ArrayList<>();
+        public final List<DynamicImage> imageMetas = new ArrayList<>();
+        /** text_only|text_image|image_only|article|video|live|forward (Rust). */
+        public String bodyKind = "";
         public VideoCard video;
         public long liveRoomId;
         /** 1=live, 0=ended (filtered in Rust feed), -1=unknown. */
@@ -184,11 +187,29 @@ public final class BiliModels {
         public long likeCount;
     }
 
+    public static final class DynamicImage {
+        public String url = "";
+        public int width;
+        public int height;
+        public boolean isLong() { return width > 0 && height > width * 5 / 2; }
+    }
+
+    /** Top-strip UP （最常访问/最新未读） from Rust up_list parsing. */
+    public static final class DynamicUp {
+        public long mid;
+        public String name = "";
+        public String face = "";
+        public boolean hasUpdate;
+        public int liveStatus = -1;
+        public long liveRoomId;
+    }
+
     public static final class DynamicFeedPage {
         /** Video-only projection (TV grid / type=video feed). */
         public final List<VideoCard> items = new ArrayList<>();
         /** Full mixed entries (Phone/Tablet / type=all feed). */
         public final List<DynamicItem> dynamics = new ArrayList<>();
+        public final List<DynamicUp> upList = new ArrayList<>();
         public String offset = "";
         public boolean hasMore;
     }

@@ -897,6 +897,21 @@ public final class BiliRepository {
         if (arr != null) {
             page.items.addAll(parseVideoCards(arr));
         }
+        JSONArray ups = o.optJSONArray("up_list");
+        if (ups != null) {
+            for (int i = 0; i < ups.length(); i++) {
+                JSONObject u = ups.optJSONObject(i);
+                if (u == null) continue;
+                BiliModels.DynamicUp up = new BiliModels.DynamicUp();
+                up.mid = u.optLong("mid");
+                up.name = u.optString("name", "");
+                up.face = u.optString("face", "");
+                up.hasUpdate = u.optBoolean("has_update", false);
+                up.liveStatus = u.optInt("live_status", -1);
+                up.liveRoomId = u.optLong("live_room_id");
+                if (up.mid > 0) page.upList.add(up);
+            }
+        }
         JSONArray dyn = o.optJSONArray("dynamics");
         if (dyn != null) {
             for (int i = 0; i < dyn.length(); i++) {
@@ -926,6 +941,19 @@ public final class BiliRepository {
             for (int i = 0; i < images.length(); i++) {
                 String src = images.optString(i, "");
                 if (!src.isEmpty()) d.images.add(src);
+            }
+        }
+        d.bodyKind = o.optString("body_kind", "");
+        JSONArray metas = o.optJSONArray("image_metas");
+        if (metas != null) {
+            for (int i = 0; i < metas.length(); i++) {
+                JSONObject m = metas.optJSONObject(i);
+                if (m == null) continue;
+                BiliModels.DynamicImage img = new BiliModels.DynamicImage();
+                img.url = m.optString("url", "");
+                img.width = m.optInt("width");
+                img.height = m.optInt("height");
+                if (!img.url.isEmpty()) d.imageMetas.add(img);
             }
         }
         JSONObject video = o.optJSONObject("video");

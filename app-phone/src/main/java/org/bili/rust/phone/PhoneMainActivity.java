@@ -951,6 +951,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
                     cachedVideos = data.items;
+                    dynamicAdapter.setUpList(data.upList);
                     dynamicAdapter.setItems(data.dynamics);
                     if (data.dynamics.isEmpty()) {
                         Toast.makeText(PhoneMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();

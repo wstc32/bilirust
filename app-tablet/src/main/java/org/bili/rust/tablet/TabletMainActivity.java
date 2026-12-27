@@ -758,6 +758,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
+                    dynamicAdapter.setUpList(data.upList);
                     dynamicAdapter.setItems(data.dynamics);
                     if (data.dynamics.isEmpty()) {
                         Toast.makeText(TabletMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();

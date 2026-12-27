@@ -56,6 +56,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     private final List<BiliModels.DynamicItem> items = new ArrayList<>();
+    private final List<BiliModels.DynamicUp> upList = new ArrayList<>();
+    private boolean upExpanded;
+
+    /** Top-strip UPs （最常访问/最新未读）; empty hides the strip entirely. */
+    public void setUpList(List<BiliModels.DynamicUp> list) {
+        upList.clear();
+        if (list != null) upList.addAll(list);
+        notifyDataSetChanged();
+    }
+
+    private int headerCount() {
+        return upList.isEmpty() ? 0 : 1;
+    }
     private final OnVideoClickListener videoListener;
     private final OnLiveClickListener liveListener;
     private final OnAuthorClickListener authorListener;
@@ -80,7 +93,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         for (BiliModels.DynamicItem d : items) {
             if (d.idStr != null && !d.idStr.isEmpty()) seen.add(d.idStr);
         }
-        int start = items.size();
+        int start = items.size() + headerCount();
         int added = 0;
         for (BiliModels.DynamicItem d : list) {
             if (d.idStr != null && !d.idStr.isEmpty() && !seen.add(d.idStr)) continue;
@@ -93,13 +106,26 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     @Override
     public int getItemCount() {
-        return items.size();
+        return items.size() + headerCount();
+    }
+
+    @Override
+    public int getItemViewType(int position) {
+        return headerCount() > 0 && position == 0 ? 0 : 1;
     }
 
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         Context ctx = parent.getContext();
+        if (viewType == 0) {
+            LinearLayout strip = new LinearLayout(ctx);
+            strip.setOrientation(LinearLayout.VERTICAL);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            strip.setLayoutParams(lp);
+            return new Holder(strip);
+        }
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_dialog_card);
@@ -122,7 +148,11 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        BiliModels.DynamicItem item = items.get(position);
+        if (getItemViewType(position) == 0) {
+            buildUpStrip((LinearLayout) holder.itemView);
+            return;
+        }
+        BiliModels.DynamicItem item = items.get(position - headerCount());
         LinearLayout card = (LinearLayout) holder.itemView;
         card.removeAllViews();
         Context ctx = card.getContext();
@@ -143,6 +173,128 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             if (detailListener != null) detailListener.onDetailClick(item);
         });
         card.addView(stat);
+    }
+
+
+    /**
+     * Official-style top strip: horizontally scrolling UP avatars with
+     * name, unread dot and a clickable 直播中 badge; 更多 › expands inline.
+     */
+    private void buildUpStrip(LinearLayout root) {
+        root.removeAllViews();
+        Context ctx = root.getContext();
+        root.setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 6), dp(ctx, 4));
+
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(ctx, "最常访问", 14f, primary(ctx), true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(title);
+        TextView more = text(ctx, upExpanded ? "收起 ‹" : "更多 ›", 13f, secondary(ctx), false);
+        more.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 4), dp(ctx, 8));
+        more.setClickable(true);
+        more.setOnClickListener(v -> {
+            upExpanded = !upExpanded;
+            notifyItemChanged(0);
+        });
+        titleRow.addView(more);
+        root.addView(titleRow);
+
+        if (upExpanded) {
+            // Wrapped rows of every UP.
+            LinearLayout row = null;
+            for (int i = 0; i < upList.size(); i++) {
+                if (i % 5 == 0) {
+                    row = new LinearLayout(ctx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    root.addView(row);
+                }
+                View cell = buildUpCell(ctx, upList.get(i));
+                cell.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(cell);
+            }
+        } else {
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(ctx);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (BiliModels.DynamicUp up : upList) {
+                row.addView(buildUpCell(ctx, up));
+            }
+            hsv.addView(row);
+            root.addView(hsv);
+        }
+    }
+
+    private View buildUpCell(Context ctx, BiliModels.DynamicUp up) {
+        LinearLayout cell = new LinearLayout(ctx);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+        cell.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(ctx, 68), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout avatarWrap = new FrameLayout(ctx);
+        avatarWrap.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 52), dp(ctx, 52)));
+        ImageView avatar = new ImageView(ctx);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageLoader.loadCircle(avatar, up.face);
+        avatarWrap.addView(avatar);
+        if (up.hasUpdate) {
+            View dot = new View(ctx);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(ThemeHelper.brandPink(ctx));
+            dot.setBackground(dotBg);
+            FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(ctx, 10), dp(ctx, 10));
+            dotLp.gravity = Gravity.TOP | Gravity.END;
+            avatarWrap.addView(dot, dotLp);
+        }
+        cell.addView(avatarWrap);
+
+        if (up.liveStatus == 1 && up.liveRoomId > 0) {
+            TextView badge = text(ctx, "直播中", 10.5f, 0xFFFFFFFF, true);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setColor(ContextCompat.getColor(ctx, R.color.live_red));
+            bg.setCornerRadius(dp(ctx, 999));
+            badge.setBackground(bg);
+            badge.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.topMargin = dp(ctx, -8);
+            badge.setLayoutParams(badgeLp);
+            badge.setClickable(true);
+            badge.setContentDescription("进入直播间");
+            badge.setOnClickListener(v -> {
+                if (liveListener != null) liveListener.onLiveClick(up.liveRoomId, "", up.name);
+            });
+            cell.addView(badge);
+        }
+        TextView name = text(ctx, up.name != null ? up.name : "", 11.5f, primary(ctx), false);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER);
+        cell.addView(name);
+
+        cell.setClickable(true);
+        cell.setOnClickListener(v -> {
+            if (up.liveStatus == 1 && up.liveRoomId > 0 && liveListener != null) {
+                liveListener.onLiveClick(up.liveRoomId, "", up.name);
+            } else if (authorListener != null) {
+                BiliModels.DynamicItem synthetic = new BiliModels.DynamicItem();
+                synthetic.authorMid = up.mid;
+                synthetic.authorName = up.name;
+                synthetic.authorFace = up.face;
+                authorListener.onAuthorClick(synthetic);
+            }
+        });
+        return cell;
     }
 
     private void buildHeader(Context ctx, LinearLayout parent, BiliModels.DynamicItem item, boolean embedded) {
@@ -230,7 +382,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         } else if (item.liveRoomId > 0) {
             parent.addView(buildLiveCard(ctx, item));
         } else if (!item.images.isEmpty()) {
-            parent.addView(buildImageGrid(ctx, item.images));
+            parent.addView(buildImageGrid(ctx, item));
         }
         if (item.forward != null) {
             LinearLayout box = new LinearLayout(ctx);
@@ -403,19 +555,50 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return box;
     }
 
-    private View buildImageGrid(Context ctx, List<String> images) {
+    private View buildImageGrid(Context ctx, BiliModels.DynamicItem item) {
+        List<String> images = item.images;
         int count = Math.min(images.size(), 9);
         if (count == 1) {
+            // Single image: aspect-aware height; long images are centre-cropped
+            // with a 长图 badge instead of stretching the whole card.
+            BiliModels.DynamicImage meta = item.imageMetas.isEmpty() ? null : item.imageMetas.get(0);
+            boolean isLong = meta != null && meta.isLong();
+            int heightDp = 230;
+            if (meta != null && meta.width > 0 && meta.height > 0) {
+                float aspect = (float) meta.height / meta.width;
+                heightDp = Math.max(180, Math.min(420, Math.round(340 * aspect)));
+                if (isLong) heightDp = 320;
+            }
+            FrameLayout wrap = new FrameLayout(ctx);
+            LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp));
+            wrapLp.topMargin = dp(ctx, 10);
+            wrap.setLayoutParams(wrapLp);
             ImageView iv = new ImageView(ctx);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 230));
-            lp.topMargin = dp(ctx, 10);
-            iv.setLayoutParams(lp);
+            iv.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             roundCorners(iv, dp(ctx, 12));
             ImageLoader.load(iv, images.get(0));
             iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, 0));
-            return iv;
+            wrap.addView(iv);
+            if (isLong) {
+                TextView badge = text(ctx, "长图", 11f, 0xFFFFFFFF, true);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setColor(0x99000000);
+                bg.setCornerRadius(dp(ctx, 4));
+                badge.setBackground(bg);
+                badge.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+                FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                badgeLp.gravity = Gravity.BOTTOM | Gravity.END;
+                badgeLp.setMarginEnd(dp(ctx, 8));
+                badgeLp.bottomMargin = dp(ctx, 8);
+                badge.setLayoutParams(badgeLp);
+                wrap.addView(badge);
+            }
+            return wrap;
         }
         int cols = count == 4 ? 2 : Math.min(3, count);
         int cellHeight = cols == 2 ? dp(ctx, 150) : dp(ctx, 108);

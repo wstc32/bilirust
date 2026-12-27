@@ -227,9 +227,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                 if (pendingLive != null) pendingLive.onLiveClick(d.liveRoomId, d.title, d.authorName);
             });
             contentBox.addView(live, insertAt++);
-            if (!d.images.isEmpty()) contentBox.addView(buildImages(d.images), insertAt++);
+            if (!d.images.isEmpty()) contentBox.addView(buildImages(d), insertAt++);
         } else if (!d.images.isEmpty()) {
-            contentBox.addView(buildImages(d.images), insertAt++);
+            contentBox.addView(buildImages(d), insertAt++);
         }
         if (d.forward != null) {
             LinearLayout box = new LinearLayout(this);
@@ -250,7 +250,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             RichTextHelper.apply(fbody, d.forward.segments, d.forward.text);
             RichTextHelper.makeSelectable(fbody);
             box.addView(fbody);
-            if (!d.forward.images.isEmpty()) box.addView(buildImages(d.forward.images));
+            if (!d.forward.images.isEmpty()) box.addView(buildImages(d.forward));
             if (d.forward.video != null) box.addView(buildVideoCard(d.forward.video));
             contentBox.addView(box, insertAt++);
         }
@@ -288,12 +288,20 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         return box;
     }
 
-    private View buildImages(List<String> images) {
+    private View buildImages(BiliModels.DynamicItem owner) {
+        List<String> images = owner.images;
         if (images.size() == 1) {
+            BiliModels.DynamicImage meta = owner.imageMetas.isEmpty() ? null : owner.imageMetas.get(0);
+            int heightDp = 280;
+            if (meta != null && meta.width > 0 && meta.height > 0) {
+                float aspect = (float) meta.height / meta.width;
+                heightDp = Math.max(200, Math.min(460, Math.round(340 * aspect)));
+                if (meta.isLong()) heightDp = 360;
+            }
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(280));
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(heightDp));
             lp.topMargin = dp(10);
             iv.setLayoutParams(lp);
             ImageLoader.load(iv, images.get(0));
