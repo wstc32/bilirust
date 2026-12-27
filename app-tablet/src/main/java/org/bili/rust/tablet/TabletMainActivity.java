@@ -482,7 +482,16 @@ public final class TabletMainActivity extends AppCompatActivity {
                     });
                 }
             }
-            @Override public void onError(String message) {}
+            @Override public void onError(String message) {
+                // Never leave a stale badge on a failed pull: retry once
+                // (guarded so a persistent failure cannot loop forever).
+                long now = System.currentTimeMillis();
+                if (now - lastBadgeRetryMs > 10000) {
+                    lastBadgeRetryMs = now;
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(() -> refreshUnreadBadge(), 2000);
+                }
+            }
         });
     }
 
@@ -518,14 +527,23 @@ public final class TabletMainActivity extends AppCompatActivity {
     @Override protected void onResume() {
         super.onResume();
         refreshUnreadBadge();
+        // Returning from the message center: server-side mark-read can lag
+        // a beat, so re-pull once shortly after to sync the bell badge
+        // (true count / hidden at 0 / capped 99+) with the message dots.
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(this::refreshUnreadBadge, 1800);
     }
 
+    private long lastBadgeRetryMs;
     private void refreshUnreadBadge() {
         View v = findViewById(R.id.tv_tablet_messages_label);
-        if (!(v instanceof TextView)) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            ((TextView) v).setText("消息中心");
+            if (v instanceof TextView) ((TextView) v).setText("消息中心");
+            for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
+                View b = findViewById(badgeId);
+                if (b != null) b.setVisibility(View.GONE);
+            }
             return;
         }
         repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
@@ -534,7 +552,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 if (data != null && data.total > 0) {
                     String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
-                    ((TextView) v).setText("消息中心 (" + badge + ")");
+                    if (v instanceof TextView) ((TextView) v).setText("消息中心 (" + badge + ")");
                     for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
                         View b = findViewById(badgeId);
                         if (b instanceof TextView) {
@@ -543,7 +561,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                         }
                     }
                 } else {
-                    ((TextView) v).setText("消息中心");
+                    if (v instanceof TextView) ((TextView) v).setText("消息中心");
                     for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
                         View b = findViewById(badgeId);
                         if (b != null) b.setVisibility(View.GONE);

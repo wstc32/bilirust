@@ -882,22 +882,39 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     });
                 }
             }
-            @Override public void onError(String message) {}
+            @Override public void onError(String message) {
+                // Never leave a stale badge on a failed pull: retry once
+                // (guarded so a persistent failure cannot loop forever).
+                long now = System.currentTimeMillis();
+                if (now - lastBadgeRetryMs > 10000) {
+                    lastBadgeRetryMs = now;
+                    new android.os.Handler(android.os.Looper.getMainLooper())
+                            .postDelayed(() -> refreshUnreadBadge(), 2000);
+                }
+            }
         });
     }
 
     @Override protected void onResume() {
         super.onResume();
         refreshUnreadBadge();
+        // Returning from the message center: server-side mark-read can lag
+        // a beat, so re-pull once shortly after to sync the bell badge
+        // (true count / hidden at 0 / capped 99+) with the message dots.
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(this::refreshUnreadBadge, 1800);
     }
 
+    private long lastBadgeRetryMs;
     private void refreshUnreadBadge() {
         View bellBadge = findViewById(R.id.tv_bell_badge);
         View v = findViewById(R.id.tv_messages_label);
-        if (!(v instanceof TextView)) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            ((TextView) v).setText("消息中心");
+            if (v instanceof TextView) ((TextView) v).setText("消息中心");
+            if (bellBadge != null) bellBadge.setVisibility(View.GONE);
+            View drawerBadge = findViewById(R.id.tv_drawer_msg_badge);
+            if (drawerBadge != null) drawerBadge.setVisibility(View.GONE);
             return;
         }
         repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
@@ -915,9 +932,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
                         ((TextView) drawerBadge).setText(badge);
                         drawerBadge.setVisibility(View.VISIBLE);
                     }
-                    ((TextView) v).setText("消息中心 (" + badge + ")");
+                    if (v instanceof TextView) ((TextView) v).setText("消息中心 (" + badge + ")");
                 } else {
-                    ((TextView) v).setText("消息中心");
+                    if (v instanceof TextView) ((TextView) v).setText("消息中心");
                     if (bellBadge != null) bellBadge.setVisibility(View.GONE);
                     View drawerBadge = findViewById(R.id.tv_drawer_msg_badge);
                     if (drawerBadge != null) drawerBadge.setVisibility(View.GONE);

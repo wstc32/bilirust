@@ -2573,9 +2573,15 @@ impl BiliClient {
             }
         }
         let headers = self.build_authed_headers().await;
+        // Cache-buster: unread counts must reflect just-marked-read state
+        // when returning home from the message center, never a stale copy.
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
         let json: Value = self
             .http
-            .get("https://api.bilibili.com/x/msgfeed/unread")
+            .get(format!("https://api.bilibili.com/x/msgfeed/unread?_={ts}"))
             .headers(headers.clone())
             .send()
             .await?
@@ -2586,8 +2592,8 @@ impl BiliClient {
         }
         let mut count = parse_unread_count(&json);
         // msgfeed/unread has no private-message count; merge single_unread.
-        let chat_url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread?unread_type=0&show_unfollow_list=1&build=0&mobi_app=web";
-        if let Ok(resp) = self.http.get(chat_url).headers(headers).send().await {
+        let chat_url = format!("https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread?unread_type=0&show_unfollow_list=1&build=0&mobi_app=web&_={ts}");
+        if let Ok(resp) = self.http.get(&chat_url).headers(headers).send().await {
             if let Ok(chat_json) = resp.json::<Value>().await {
                 if check_api_code(&chat_json).is_ok() {
                     let d = &chat_json["data"];
