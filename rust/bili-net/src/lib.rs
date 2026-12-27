@@ -553,6 +553,12 @@ pub struct LiveRoomInfo {
     /// Mic seats when the payload carries them; empty = unknown (UI pads).
     #[serde(default)]
     pub seats: Vec<LiveSeat>,
+    /// Explicit co-stream room-field flag; aspect is the fallback.
+    #[serde(default)]
+    pub is_co_stream: bool,
+    /// Co-stream other participants when reported; empty = unknown.
+    #[serde(default)]
+    pub participants: Vec<LiveSeat>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -3751,6 +3757,8 @@ fn is_game_promo_payload(item: &Value, modules: &Value, segments: &[RichSegment]
             || low.contains("game.bilibili.com")
             || low.contains("g.bilibili.com/")
             || low.contains("app.bilibili.com/game")
+            || low.contains("bilibili.com/toy")
+            || low.contains("/toy/")
     }
     fn collect_strings(v: &Value, depth: usize, out: &mut Vec<String>) {
         if depth > 4 || out.len() > 64 {
@@ -3784,9 +3792,12 @@ fn is_game_promo_payload(item: &Value, modules: &Value, segments: &[RichSegment]
     if card_strings.iter().any(|t| is_game_url(t)) {
         return true;
     }
-    // Body link to a game host + promo call-to-action.
-    let has_game_link = segments.iter().any(|seg| is_game_url(&seg.jump_url))
-        || is_game_url(text);
+    // A toy/game jump segment is itself a promo card link (official
+    // shows a detail CTA), so it filters even without CTA body text.
+    if segments.iter().any(|seg| is_game_url(&seg.jump_url)) {
+        return true;
+    }
+    let has_game_link = is_game_url(text);
     if !has_game_link {
         return false;
     }
@@ -3900,7 +3911,12 @@ fn rich_segments_from_nodes(nodes: &Value) -> Vec<RichSegment> {
             }
         } else if node_type == "RICH_TEXT_NODE_TYPE_WEB" {
             let jump = first_str(n, &["jump_url", "url"]);
-            let text = if orig.is_empty() { jump } else { orig };
+            // Never render a naked long URL: official shows a short label.
+            let orig_is_url = orig.starts_with("http://") || orig.starts_with("https://")
+                || orig.starts_with("//") || orig.starts_with("www.");
+            let text = if orig.is_empty() || orig_is_url {
+                if jump.contains("/toy/") || jump.contains("biligame") { "查看详情" } else { "网页链接" }
+            } else { orig };
             if !text.is_empty() {
                 out.push(RichSegment {
                     kind: "web".into(),
@@ -4842,38 +4858,58 @@ fn first_nonempty_str(cands: &[&Value]) -> String {
 /// explicit voice/chat markers in type fields, a voice/chat room node, or
 /// a non-empty mic-seat list. Numeric type codes are not guessed.
 fn detect_voice_room(data: &Value, ri: &Value, area: &str, parent: &str, seats: &[LiveSeat]) -> bool {
+    // Tightened: the jiaoyou area alone is a normal video area (co-stream
+    // rooms live there) and must NOT swallow video into the voice UI.
     for name in [area, parent] {
-        if name.contains("交友") || name.contains("语音") {
-            return true;
-        }
+        if name.contains("语音") { return true; }
     }
-    if ri["title"].as_str().unwrap_or("").contains("语音厅") {
-        return true;
-    }
-    for key in ["voice_room", "chat_room", "voice_chat", "audio_room"] {
-        if data.get(key).map(|v| !v.is_null()).unwrap_or(false)
-            || ri.get(key).map(|v| !v.is_null()).unwrap_or(false)
-        {
-            return true;
+    if ri["title"].as_str().unwrap_or("").contains("语音厅") { return true; }
+    for key in ["voice_room", "audio_room"] {
+        for v in [&data[key], &ri[key]] {
+            if v.is_object() && !v.as_object().map(|o| o.is_empty()).unwrap_or(true) {
+                return true;
+            }
         }
     }
     for key in ["live_type", "room_type", "special_type", "type", "biz_type"] {
         for v in [&ri[key], &data[key]] {
             if let Some(t) = v.as_str() {
                 let low = t.to_ascii_lowercase();
-                if low.contains("voice") || low.contains("audio") || low.contains("chat")
-                    || t.contains("语音") || t.contains("交友")
-                {
+                if low.contains("voice") || low.contains("audio") || t.contains("语音") {
                     return true;
                 }
             }
             let name = first_nonempty_str(&[&v["name"], &v["type_name"], &v["desc"]]);
-            if name.contains("语音") || name.contains("交友") {
-                return true;
-            }
+            if name.contains("语音") { return true; }
         }
     }
     !seats.is_empty()
+}
+
+/// Explicit co-stream markers + participants, tolerant.
+/// battle_rank_entry_info (rank entry in normal rooms) is excluded.
+fn parse_co_stream(data: &Value, ri: &Value) -> (bool, Vec<LiveSeat>) {
+    let mut flag = false;
+    let mut parts: Vec<LiveSeat> = Vec::new();
+    for key in ["pk_info", "linkmic_info", "link_mic_info", "co_stream_info",
+                "mic_link_info", "pk", "linkmic"] {
+        for v in [&data[key], &ri[key]] {
+            if !v.is_object() { continue; }
+            let status = value_i64(&v["status"]);
+            let mut found: Vec<LiveSeat> = Vec::new();
+            for arr_key in ["users", "members", "participants", "seats", "list", "anchors"] {
+                if let Some(arr) = v[arr_key].as_array() {
+                    found = arr.iter().filter_map(parse_live_seat).collect();
+                    if !found.is_empty() { break; }
+                }
+            }
+            if status > 0 || !found.is_empty() {
+                flag = true;
+                if parts.is_empty() { parts = found; }
+            }
+        }
+    }
+    (flag, parts.into_iter().take(8).collect())
 }
 
 fn parse_live_seat(v: &Value) -> Option<LiveSeat> {
@@ -4925,8 +4961,7 @@ fn parse_live_seats(data: &Value) -> Vec<LiveSeat> {
         if let Some(obj) = v.as_object() {
             for (k, val) in obj {
                 let lk = k.to_ascii_lowercase();
-                let hint = lk.contains("seat") || lk.contains("mic")
-                    || lk.contains("voice") || lk.contains("chat_room");
+                let hint = lk.contains("seat") || lk == "mic_seats" || lk == "mics";
                 if hint {
                     if let Some(arr) = val.as_array() {
                         let seats: Vec<LiveSeat> =
@@ -4967,6 +5002,7 @@ pub fn parse_live_room_info(room_id: i64, json: &Value) -> LiveRoomInfo {
     let area_name = first_nonempty_str(&[&ri["area_name"], &ri["parent_area_name"]]);
     let parent_area_name = first_nonempty_str(&[&ri["parent_area_name"]]);
     let seats = parse_live_seats(data);
+    let (is_co_stream, participants) = parse_co_stream(data, ri);
     let is_voice = detect_voice_room(
         data,
         ri,
@@ -5006,6 +5042,8 @@ pub fn parse_live_room_info(room_id: i64, json: &Value) -> LiveRoomInfo {
         parent_area_name,
         is_voice,
         seats,
+        is_co_stream,
+        participants,
     }
 }
 
@@ -6183,6 +6221,68 @@ mod tests {
         }));
         assert!(!text_only[0].is_ad);
         assert_eq!(text_only[0].body_kind, "text_only");
+    }
+
+    #[test]
+    fn toy_promo_filtered_and_web_label_not_naked_url() {
+        let one = |v: serde_json::Value| {
+            parse_dynamic_feed_page(&serde_json::json!({"data": {
+                "has_more": false, "offset": "", "items": [v]}})).dynamics
+        };
+        // Real SCP shape: body web node jumping to bilibili.com/toy/.
+        let promo = one(serde_json::json!({
+            "id_str": "6", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "lsword", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": "SCP", "rich_text_nodes": [
+                        {"type": "RICH_TEXT_NODE_TYPE_TEXT", "orig_text": "SCP "},
+                        {"type": "RICH_TEXT_NODE_TYPE_WEB",
+                         "orig_text": "https://www.bilibili.com/toy/abc?x=1",
+                         "jump_url": "https://www.bilibili.com/toy/abc?x=1"}]},
+                    "major": {"opus": {"title": "SCP", "summary": {"text": "SCP"},
+                        "pics": [{"url": "//p1.jpg", "width": 1200, "height": 675}]}}
+                },
+                "module_stat": {}
+            }
+        }));
+        assert!(promo[0].is_ad, "toy jump segment must filter");
+
+        // Ordinary web node: display label, never the naked URL.
+        let normal = one(serde_json::json!({
+            "id_str": "7", "type": "DYNAMIC_TYPE_WORD",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {"desc": {"text": "看这个", "rich_text_nodes": [
+                    {"type": "RICH_TEXT_NODE_TYPE_TEXT", "orig_text": "看这个 "},
+                    {"type": "RICH_TEXT_NODE_TYPE_WEB",
+                     "orig_text": "https://example.com/very/long/path?q=1",
+                     "jump_url": "https://example.com/very/long/path?q=1"}]}},
+                "module_stat": {}
+            }
+        }));
+        assert!(!normal[0].is_ad);
+        let web = normal[0].segments.iter().find(|x| x.kind == "web").unwrap();
+        assert_eq!(web.text, "网页链接");
+        assert!(web.jump_url.contains("example.com"));
+    }
+
+    #[test]
+    fn jiaoyou_video_room_not_voice_and_co_stream_flag() {
+        // Normal co-stream video room in the jiaoyou area: NOT voice.
+        let room = parse_live_room_info(9, &serde_json::json!({"data": {
+            "room_info": {"room_id": 9, "uid": 3, "title": "连线聊天",
+                "area_name": "交友", "parent_area_name": "娱乐",
+                "cover": "https://i0.hdslb.com/c.jpg"},
+            "anchor_info": {"base_info": {"uname": "y", "face": ""}, "relation_info": {}},
+            "battle_rank_entry_info": {"status": 1},
+            "pk_info": {"status": 1, "users": [
+                {"uid": 44, "uname": "对方", "face": "//i0.hdslb.com/o.jpg", "heart": 141}]}
+        }}));
+        assert!(!room.is_voice, "jiaoyou video room must keep its video");
+        assert!(room.is_co_stream);
+        assert_eq!(room.participants.len(), 1);
+        assert_eq!(room.participants[0].heart, 141);
     }
 
     #[test]

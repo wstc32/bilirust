@@ -94,6 +94,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private boolean isLandscapeFullscreen = false;
     private boolean isPortraitLive = false;
     private boolean liveVoiceRoom = false;
+    private boolean liveCoStreamFlag = false;
+    private boolean liveCoStream = false;
+    private java.util.List<BiliModels.LiveSeat> liveParticipants = java.util.Collections.emptyList();
     private float liveAspect = 0f;
     private String liveCoverUrl = "";
     private boolean isPortraitVideo = false;
@@ -364,7 +367,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
                 if (isFinishing() || isDestroyed()) return;
                 if (playerContainer != null && width > 0 && height > 0) {
-                    if (liveRoomId > 0) liveAspect = (float) width / (float) height;
+                    if (liveRoomId > 0) {
+                        liveAspect = (float) width / (float) height;
+                        boolean co = org.bili.rust.ui.LiveCoStreamLogic.isCoStream(
+                                liveAspect, liveCoStreamFlag, liveVoiceRoom);
+                        if (co != liveCoStream) {
+                            liveCoStream = co;
+                            if (liveChrome != null) {
+                                if (co) liveChrome.showCoStream(currentLiveUname, liveParticipants);
+                                else liveChrome.hideCoStream();
+                            }
+                            if (co) requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                        }
+                    }
                     // Portrait/voice live fills the whole screen (no 0.60 cap
                     // leaving black bars + white below-player area).
                     boolean liveFull = liveRoomId > 0 && (isPortrait || liveVoiceRoom);
@@ -1513,8 +1528,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
                 liveCoverUrl = info.cover != null && !info.cover.isEmpty() ? info.cover : info.face;
                 liveVoiceRoom = info.isVoice;
+                liveCoStreamFlag = info.isCoStream;
+                liveParticipants = info.participants;
                 if (liveChrome != null) {
                     if (liveVoiceRoom) {
+                        liveChrome.hideCoStream();
                         liveChrome.setBackdrop(null);
                         liveChrome.showVoiceRoom(info);
                         liveChrome.setPortrait(true, liveChatAdapter);
@@ -2408,7 +2426,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     /** Portrait stream or voice hall in a portrait window: full-bleed. */
     private boolean liveFullBleed(boolean land) {
-        return liveRoomId > 0 && !land && (isPortraitLive || liveVoiceRoom);
+        return liveRoomId > 0 && !land && !liveCoStream && (isPortraitLive || liveVoiceRoom);
     }
 
     /**
@@ -2468,6 +2486,40 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (ctrl != null) {
                 ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 ctrl.hide(WindowInsetsCompat.Type.systemBars());
+            }
+        } else if (liveRoomId > 0 && liveCoStream && !land) {
+            // 连线 official layout: dark top area with anchor chrome,
+            // composite video box full-width FIT (never cropped), chat
+            // bubbles + input below on dark background.
+            if (stickyLayout != null) stickyLayout.setCollapseEnabled(false);
+            if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
+            if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(false);
+            if (statusBarSpacer != null) {
+                statusBarSpacer.setVisibility(View.VISIBLE);
+                ViewGroup.LayoutParams slp = statusBarSpacer.getLayoutParams();
+                slp.height = safeTop;
+                statusBarSpacer.setLayoutParams(slp);
+            }
+            belowPlayerContainer.setVisibility(View.VISIBLE);
+            playerContainer.setFullBleed(true);
+            int boxH = org.bili.rust.ui.LiveCoStreamLogic.videoBoxHeightPx(w, h, liveAspect);
+            if (boxH <= 0) boxH = Math.round(w * 0.9f);
+            playerContainer.setMaxHeightPx(boxH);
+            playerContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, boxH));
+            restorePlayerViewSize();
+            playerView.setResizeMode(
+                    androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            rootView.setBackgroundColor(Color.BLACK);
+            rootView.setPadding(safeLeft, 0, safeRight, safeBottom);
+            btnFullscreen.setText("全屏");
+            if (liveChrome != null) {
+                liveChrome.setPortrait(false, liveChatAdapter);
+                liveChrome.setBottomInset(safeBottom);
+            }
+            if (ctrl != null) {
+                ctrl.show(WindowInsetsCompat.Type.systemBars());
+                ctrl.setAppearanceLightStatusBars(false);
             }
         } else if (liveFullBleed(land)) {
             // 竖屏直播/语音厅满屏: player takes the whole window, chat

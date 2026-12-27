@@ -1225,21 +1225,25 @@ public final class BiliRepository {
         info.cover = o.optString("cover", "");
         info.parentAreaName = o.optString("parent_area_name", "");
         info.isVoice = o.optBoolean("is_voice", false);
-        JSONArray seats = o.optJSONArray("seats");
-        if (seats != null) {
-            for (int i = 0; i < seats.length(); i++) {
-                JSONObject so = seats.optJSONObject(i);
-                if (so == null) continue;
-                BiliModels.LiveSeat seat = new BiliModels.LiveSeat();
-                seat.uid = so.optLong("uid");
-                seat.uname = so.optString("uname", "");
-                seat.face = so.optString("face", "");
-                seat.heart = so.optLong("heart");
-                seat.isAdmin = so.optBoolean("is_admin", false);
-                info.seats.add(seat);
-            }
-        }
+        parseSeats(o.optJSONArray("seats"), info.seats);
+        info.isCoStream = o.optBoolean("is_co_stream", false);
+        parseSeats(o.optJSONArray("participants"), info.participants);
         return info;
+    }
+
+    private static void parseSeats(JSONArray arr, java.util.List<BiliModels.LiveSeat> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject so = arr.optJSONObject(i);
+            if (so == null) continue;
+            BiliModels.LiveSeat seat = new BiliModels.LiveSeat();
+            seat.uid = so.optLong("uid");
+            seat.uname = so.optString("uname", "");
+            seat.face = so.optString("face", "");
+            seat.heart = so.optLong("heart");
+            seat.isAdmin = so.optBoolean("is_admin", false);
+            out.add(seat);
+        }
     }
 
     private static List<BiliModels.LiveDanmakuMsg> parseLiveDanmakuList(JSONArray arr) throws Exception {

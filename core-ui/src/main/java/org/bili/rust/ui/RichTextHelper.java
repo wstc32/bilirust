@@ -29,6 +29,14 @@ public final class RichTextHelper {
     }
 
     private static final int LINK_BLUE = 0xFF00AEEC;
+    private static final java.util.regex.Pattern NAKED_URL =
+            java.util.regex.Pattern.compile("https?://\\S+|www\\.\\S+");
+
+    /** Display text never shows a naked long URL (official short label). */
+    static String shortenUrls(String text) {
+        if (text == null) return "";
+        return NAKED_URL.matcher(text).replaceAll("网页链接");
+    }
 
     public static void apply(TextView tv, List<BiliModels.RichSegment> segments, String fallbackText) {
         apply(tv, segments, fallbackText, null);
@@ -38,6 +46,7 @@ public final class RichTextHelper {
                              String fallbackText, OnSegmentClickListener listener) {
         if (tv == null) return;
         if (segments == null || segments.isEmpty()) {
+            fallbackText = shortenUrls(fallbackText);
             tv.setText(fallbackText != null ? fallbackText : "");
             // Let the emote panel resolve known tokens as a fallback.
             if (fallbackText != null && fallbackText.contains("[")) {
@@ -81,8 +90,8 @@ public final class RichTextHelper {
                     }
                 }, start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                // text and goods (plain-text degradation) render as-is.
-                sb.append(text);
+                // text and goods (plain-text degradation), URLs shortened.
+                sb.append(shortenUrls(text));
             }
         }
         tv.setText(sb);

@@ -72,6 +72,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
     private boolean isPortraitLive = false;
     private boolean liveVoiceRoom = false;
+    private boolean liveCoStreamFlag = false;
+    private boolean liveCoStream = false;
+    private java.util.List<BiliModels.LiveSeat> liveParticipants = java.util.Collections.emptyList();
     private boolean liveFullApplied = false;
     private float liveAspect = 0f;
     private LinearLayout rootPane;
@@ -374,6 +377,15 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     if (liveRoomId > 0) {
                         liveAspect = (float) width / (float) height;
                         if (!liveVoiceRoom) isPortraitLive = isPortrait;
+                        boolean co = org.bili.rust.ui.LiveCoStreamLogic.isCoStream(
+                                liveAspect, liveCoStreamFlag, liveVoiceRoom);
+                        if (co != liveCoStream) {
+                            liveCoStream = co;
+                            if (liveChrome != null) {
+                                if (co) liveChrome.showCoStream(currentLiveUname, liveParticipants);
+                                else liveChrome.hideCoStream();
+                            }
+                        }
                     }
                     boolean liveFull = liveRoomId > 0 && (isPortrait || liveVoiceRoom);
                     tabletPlayerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
@@ -1505,8 +1517,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 }
                 if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
                 liveVoiceRoom = info.isVoice;
+                liveCoStreamFlag = info.isCoStream;
+                liveParticipants = info.participants;
+                if (info.uname != null && !info.uname.isEmpty()) currentLiveUname = info.uname;
                 if (liveChrome != null) {
                     if (liveVoiceRoom) {
+                        liveChrome.hideCoStream();
                         liveChrome.setBackdrop(null);
                         liveChrome.showVoiceRoom(info);
                     } else {
@@ -1536,7 +1552,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
         boolean portraitWindow = h >= w;
-        boolean full = portraitWindow && (isPortraitLive || liveVoiceRoom);
+        boolean full = portraitWindow && !liveCoStream && (isPortraitLive || liveVoiceRoom);
         float d = getResources().getDisplayMetrics().density;
         if (full) {
             liveFullApplied = true;

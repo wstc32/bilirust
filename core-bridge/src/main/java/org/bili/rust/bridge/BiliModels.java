@@ -342,6 +342,9 @@ public final class BiliModels {
         /** Voice/chat hall: cover + mic seats UI, no video frame. */
         public boolean isVoice;
         public final List<LiveSeat> seats = new ArrayList<>();
+        /** Explicit co-stream room-field flag; aspect is the fallback. */
+        public boolean isCoStream;
+        public final List<LiveSeat> participants = new ArrayList<>();
     }
 
     public static final class LiveSeat {

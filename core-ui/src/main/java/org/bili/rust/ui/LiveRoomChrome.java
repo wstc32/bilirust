@@ -51,6 +51,18 @@ public final class LiveRoomChrome {
     private final EditText input;
     private View voiceOverlay;
     private View backdrop;
+    private View coStreamOverlay;
+    private TextView coStreamTimer;
+    private long coStreamStartMs;
+    private final android.os.Handler coHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable coTick = new Runnable() {
+        @Override public void run() {
+            if (coStreamTimer == null) return;
+            long sec = Math.max(0, (System.currentTimeMillis() - coStreamStartMs) / 1000);
+            coStreamTimer.setText(String.format(java.util.Locale.US, "连线中 %02d:%02d", sec / 60, sec % 60));
+            coHandler.postDelayed(this, 1000);
+        }
+    };
     private int bottomInsetPx;
     private int[] chatOriginalPadding;
     private android.graphics.drawable.Drawable inputOriginalBg;
@@ -327,8 +339,10 @@ public final class LiveRoomChrome {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             wrap.setTag(cover);
             backdrop = wrap;
-            // Above PlayerView (index 0), below danmaku/chrome/chat.
-            playerContainer.addView(backdrop, Math.min(1, playerContainer.getChildCount()),
+            // BEHIND PlayerView (index 0): inserting above it covered the
+            // whole video with the opaque cover (normal live regression).
+            // The shrunken FIT player box lets it show only in letterbox.
+            playerContainer.addView(backdrop, 0,
                     new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -470,6 +484,77 @@ public final class LiveRoomChrome {
             cell.addView(heartTv);
         }
         return cell;
+    }
+
+    /**
+     * Co-stream （连线） presentation over the composite stream: 连线中
+     * timer chip top-centre of the video box, 本房主播 label bottom-left,
+     * other participants bottom-right (only when data exists). The
+     * composite itself is never cropped (FIT in the activities).
+     */
+    public void showCoStream(String anchorName, java.util.List<BiliModels.LiveSeat> others) {
+        hideCoStream();
+        Context ctx = activity;
+        FrameLayout root = new FrameLayout(ctx);
+        root.setClickable(false);
+        coStreamTimer = label(ctx, "连线中 00:00", 12f, 0xFFFFFFFF, true);
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setShape(GradientDrawable.RECTANGLE);
+        chipBg.setColor(0x66000000);
+        chipBg.setCornerRadius(dp(999));
+        coStreamTimer.setBackground(chipBg);
+        coStreamTimer.setPadding(dp(10), dp(4), dp(10), dp(4));
+        FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        chipLp.topMargin = dp(56);
+        root.addView(coStreamTimer, chipLp);
+
+        TextView anchor = label(ctx, "本房主播"
+                + (anchorName != null && !anchorName.isEmpty() ? " · " + anchorName : ""),
+                12f, 0xFFFFFFFF, false);
+        anchor.setShadowLayer(dp(2), 0, dp(1), 0xCC000000);
+        FrameLayout.LayoutParams anchorLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        anchorLp.gravity = Gravity.BOTTOM | Gravity.START;
+        anchorLp.setMargins(dp(10), 0, 0, dp(10));
+        root.addView(anchor, anchorLp);
+
+        if (others != null && !others.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (BiliModels.LiveSeat seat : others) {
+                if (seat == null || seat.uname == null || seat.uname.isEmpty()) continue;
+                if (sb.length() > 0) sb.append("  ");
+                sb.append(seat.uname);
+                if (seat.heart > 0) sb.append(" ♥").append(FormatUtils.formatCount(seat.heart));
+            }
+            if (sb.length() > 0) {
+                TextView other = label(ctx, sb.toString(), 12f, 0xFFFFFFFF, false);
+                other.setShadowLayer(dp(2), 0, dp(1), 0xCC000000);
+                other.setMaxLines(1);
+                other.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                FrameLayout.LayoutParams otherLp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                otherLp.gravity = Gravity.BOTTOM | Gravity.END;
+                otherLp.setMargins(0, 0, dp(10), dp(10));
+                root.addView(other, otherLp);
+            }
+        }
+        coStreamOverlay = root;
+        playerContainer.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        coStreamStartMs = System.currentTimeMillis();
+        coHandler.removeCallbacks(coTick);
+        coHandler.post(coTick);
+    }
+
+    public void hideCoStream() {
+        coHandler.removeCallbacks(coTick);
+        coStreamTimer = null;
+        if (coStreamOverlay != null) {
+            playerContainer.removeView(coStreamOverlay);
+            coStreamOverlay = null;
+        }
     }
 
     public void hideVoiceRoom() {
