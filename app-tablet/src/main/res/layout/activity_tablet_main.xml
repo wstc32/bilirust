@@ -291,47 +291,108 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- YouTube-Style Horizontal Watch History Section -->
+                <LinearLayout
+                    android:id="@+id/btn_tablet_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="历史记录"
+                        android:textColor="@color/cinema_text_primary"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="›"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="22sp" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rv_tablet_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:nestedScrollingEnabled="false"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tv_tablet_history_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_ghost_pill"
+                    android:padding="14dp"
+                    android:text="登录后在这里展示最近观看历史"
+                    android:textColor="@color/cinema_text_secondary"
+                    android:textSize="13sp" />
+
+                <!-- YouTube-Style Stacked-Cover Media Library -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="22dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="8dp">
 
                     <TextView
-                        android:id="@+id/btn_tablet_history"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="10dp"
+                        android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_ghost_pill"
-                        android:gravity="center"
-                        android:text="观看历史"
+                        android:text="媒体库"
                         android:textColor="@color/cinema_text_primary"
-                        android:textSize="13.5sp" />
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/btn_tablet_toview"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
                         android:background="@drawable/bg_ghost_pill"
                         android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
                         android:text="稍后再看"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="13.5sp" />
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/btn_tablet_favorites"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="8dp"
                         android:background="@drawable/bg_ghost_pill"
                         android:gravity="center"
-                        android:text="我的收藏"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="13.5sp" />
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="全部收藏夹"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/tablet_library_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/btn_tablet_messages"

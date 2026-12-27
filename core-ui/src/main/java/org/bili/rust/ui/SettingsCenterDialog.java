@@ -24,18 +24,24 @@ import org.bili.rust.bridge.BiliRepository;
  * and Tablet/TV >= 600dp (Google List-Detail two-column layout).
  */
 public final class SettingsCenterDialog {
-    private static final String[] GROUPS = {
+    static final String[] GROUPS = {
             "播放与手势", "画质与解码", "弹幕设置", "外观与样式", "推荐与过滤", "隐私与账号", "智能跳过与关于"
     };
 
     private SettingsCenterDialog() {}
 
     public static void show(Context ctx, Runnable onAccountChanged) {
-        show(ctx, onAccountChanged, false);
+        SettingsActivity.launch(ctx, onAccountChanged, false);
     }
 
     public static void showForTv(Context ctx, Runnable onAccountChanged) {
-        show(ctx, onAccountChanged, true);
+        SettingsActivity.launch(ctx, onAccountChanged, true);
+    }
+
+    static void populateGroupInto(
+            Context ctx, LinearLayout host, int group,
+            UiPrefs prefs, BiliRepository repo, float d, Runnable onAccountChanged, boolean isTv) {
+        populateGroup(ctx, host, group, prefs, repo, d, onAccountChanged, isTv);
     }
 
     private static void show(Context ctx, Runnable onAccountChanged, boolean isTv) {

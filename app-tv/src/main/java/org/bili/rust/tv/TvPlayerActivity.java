@@ -49,14 +49,50 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long liveRoomId = 0;
     private long currentAid = 0;
     private long currentCid = 0;
+    private long currentOwnerMid = 0;
+    private String currentOwnerName = "";
     private int currentQn = 80;
+    private int liveQn = 10000;
     private int currentAudioId = 0;
+    private boolean isLiked = false;
+    private boolean isFaved = false;
+    private boolean isFollowing = false;
+    private boolean liveDmPolling = false;
+    private final java.util.Set<String> seenLiveDmKeys = new java.util.HashSet<>();
+    private Runnable sleepRunnable;
     private BiliModels.PlayStreamInfo lastStream;
     private List<BiliModels.VideoPage> videoPages;
-    private TextView btnTvPages;
+    private TextView btnTvPages, btnTvLike, btnTvFav, btnTvFollow, btnTvRelated, btnTvComments, btnTvSleep;
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
     private boolean pollingCast = true;
+
+    private final Runnable liveDmPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!liveDmPolling || liveRoomId <= 0 || isFinishing() || isDestroyed()) return;
+            repo.getLiveDanmakuHistory(liveRoomId, new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
+                @Override
+                public void onSuccess(List<BiliModels.LiveDanmakuMsg> list) {
+                    if (isFinishing() || isDestroyed() || !liveDmPolling) return;
+                    if (list != null && danmakuView != null && danmakuView.isDanmakuEnabled()) {
+                        for (BiliModels.LiveDanmakuMsg m : list) {
+                            if (m == null || m.text == null || m.text.isEmpty()) continue;
+                            String key = m.uid + "|" + m.timeline + "|" + m.text;
+                            if (seenLiveDmKeys.add(key)) {
+                                if (seenLiveDmKeys.size() > 600) seenLiveDmKeys.clear();
+                                String display = (m.uname != null && !m.uname.isEmpty())
+                                        ? (m.uname + ": " + m.text) : m.text;
+                                danmakuView.addLocalDanmaku(display, 1, 0xFFFFFF);
+                            }
+                        }
+                    }
+                }
+                @Override public void onError(String message) {}
+            });
+            handler.postDelayed(this, 3000L);
+        }
+    };
 
     private final Runnable hideOsdRunnable = () -> {
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
@@ -146,23 +182,21 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     finish();
                 }));
 
-        // Dynamically add multi-P episode button inside OSD bottom chin (visible when pages.size() > 1)
+        // Dynamically add full parity controls inside OSD bottom chin (D-Pad focusable)
         if (osdBottomChin instanceof android.view.ViewGroup && btnTvJump != null && btnTvJump.getParent() instanceof android.widget.LinearLayout) {
             android.widget.LinearLayout chinRow = (android.widget.LinearLayout) btnTvJump.getParent();
-            float d = getResources().getDisplayMetrics().density;
-            btnTvPages = new TextView(this);
-            btnTvPages.setText("选集");
-            btnTvPages.setTextColor(0xFFFFFFFF);
-            btnTvPages.setTextSize(13f);
-            btnTvPages.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
-            btnTvPages.setPadding((int) (14 * d), (int) (7 * d), (int) (14 * d), (int) (7 * d));
-            btnTvPages.setFocusable(true);
+            btnTvPages = addChinPill(chinRow, "选集", v -> showEpisodeSelector());
             btnTvPages.setVisibility(View.GONE);
-            btnTvPages.setOnClickListener(v -> showEpisodeSelector());
-            android.widget.LinearLayout.LayoutParams plp = new android.widget.LinearLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-            plp.setMarginStart((int) (10 * d));
-            chinRow.addView(btnTvPages, plp);
+            btnTvLike = addChinPill(chinRow, "赞/三连", v -> triggerTvLike());
+            btnTvLike.setOnLongClickListener(v -> {
+                triggerTvTriple(v);
+                return true;
+            });
+            btnTvFav = addChinPill(chinRow, "收藏", v -> triggerTvFavorite());
+            btnTvFollow = addChinPill(chinRow, "+ 关注", v -> toggleTvFollow());
+            btnTvRelated = addChinPill(chinRow, "相关推荐", v -> showTvRelatedDialog());
+            btnTvComments = addChinPill(chinRow, "热门评论", v -> showTvCommentsDialog(3));
+            btnTvSleep = addChinPill(chinRow, "定时", v -> showTvSleepTimerDialog());
         }
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
         heatmapView.setVisibility(View.GONE);
@@ -278,9 +312,21 @@ public final class TvPlayerActivity extends AppCompatActivity {
         String title = intent.getStringExtra("title");
 
         tvTitle.setText(title != null && !title.isEmpty() ? title : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
-        danmakuView.setDanmakuEnabled(liveRoomId <= 0 && dm);
-        if (btnTvDanmaku != null) btnTvDanmaku.setText((liveRoomId <= 0 && dm) ? "弹幕：开" : "弹幕：关");
+        danmakuView.setDanmakuEnabled(dm);
+        if (btnTvDanmaku != null) btnTvDanmaku.setText(dm ? "弹幕：开" : "弹幕：关");
         heatmapView.setVisibility(View.GONE);
+        liveDmPolling = false;
+        handler.removeCallbacks(liveDmPollRunnable);
+        seenLiveDmKeys.clear();
+        isLiked = false;
+        isFaved = false;
+        isFollowing = false;
+        currentOwnerMid = 0;
+        currentOwnerName = "";
+        updateChinMode(liveRoomId > 0);
+        updateFollowBtnUi();
+        if (btnTvLike != null) btnTvLike.setText("赞/三连");
+        if (btnTvFav != null) btnTvFav.setText("收藏");
 
         if (liveRoomId > 0) loadLive(liveRoomId);
         else if (!bvid.isEmpty()) loadVideo(initPos);
@@ -288,7 +334,23 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void loadLive(long roomId) {
         if (btnTvPages != null) btnTvPages.setVisibility(View.GONE);
-        repo.getLivePlayUrl(roomId, 10000, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+        if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
+        repo.getLiveRoomInfo(roomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
+            @Override
+            public void onSuccess(BiliModels.LiveRoomInfo info) {
+                if (isFinishing() || isDestroyed() || info == null) return;
+                currentOwnerMid = info.uid;
+                currentOwnerName = info.uname != null ? info.uname : "";
+                String area = (info.areaName != null && !info.areaName.isEmpty()) ? ("[" + info.areaName + "] ") : "";
+                String online = info.online > 0 ? (" · " + FormatUtils.formatCount(info.online) + "人气") : "";
+                String t = (info.title != null && !info.title.isEmpty()) ? info.title : ("直播间 " + roomId);
+                String anchor = !currentOwnerName.isEmpty() ? (" · " + currentOwnerName) : "";
+                tvTitle.setText(area + t + anchor + online);
+                syncOwnerFollowState(currentOwnerMid);
+            }
+            @Override public void onError(String message) {}
+        });
+        repo.getLivePlayUrl(roomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
             @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
                 if (isFinishing() || isDestroyed()) return;
                 controller.playLiveStream(stream);
@@ -298,6 +360,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
+        liveDmPolling = true;
+        handler.postDelayed(liveDmPollRunnable, 1200L);
     }
 
     private void loadVideo(long seekMs) {
@@ -307,6 +371,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
             public void onSuccess(BiliModels.VideoDetail detail) {
                 if (isFinishing() || isDestroyed()) return;
                 currentAid = detail.aid;
+                currentOwnerMid = detail.ownerMid;
+                currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
+                syncOwnerFollowState(currentOwnerMid);
                 long targetCid = currentCid > 0 ? currentCid : detail.cid;
                 currentCid = targetCid;
                 videoPages = detail.pages;
@@ -400,11 +467,34 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void openQualitySheet() {
+        showOsdBriefly();
         if (liveRoomId > 0) {
-            Toast.makeText(this, "直播当前使用最高可用画质", Toast.LENGTH_SHORT).show();
+            final int[] qns = {10000, 400, 250, 150};
+            final String[] labels = {"原画 (最高码率)", "蓝光 (高码率)", "超清", "高清"};
+            int checked = 0;
+            for (int i = 0; i < qns.length; i++) if (qns[i] == liveQn) { checked = i; break; }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("切换直播画质")
+                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                        liveQn = qns[which];
+                        if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
+                        repo.getLivePlayUrl(liveRoomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+                            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                                if (isFinishing() || isDestroyed()) return;
+                                controller.playLiveStream(stream);
+                                Toast.makeText(TvPlayerActivity.this, "已切换直播画质：" + liveQnLabel(liveQn), Toast.LENGTH_SHORT).show();
+                            }
+                            @Override public void onError(String message) {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(TvPlayerActivity.this, "切换失败：" + message, Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                        dialog.dismiss();
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
             return;
         }
-        showOsdBriefly();
         String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
         QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
             @Override
@@ -438,12 +528,293 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void toggleDanmaku() {
-        if (liveRoomId > 0) return;
         boolean next = !danmakuView.isDanmakuEnabled();
         danmakuView.setDanmakuEnabled(next);
         repo.setDanmakuEnabled(next);
         if (btnTvDanmaku != null) btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
         Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+    }
+
+    private TextView addChinPill(android.widget.LinearLayout row, String label, View.OnClickListener listener) {
+        float d = getResources().getDisplayMetrics().density;
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(13f);
+        tv.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+        tv.setPadding((int) (14 * d), (int) (7 * d), (int) (14 * d), (int) (7 * d));
+        tv.setFocusable(true);
+        tv.setOnClickListener(v -> {
+            showOsdBriefly();
+            if (listener != null) listener.onClick(v);
+        });
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart((int) (10 * d));
+        row.addView(tv, lp);
+        return tv;
+    }
+
+    private void updateChinMode(boolean isLive) {
+        int vodVis = isLive ? View.GONE : View.VISIBLE;
+        if (btnTvSpeed != null) btnTvSpeed.setVisibility(vodVis);
+        if (btnTvJump != null) btnTvJump.setVisibility(vodVis);
+        if (btnTvLike != null) btnTvLike.setVisibility(vodVis);
+        if (btnTvFav != null) btnTvFav.setVisibility(vodVis);
+        if (btnTvRelated != null) btnTvRelated.setVisibility(vodVis);
+        if (btnTvComments != null) btnTvComments.setVisibility(vodVis);
+        if (isLive && btnTvPages != null) btnTvPages.setVisibility(View.GONE);
+    }
+
+    private static String liveQnLabel(int qn) {
+        if (qn >= 10000) return "原画";
+        if (qn >= 400) return "蓝光";
+        if (qn >= 250) return "超清";
+        return "高清";
+    }
+
+    private void syncOwnerFollowState(long mid) {
+        if (mid <= 0) return;
+        repo.getUserCard(mid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
+            @Override public void onSuccess(BiliModels.UserCardInfo card) {
+                if (isFinishing() || isDestroyed() || card == null) return;
+                isFollowing = card.following;
+                updateFollowBtnUi();
+            }
+            @Override public void onError(String message) {}
+        });
+    }
+
+    private void updateFollowBtnUi() {
+        if (btnTvFollow == null) return;
+        btnTvFollow.setText(isFollowing ? "已关注" : "+ 关注");
+        btnTvFollow.setTextColor(isFollowing ? 0xFFFB7299 : 0xFFFFFFFF);
+    }
+
+    private void toggleTvFollow() {
+        if (currentOwnerMid <= 0) {
+            Toast.makeText(this, "正在加载 UP 主信息", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先在主页扫码登录后关注", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final boolean targetFollow = !isFollowing;
+        repo.modifyRelation(currentOwnerMid, targetFollow ? 1 : 2, new BiliRepository.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean ok) {
+                if (isFinishing() || isDestroyed()) return;
+                isFollowing = targetFollow;
+                updateFollowBtnUi();
+                Toast.makeText(TvPlayerActivity.this,
+                        targetFollow ? ("已关注 " + currentOwnerName) : ("已取消关注 " + currentOwnerName),
+                        Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "关注操作失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void triggerTvLike() {
+        if (bvid == null || bvid.isEmpty()) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先在主页扫码登录后点赞", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final boolean next = !isLiked;
+        repo.likeVideo(bvid, next, new BiliRepository.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean ok) {
+                if (isFinishing() || isDestroyed()) return;
+                isLiked = next;
+                if (btnTvLike != null) {
+                    btnTvLike.setText(isLiked ? "已赞" : "赞/三连");
+                    btnTvLike.setTextColor(isLiked ? 0xFFFB7299 : 0xFFFFFFFF);
+                }
+                Toast.makeText(TvPlayerActivity.this, isLiked ? "已点赞（长按可一键三连）" : "已取消点赞", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "点赞失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void triggerTvTriple(View anchor) {
+        if (bvid == null || bvid.isEmpty()) return;
+        if (anchor != null) anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先在主页扫码登录后一键三连", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        repo.tripleVideo(bvid, new BiliRepository.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean ok) {
+                if (isFinishing() || isDestroyed()) return;
+                isLiked = true;
+                isFaved = true;
+                if (btnTvLike != null) {
+                    btnTvLike.setText("已三连");
+                    btnTvLike.setTextColor(0xFFFB7299);
+                }
+                if (btnTvFav != null) {
+                    btnTvFav.setText("已收藏");
+                    btnTvFav.setTextColor(0xFFFB7299);
+                }
+                Toast.makeText(TvPlayerActivity.this, "一键三连成功！感谢支持", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "三连失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void triggerTvFavorite() {
+        if (currentAid <= 0) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先在主页扫码登录后收藏", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
+            @Override public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (isFinishing() || isDestroyed()) return;
+                if (folders == null || folders.isEmpty()) {
+                    Toast.makeText(TvPlayerActivity.this, "未找到收藏夹", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String[] names = new String[folders.size()];
+                for (int i = 0; i < folders.size(); i++) {
+                    names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
+                }
+                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                        .setTitle("添加到收藏夹")
+                        .setItems(names, (d, which) -> {
+                            long fid = folders.get(which).id;
+                            repo.favoriteVideo(currentAid, String.valueOf(fid), "", new BiliRepository.Callback<Boolean>() {
+                                @Override public void onSuccess(Boolean ok) {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    isFaved = true;
+                                    if (btnTvFav != null) {
+                                        btnTvFav.setText("已收藏");
+                                        btnTvFav.setTextColor(0xFFFB7299);
+                                    }
+                                    Toast.makeText(TvPlayerActivity.this, "已收藏到「" + folders.get(which).title + "」", Toast.LENGTH_SHORT).show();
+                                }
+                                @Override public void onError(String message) {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    Toast.makeText(TvPlayerActivity.this, "收藏失败: " + message, Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showTvRelatedDialog() {
+        if (bvid == null || bvid.isEmpty()) return;
+        repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> list) {
+                if (isFinishing() || isDestroyed()) return;
+                if (list == null || list.isEmpty()) {
+                    Toast.makeText(TvPlayerActivity.this, "暂无相关推荐", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int limit = Math.min(list.size(), 15);
+                String[] items = new String[limit];
+                for (int i = 0; i < limit; i++) {
+                    BiliModels.VideoCard c = list.get(i);
+                    items[i] = c.title + "\n" + c.ownerName + " · " + FormatUtils.formatCount(c.view) + "播放";
+                }
+                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                        .setTitle("相关推荐（遥控器选播）")
+                        .setItems(items, (d, which) -> {
+                            BiliModels.VideoCard chosen = list.get(which);
+                            Intent ni = new Intent(TvPlayerActivity.this, TvPlayerActivity.class);
+                            ni.putExtra("bvid", chosen.bvid);
+                            ni.putExtra("cid", chosen.cid);
+                            ni.putExtra("title", chosen.title);
+                            startActivity(ni);
+                            finish();
+                        })
+                        .setNegativeButton("关闭", null)
+                        .show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "获取相关推荐失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showTvCommentsDialog(final int mode) {
+        if (currentAid <= 0) return;
+        repo.getReplies(currentAid, "", mode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+            @Override public void onSuccess(BiliModels.ReplyPage page) {
+                if (isFinishing() || isDestroyed()) return;
+                List<BiliModels.ReplyItem> items = page != null ? page.items : null;
+                if (items == null || items.isEmpty()) {
+                    Toast.makeText(TvPlayerActivity.this, "暂无评论", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int limit = Math.min(items.size(), 20);
+                String[] lines = new String[limit];
+                for (int i = 0; i < limit; i++) {
+                    BiliModels.ReplyItem r = items.get(i);
+                    lines[i] = r.uname + " (赞 " + FormatUtils.formatCount(r.like) + ")：\n" + r.message;
+                }
+                String title = (mode == 2 ? "最新评论" : "热门评论") + " (" + items.size() + ")";
+                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                        .setTitle(title)
+                        .setItems(lines, null)
+                        .setNeutralButton(mode == 2 ? "切到最热" : "切到最新", (d, w) -> showTvCommentsDialog(mode == 2 ? 3 : 2))
+                        .setNegativeButton("关闭", null)
+                        .show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "评论加载失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showTvSleepTimerDialog() {
+        final String[] labels = {"关闭定时", "15 分钟后退出播放", "30 分钟后退出播放", "60 分钟后退出播放"};
+        final long[] mins = {0L, 15L, 30L, 60L};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("定时关闭")
+                .setItems(labels, (d, which) -> {
+                    if (sleepRunnable != null) {
+                        handler.removeCallbacks(sleepRunnable);
+                        sleepRunnable = null;
+                    }
+                    if (mins[which] <= 0) {
+                        if (btnTvSleep != null) btnTvSleep.setText("定时");
+                        Toast.makeText(this, "已取消定时关闭", Toast.LENGTH_SHORT).show();
+                    } else {
+                        if (btnTvSleep != null) btnTvSleep.setText("定时:" + mins[which] + "分");
+                        sleepRunnable = () -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                Toast.makeText(TvPlayerActivity.this, "定时时间到，已自动退出播放", Toast.LENGTH_LONG).show();
+                                finish();
+                            }
+                        };
+                        handler.postDelayed(sleepRunnable, mins[which] * 60_000L);
+                        Toast.makeText(this, "已设置 " + mins[which] + " 分钟后退出播放", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void handleRemoteCommand(BiliModels.CastCommand cmd) {
@@ -537,11 +908,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
             Toast.makeText(this, "快退 15 秒", Toast.LENGTH_SHORT).show();
             return true;
         }
-        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) && liveRoomId <= 0) {
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) {
             toggleDanmaku();
             return true;
         }
-        if ((keyCode == KeyEvent.KEYCODE_BUTTON_Y || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_SETTINGS) && liveRoomId <= 0) {
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_SETTINGS) {
             openQualitySheet();
             return true;
         }
@@ -566,6 +937,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         pollingCast = false;
+        liveDmPolling = false;
+        sleepRunnable = null;
         handler.removeCallbacksAndMessages(null);
         if (controller != null) controller.release();
         super.onDestroy();

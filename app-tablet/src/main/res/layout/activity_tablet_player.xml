@@ -139,6 +139,50 @@
                         android:textColor="@color/cinema_text_secondary"
                         android:textSize="12.5sp" />
 
+                    <!-- Author / Anchor Row with Direct Follow/Unfollow Button -->
+                    <LinearLayout
+                        android:id="@+id/author_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/iv_up_avatar"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:background="@drawable/bg_circle_avatar"
+                            android:scaleType="centerCrop" />
+
+                        <TextView
+                            android:id="@+id/tv_up_name"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btn_follow_up"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/bg_white_cta"
+                            android:gravity="center"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:text="+ 关注"
+                            android:textColor="@color/bili_cta_text"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
                     <!-- Single-Row Accessible Action Pill Bar -->
                     <HorizontalScrollView
                         android:layout_width="match_parent"
@@ -514,5 +558,41 @@
                 android:textColor="@color/cinema_text_primary"
                 android:textSize="12.5sp" />
         </ScrollView>
+
+        <!-- Dedicated Live Room Chat Panel for Tablet -->
+        <LinearLayout
+            android:id="@+id/live_chat_pane"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rv_live_chat"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/cinema_divider" />
+
+            <TextView
+                android:id="@+id/btn_write_live_dm"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_margin="10dp"
+                android:background="@drawable/bg_search_pill"
+                android:gravity="center_vertical"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="发一条友善的直播弹幕..."
+                android:textColor="@color/cinema_text_secondary"
+                android:textSize="12.5sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

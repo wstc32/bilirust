@@ -149,6 +149,27 @@ public final class BiliModels {
         public String userAgent = "Mozilla/5.0";
     }
 
+    public static final class LiveRoomInfo {
+        public long roomId;
+        public long uid;
+        public String title = "";
+        public String areaName = "";
+        public long online;
+        public int liveStatus = 1;
+        public String uname = "";
+        public String face = "";
+        public long fans;
+    }
+
+    public static final class LiveDanmakuMsg {
+        public long uid;
+        public String uname = "";
+        public String text = "";
+        public String timeline = "";
+        public String medalName = "";
+        public int medalLevel;
+    }
+
     public static final class SponsorSegment {
         public String category = "sponsor";
         public double startSec;

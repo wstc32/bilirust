@@ -375,54 +375,108 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- 3 Compact Library Tiles -->
+                    <!-- YouTube-Style Watch History Section -->
+                    <LinearLayout
+                        android:id="@+id/btn_history"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="历史记录"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textSize="19sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="›"
+                            android:textColor="@color/cinema_text_secondary"
+                            android:textSize="22sp" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rv_mine_history"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:nestedScrollingEnabled="false"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tv_mine_history_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_ghost_pill"
+                        android:padding="14dp"
+                        android:text="登录后在这里展示最近观看历史"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="12.5sp" />
+
+                    <!-- YouTube-Style Stacked-Cover Media Library (Watch Later + Favorite Folders) -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:orientation="horizontal">
+                        android:layout_marginTop="20dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="8dp">
 
                         <TextView
-                            android:id="@+id/btn_history"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="8dp"
+                            android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_ghost_pill"
-                            android:gravity="center"
-                            android:text="观看历史"
+                            android:text="媒体库"
                             android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:textSize="19sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/btn_toview"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_marginEnd="8dp"
-                            android:layout_weight="1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
                             android:background="@drawable/bg_ghost_pill"
                             android:gravity="center"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
                             android:text="稍后再看"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:textColor="@color/cinema_text_secondary"
+                            android:textSize="11.5sp" />
 
                         <TextView
                             android:id="@+id/btn_favorites"
-                            android:layout_width="0dp"
-                            android:layout_height="48dp"
-                            android:layout_weight="1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="6dp"
                             android:background="@drawable/bg_ghost_pill"
                             android:gravity="center"
-                            android:text="我的收藏"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:text="全部收藏夹"
+                            android:textColor="@color/cinema_text_secondary"
+                            android:textSize="11.5sp" />
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/mine_library_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
 
                     <TextView
                         android:id="@+id/btn_messages"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="16dp"
                         android:background="@drawable/bg_ghost_pill"
                         android:gravity="center"
                         android:text="消息中心（回复 / @我 / 点赞 / 通知）"

@@ -373,6 +373,50 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLivePlayUrl
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveRoomInfo(
+    mut env: JNIEnv,
+    _class: JClass,
+    room_id: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.get_live_room_info(room_id)) {
+        Ok(info) => ok_json(&mut env, &info),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveDanmakuHistory(
+    mut env: JNIEnv,
+    _class: JClass,
+    room_id: jlong,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.get_live_danmaku_history(room_id))
+    {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendLiveDanmaku(
+    mut env: JNIEnv,
+    _class: JClass,
+    room_id: jlong,
+    msg: JString,
+) -> jstring {
+    let text = jstr_to_string(&mut env, msg);
+    match state()
+        .rt
+        .block_on(state().client.send_live_danmaku(room_id, &text))
+    {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeLikeVideo(
     mut env: JNIEnv,
     _class: JClass,

@@ -224,6 +224,29 @@ pub struct LiveStreamInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveRoomInfo {
+    pub room_id: i64,
+    pub uid: i64,
+    pub title: String,
+    pub area_name: String,
+    pub online: i64,
+    pub live_status: i32,
+    pub uname: String,
+    pub face: String,
+    pub fans: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveDanmakuMsg {
+    pub uid: i64,
+    pub uname: String,
+    pub text: String,
+    pub timeline: String,
+    pub medal_name: String,
+    pub medal_level: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SponsorSegment {
     pub category: String,
     pub start_sec: f64,
@@ -1191,6 +1214,124 @@ impl BiliClient {
             .await?;
         check_api_code(&json)?;
         parse_live_stream_info(room_id, qn, &json)
+    }
+
+    /// Fetch live room anchor & status metadata (official getInfoByRoom).
+    pub async fn get_live_room_info(&self, room_id: i64) -> Result<LiveRoomInfo, NetError> {
+        let url = format!(
+            "https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?room_id={}",
+            room_id
+        );
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .header(REFERER, format!("https://live.bilibili.com/{}", room_id))
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let ri = &json["data"]["room_info"];
+        let base = &json["data"]["anchor_info"]["base_info"];
+        let rel = &json["data"]["anchor_info"]["relation_info"];
+        Ok(LiveRoomInfo {
+            room_id: ri["room_id"].as_i64().unwrap_or(room_id),
+            uid: ri["uid"].as_i64().unwrap_or(0),
+            title: ri["title"].as_str().unwrap_or("").to_string(),
+            area_name: ri["area_name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| ri["parent_area_name"].as_str())
+                .unwrap_or("直播")
+                .to_string(),
+            online: ri["online"].as_i64().unwrap_or(0),
+            live_status: ri["live_status"].as_i64().unwrap_or(1) as i32,
+            uname: base["uname"].as_str().unwrap_or("").to_string(),
+            face: normalize_url(base["face"].as_str().unwrap_or("")),
+            fans: rel["attention"].as_i64().unwrap_or(0),
+        })
+    }
+
+    /// Fetch recent live room chat/danmaku messages (official dM/gethistory).
+    pub async fn get_live_danmaku_history(&self, room_id: i64) -> Result<Vec<LiveDanmakuMsg>, NetError> {
+        let url = format!(
+            "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid={}",
+            room_id
+        );
+        let headers = self.build_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .header(REFERER, format!("https://live.bilibili.com/{}", room_id))
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let mut out = Vec::new();
+        if let Some(arr) = json["data"]["room"].as_array() {
+            for item in arr {
+                let text = item["text"].as_str().unwrap_or("").trim().to_string();
+                if text.is_empty() {
+                    continue;
+                }
+                let medal = item["medal"].as_array();
+                let medal_level = medal.and_then(|m| m.first()).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let medal_name = medal
+                    .and_then(|m| m.get(1))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                out.push(LiveDanmakuMsg {
+                    uid: item["uid"].as_i64().unwrap_or(0),
+                    uname: item["nickname"].as_str().unwrap_or("观众").to_string(),
+                    text,
+                    timeline: item["timeline"].as_str().unwrap_or("").to_string(),
+                    medal_name,
+                    medal_level,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Send a live room chat danmaku (official live /msg/send).
+    pub async fn send_live_danmaku(&self, room_id: i64, msg: &str) -> Result<bool, NetError> {
+        let text = msg.trim();
+        if text.is_empty() {
+            return Err(NetError::Invalid("弹幕内容不能为空".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let rnd = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .post("https://api.live.bilibili.com/msg/send")
+            .headers(headers)
+            .header(REFERER, format!("https://live.bilibili.com/{}", room_id))
+            .form(&[
+                ("bubble", "0".to_string()),
+                ("msg", text.to_string()),
+                ("color", "16777215".to_string()),
+                ("mode", "1".to_string()),
+                ("fontsize", "25".to_string()),
+                ("rnd", rnd.to_string()),
+                ("roomid", room_id.to_string()),
+                ("csrf", csrf.clone()),
+                ("csrf_token", csrf),
+            ])
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(true)
     }
 
     async fn require_csrf(&self) -> Result<String, NetError> {

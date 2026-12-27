@@ -1,0 +1,266 @@
+package org.bili.rust.ui;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.bili.rust.bridge.BiliModels;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * YouTube-style "Mine / Library" visual components:
+ * 1. Horizontal Watch History thumbnail carousel (16:9 rounded cover + duration pill + progress bar + title + UP)
+ * 2. Stacked-cover Media Library rows (Watch Later + real user Favorite Folders)
+ */
+public final class MineLibraryHelper {
+    public interface OnVideoClick {
+        void onClick(BiliModels.VideoCard card);
+    }
+
+    private MineLibraryHelper() {}
+
+    public static final class HistoryStripAdapter extends RecyclerView.Adapter<HistoryStripAdapter.Holder> {
+        private final List<BiliModels.VideoCard> items = new ArrayList<>();
+        private final OnVideoClick onClick;
+
+        public HistoryStripAdapter(OnVideoClick onClick) {
+            this.onClick = onClick;
+        }
+
+        public void setItems(List<BiliModels.VideoCard> list) {
+            items.clear();
+            if (list != null) {
+                int limit = Math.min(list.size(), 15);
+                for (int i = 0; i < limit; i++) items.add(list.get(i));
+            }
+            notifyDataSetChanged();
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            Context ctx = parent.getContext();
+            float d = ctx.getResources().getDisplayMetrics().density;
+            int cardW = (int) (164 * d);
+            int thumbH = (int) (92 * d);
+
+            LinearLayout root = new LinearLayout(ctx);
+            root.setOrientation(LinearLayout.VERTICAL);
+            RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.setMarginEnd((int) (12 * d));
+            root.setLayoutParams(rlp);
+
+            FrameLayout thumbBox = new FrameLayout(ctx);
+            GradientDrawable thumbBg = new GradientDrawable();
+            thumbBg.setColor(0xFF1F222A);
+            thumbBg.setCornerRadius(10 * d);
+            thumbBox.setBackground(thumbBg);
+            thumbBox.setClipToOutline(true);
+
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbBox.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView tvDur = new TextView(ctx);
+            tvDur.setTextColor(Color.WHITE);
+            tvDur.setTextSize(10.5f);
+            tvDur.setTypeface(null, android.graphics.Typeface.BOLD);
+            GradientDrawable durBg = new GradientDrawable();
+            durBg.setColor(0xCC000000);
+            durBg.setCornerRadius(5 * d);
+            tvDur.setBackground(durBg);
+            tvDur.setPadding((int) (5 * d), (int) (2 * d), (int) (5 * d), (int) (2 * d));
+            FrameLayout.LayoutParams dLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dLp.gravity = Gravity.BOTTOM | Gravity.END;
+            dLp.setMargins(0, 0, (int) (6 * d), (int) (7 * d));
+            thumbBox.addView(tvDur, dLp);
+
+            // Subtle pink watch-progress accent line at bottom of thumbnail (YouTube style)
+            View progBar = new View(ctx);
+            progBar.setBackgroundColor(0xFFFB7299);
+            FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams((int) (cardW * 0.42f), (int) (2.5f * d));
+            pLp.gravity = Gravity.BOTTOM | Gravity.START;
+            thumbBox.addView(progBar, pLp);
+
+            root.addView(thumbBox, new LinearLayout.LayoutParams(cardW, thumbH));
+
+            TextView tvTitle = new TextView(ctx);
+            tvTitle.setTextColor(ThemeHelper.textPrimary(ctx));
+            tvTitle.setTextSize(13f);
+            tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            tvTitle.setMaxLines(2);
+            tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+            tvTitle.setLineSpacing(0f, 1.12f);
+            tvTitle.setPadding(0, (int) (7 * d), 0, 0);
+            root.addView(tvTitle);
+
+            TextView tvAuthor = new TextView(ctx);
+            tvAuthor.setTextColor(ThemeHelper.textSecondary(ctx));
+            tvAuthor.setTextSize(11.5f);
+            tvAuthor.setMaxLines(1);
+            tvAuthor.setEllipsize(TextUtils.TruncateAt.END);
+            tvAuthor.setPadding(0, (int) (2 * d), 0, 0);
+            root.addView(tvAuthor);
+
+            return new Holder(root, iv, tvDur, tvTitle, tvAuthor);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder h, int position) {
+            BiliModels.VideoCard c = items.get(position);
+            ImageLoader.load(h.iv, c.pic);
+            h.tvDur.setText(FormatUtils.formatDuration(c.duration));
+            h.tvTitle.setText(c.title != null ? c.title : "");
+            h.tvAuthor.setText(c.ownerName != null ? c.ownerName : "");
+            h.itemView.setOnClickListener(v -> {
+                if (onClick != null) onClick.onClick(c);
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+
+        static final class Holder extends RecyclerView.ViewHolder {
+            final ImageView iv;
+            final TextView tvDur, tvTitle, tvAuthor;
+            Holder(@NonNull View itemView, ImageView iv, TextView tvDur, TextView tvTitle, TextView tvAuthor) {
+                super(itemView);
+                this.iv = iv;
+                this.tvDur = tvDur;
+                this.tvTitle = tvTitle;
+                this.tvAuthor = tvAuthor;
+            }
+        }
+    }
+
+    public static HistoryStripAdapter setupHorizontalHistory(RecyclerView rv, OnVideoClick onClick) {
+        rv.setLayoutManager(new LinearLayoutManager(rv.getContext(), LinearLayoutManager.HORIZONTAL, false));
+        HistoryStripAdapter adapter = new HistoryStripAdapter(onClick);
+        rv.setAdapter(adapter);
+        return adapter;
+    }
+
+    /**
+     * Adds a YouTube-style stacked-cover playlist/folder row to the Media Library container.
+     */
+    public static void addStackedLibraryRow(
+            Context ctx,
+            LinearLayout container,
+            String title,
+            String subtitle,
+            String coverUrl,
+            String badgeText,
+            Runnable onClick) {
+        float d = ctx.getResources().getDisplayMetrics().density;
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, (int) (8 * d), 0, (int) (8 * d));
+        row.setOnClickListener(v -> {
+            if (onClick != null) onClick.run();
+        });
+
+        // Stacked cover art (top back-card peek + 16:9 rounded foreground cover)
+        int thumbW = (int) (136 * d);
+        int thumbH = (int) (78 * d);
+        int stackTop = (int) (6 * d);
+        FrameLayout stackWrap = new FrameLayout(ctx);
+
+        View backCard = new View(ctx);
+        GradientDrawable backBg = new GradientDrawable();
+        backBg.setColor(0x33888899);
+        backBg.setCornerRadius(8 * d);
+        backCard.setBackground(backBg);
+        FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(thumbW - (int) (16 * d), thumbH);
+        bLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        stackWrap.addView(backCard, bLp);
+
+        FrameLayout frontBox = new FrameLayout(ctx);
+        GradientDrawable frontBg = new GradientDrawable();
+        frontBg.setColor(0xFF232630);
+        frontBg.setCornerRadius(10 * d);
+        frontBox.setBackground(frontBg);
+        frontBox.setClipToOutline(true);
+
+        ImageView ivCover = new ImageView(ctx);
+        ivCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frontBox.addView(ivCover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (coverUrl != null && !coverUrl.isEmpty()) {
+            ImageLoader.load(ivCover, coverUrl);
+        }
+
+        if (badgeText != null && !badgeText.isEmpty()) {
+            TextView tvBadge = new TextView(ctx);
+            tvBadge.setText(badgeText);
+            tvBadge.setTextColor(Color.WHITE);
+            tvBadge.setTextSize(10.5f);
+            tvBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xCC000000);
+            bg.setCornerRadius(999 * d);
+            tvBadge.setBackground(bg);
+            tvBadge.setPadding((int) (7 * d), (int) (3 * d), (int) (7 * d), (int) (3 * d));
+            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeLp.gravity = Gravity.BOTTOM | Gravity.END;
+            badgeLp.setMargins(0, 0, (int) (6 * d), (int) (6 * d));
+            frontBox.addView(tvBadge, badgeLp);
+        }
+
+        FrameLayout.LayoutParams fLp = new FrameLayout.LayoutParams(thumbW, thumbH);
+        fLp.topMargin = stackTop;
+        stackWrap.addView(frontBox, fLp);
+
+        row.addView(stackWrap, new LinearLayout.LayoutParams(thumbW, thumbH + stackTop));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMarginStart((int) (14 * d));
+        tLp.setMarginEnd((int) (8 * d));
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(ThemeHelper.textPrimary(ctx));
+        tvTitle.setTextSize(15f);
+        tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvTitle.setMaxLines(1);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
+        textCol.addView(tvTitle);
+
+        TextView tvSub = new TextView(ctx);
+        tvSub.setText(subtitle);
+        tvSub.setTextColor(ThemeHelper.textSecondary(ctx));
+        tvSub.setTextSize(12.5f);
+        tvSub.setPadding(0, (int) (4 * d), 0, 0);
+        textCol.addView(tvSub);
+
+        row.addView(textCol, tLp);
+
+        TextView chevron = new TextView(ctx);
+        chevron.setText("›");
+        chevron.setTextColor(ThemeHelper.textSecondary(ctx));
+        chevron.setTextSize(20f);
+        row.addView(chevron);
+
+        container.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+}

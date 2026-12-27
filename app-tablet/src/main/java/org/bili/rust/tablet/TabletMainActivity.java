@@ -47,6 +47,10 @@ public final class TabletMainActivity extends AppCompatActivity {
     private TextView tvTabletQrLabel;
     private ImageView ivTabletAvatar;
     private ImageView ivTabletMineAvatar;
+    private RecyclerView rvTabletHistory;
+    private View tvTabletHistoryEmpty;
+    private android.widget.LinearLayout tabletLibraryContainer;
+    private org.bili.rust.ui.MineLibraryHelper.HistoryStripAdapter tabletHistoryAdapter;
     private EditText etSearch;
     private View tabletRegionStrip;
     private android.widget.LinearLayout tabletRegionContainer;
@@ -90,6 +94,12 @@ public final class TabletMainActivity extends AppCompatActivity {
         tvTabletQrLabel = findViewById(R.id.tv_tablet_qr_label);
         ivTabletAvatar = findViewById(R.id.iv_tablet_avatar);
         ivTabletMineAvatar = findViewById(R.id.iv_tablet_mine_avatar);
+        rvTabletHistory = findViewById(R.id.rv_tablet_history);
+        tvTabletHistoryEmpty = findViewById(R.id.tv_tablet_history_empty);
+        tabletLibraryContainer = findViewById(R.id.tablet_library_container);
+        if (rvTabletHistory != null) {
+            tabletHistoryAdapter = org.bili.rust.ui.MineLibraryHelper.setupHorizontalHistory(rvTabletHistory, this::openPlayer);
+        }
         etSearch = findViewById(R.id.et_tablet_search);
         tabletRegionStrip = findViewById(R.id.tablet_region_strip);
         tabletRegionContainer = findViewById(R.id.tablet_region_container);
@@ -177,14 +187,13 @@ public final class TabletMainActivity extends AppCompatActivity {
                 TextView btnRel = new TextView(this);
                 btnRel.setText("关注与粉丝  ›");
                 btnRel.setTextColor(ThemeHelper.textPrimary(this));
-                btnRel.setTextSize(14f);
-                btnRel.setTypeface(null, android.graphics.Typeface.BOLD);
+                btnRel.setGravity(android.view.Gravity.CENTER);
+                btnRel.setTextSize(13.5f);
                 btnRel.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
                 float d = getResources().getDisplayMetrics().density;
-                btnRel.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
                 android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
-                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.topMargin = (int) (8 * d);
+                        0, (int) (48 * d), 1f);
+                rlp.setMarginEnd((int) (10 * d));
                 btnRel.setOnClickListener(v -> org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer));
                 parent.addView(btnRel, idx + 1, rlp);
             }
@@ -224,11 +233,90 @@ public final class TabletMainActivity extends AppCompatActivity {
 
         refreshAccountUi();
         refreshUnreadBadge();
+        refreshTabletMineLibrary();
         updateModeUi();
         rebuildTabletRegions();
         updateVisibility();
         reloadCurrent();
         autoRefreshProfile();
+    }
+
+    private void refreshTabletMineLibrary() {
+        if (tabletLibraryContainer == null) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            if (rvTabletHistory != null) rvTabletHistory.setVisibility(View.GONE);
+            if (tvTabletHistoryEmpty != null) tvTabletHistoryEmpty.setVisibility(View.VISIBLE);
+            tabletLibraryContainer.removeAllViews();
+            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                    this, tabletLibraryContainer, "稍后观看", "登录后同步稍后再看列表", "", "稍后",
+                    () -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
+            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                    this, tabletLibraryContainer, "我的收藏夹", "登录后查看全部收藏夹", "", "收藏",
+                    this::openFavorites);
+            return;
+        }
+        repo.getHistory(15, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override
+            public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (isFinishing() || isDestroyed() || tabletHistoryAdapter == null) return;
+                if (data != null && !data.isEmpty()) {
+                    tabletHistoryAdapter.setItems(data);
+                    if (rvTabletHistory != null) rvTabletHistory.setVisibility(View.VISIBLE);
+                    if (tvTabletHistoryEmpty != null) tvTabletHistoryEmpty.setVisibility(View.GONE);
+                } else {
+                    if (rvTabletHistory != null) rvTabletHistory.setVisibility(View.GONE);
+                    if (tvTabletHistoryEmpty != null) tvTabletHistoryEmpty.setVisibility(View.VISIBLE);
+                }
+            }
+            @Override public void onError(String message) {}
+        });
+
+        tabletLibraryContainer.removeAllViews();
+        repo.getWatchLater(new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override
+            public void onSuccess(List<BiliModels.VideoCard> wl) {
+                if (isFinishing() || isDestroyed() || tabletLibraryContainer == null) return;
+                String cover = (wl != null && !wl.isEmpty()) ? wl.get(0).pic : "";
+                int cnt = wl != null ? wl.size() : 0;
+                org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                        TabletMainActivity.this, tabletLibraryContainer,
+                        "稍后观看", cnt + " 个视频 · 私享", cover, "稍后",
+                        () -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
+            }
+            @Override public void onError(String message) {}
+        });
+
+        repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
+            @Override
+            public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (isFinishing() || isDestroyed() || tabletLibraryContainer == null || folders == null) return;
+                int limit = Math.min(folders.size(), 6);
+                for (int i = 0; i < limit; i++) {
+                    final BiliModels.FavFolder f = folders.get(i);
+                    repo.getFavResources(f.id, 1, 1, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                        @Override
+                        public void onSuccess(List<BiliModels.VideoCard> res) {
+                            if (isFinishing() || isDestroyed() || tabletLibraryContainer == null) return;
+                            String cov = (res != null && !res.isEmpty()) ? res.get(0).pic : "";
+                            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                                    TabletMainActivity.this, tabletLibraryContainer,
+                                    f.title, f.mediaCount + " 个视频 · 收藏夹", cov, "收藏",
+                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 24, videoCallback)));
+                        }
+                        @Override
+                        public void onError(String message) {
+                            if (isFinishing() || isDestroyed() || tabletLibraryContainer == null) return;
+                            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                                    TabletMainActivity.this, tabletLibraryContainer,
+                                    f.title, f.mediaCount + " 个视频 · 收藏夹", "", "收藏",
+                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 24, videoCallback)));
+                        }
+                    });
+                }
+            }
+            @Override public void onError(String message) {}
+        });
     }
 
     private org.bili.rust.ui.VideoActionSheetHelper.ContextMode currentListMode =
@@ -506,6 +594,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             swipeRefresh.setVisibility(View.GONE);
             if (tabletRegionStrip != null) tabletRegionStrip.setVisibility(View.GONE);
             tvHeader.setText("我的与媒体库");
+            refreshTabletMineLibrary();
         } else {
             minePanel.setVisibility(View.GONE);
             swipeRefresh.setVisibility(View.VISIBLE);

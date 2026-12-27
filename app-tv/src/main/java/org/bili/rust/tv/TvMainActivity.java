@@ -58,10 +58,18 @@ public final class TvMainActivity extends AppCompatActivity {
     private View searchRow;
     private EditText etSearch;
     private TextView[] topTabs;
-    private int activeTabIdx = 1; // 0=search, 1=home, 2=popular, 3=live, 4=history, 5=fav
+    private int activeTabIdx = 1; // 0=search, 1=home, 2=popular, 3=region, 4=dynamic, 5=live, 6=history, 7=toview, 8=fav
     private int tvFreshIdx = 1;
     private int tvPopularPage = 1;
     private int tvLivePage = 1;
+    private int tvSelectedRegionRid = 0;
+    private String tvSelectedRegionName = "分区";
+    private int tvRegionPage = 1;
+    private String tvDynamicOffset = "";
+    private boolean tvDynamicHasMore = true;
+    private boolean tvLoadingMore = false;
+    private String lastSearchQuery = "";
+    private String lastSearchOrder = "totalrank";
 
     private BiliModels.VideoCard currentHeroVideo;
     private BiliModels.LiveRoomCard currentHeroLive;
@@ -108,23 +116,45 @@ public final class TvMainActivity extends AppCompatActivity {
                 findViewById(R.id.tv_nav_search),
                 findViewById(R.id.tv_nav_home),
                 findViewById(R.id.tv_nav_popular),
+                findViewById(R.id.tv_nav_region),
+                findViewById(R.id.tv_nav_dynamic),
                 findViewById(R.id.tv_nav_live),
                 findViewById(R.id.tv_nav_history),
+                findViewById(R.id.tv_nav_toview),
                 findViewById(R.id.tv_nav_favorites)
         };
 
         RecyclerView rvVideos = findViewById(R.id.rv_tv_videos);
-        rvVideos.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        LinearLayoutManager vidLm = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        rvVideos.setLayoutManager(vidLm);
         new LinearSnapHelper().attachToRecyclerView(rvVideos);
         videoAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TV_SWIMLANE);
-        videoAdapter.setOnVideoFocusListener((card, pos) -> updateHeroVideo(card));
+        videoAdapter.setOnVideoFocusListener((card, pos) -> {
+            updateHeroVideo(card);
+            if (!tvLoadingMore && pos >= videoAdapter.getItemCount() - 3) {
+                loadMoreSwimlane();
+            }
+        });
         rvVideos.setAdapter(videoAdapter);
 
         RecyclerView rvLive = findViewById(R.id.rv_tv_live);
         rvLive.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         new LinearSnapHelper().attachToRecyclerView(rvLive);
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, true);
-        liveAdapter.setOnLiveFocusListener((room, pos) -> updateHeroLive(room));
+        liveAdapter.setOnLiveFocusListener((room, pos) -> {
+            updateHeroLive(room);
+            if (!tvLoadingMore && pos >= liveAdapter.getItemCount() - 3) {
+                tvLoadingMore = true;
+                tvLivePage++;
+                repo.getLiveRooms(tvLivePage, 16, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                    @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                        tvLoadingMore = false;
+                        if (!isFinishing() && !isDestroyed()) liveAdapter.appendItems(data);
+                    }
+                    @Override public void onError(String message) { tvLoadingMore = false; }
+                });
+            }
+        });
         rvLive.setAdapter(liveAdapter);
 
         findViewById(R.id.btn_hero_play).setOnClickListener(v -> {
@@ -232,6 +262,8 @@ public final class TvMainActivity extends AppCompatActivity {
             boolean anon = repo.isIncognito();
             if (s != null && s.mid > 0) {
                 String[] opts = {
+                        "消息中心（回复 / @我 / 点赞 / 通知）",
+                        "我的关注与粉丝",
                         anon ? "退出无痕浏览（恢复推荐）" : "开启无痕浏览（不污染推荐）",
                         "切换账号（重新扫码）",
                         "退出登录"
@@ -240,11 +272,20 @@ public final class TvMainActivity extends AppCompatActivity {
                         .setTitle(s.uname)
                         .setItems(opts, (d, which) -> {
                             if (which == 0) {
+                                org.bili.rust.ui.MessageCenterDialog.show(this, (bv, t) -> {
+                                    Intent i = new Intent(this, TvPlayerActivity.class);
+                                    i.putExtra("bvid", bv);
+                                    i.putExtra("title", t != null ? t : bv);
+                                    startActivity(i);
+                                });
+                            } else if (which == 1) {
+                                org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                            } else if (which == 2) {
                                 repo.setIncognito(!anon);
                                 updateModeUi();
                                 Toast.makeText(this, !anon ? "已开启无痕浏览" : "已退出无痕浏览", Toast.LENGTH_SHORT).show();
                                 selectTab(activeTabIdx);
-                            } else if (which == 1) {
+                            } else if (which == 3) {
                                 QrLoginDialog.show(this, ns -> {
                                     Toast.makeText(this, "登录成功: " + ns.uname, Toast.LENGTH_LONG).show();
                                     refreshAccountUi();
@@ -285,11 +326,25 @@ public final class TvMainActivity extends AppCompatActivity {
         }
         View rvVid = findViewById(R.id.rv_tv_videos);
         searchRow.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
-        boolean liveOnly = (idx == 3);
+        boolean liveOnly = (idx == 5);
         if (rvVid != null) rvVid.setVisibility(liveOnly ? View.GONE : View.VISIBLE);
         tvLane1Title.setVisibility(liveOnly ? View.GONE : View.VISIBLE);
+        tvLoadingMore = false;
         if (idx == 0) {
-            etSearch.requestFocus();
+            org.bili.rust.ui.SearchHubDialog.show(this, lastSearchQuery, lastSearchOrder, (kw, order) -> {
+                lastSearchQuery = kw;
+                lastSearchOrder = order;
+                etSearch.setText(kw);
+                tvLane1Title.setText("搜索 · " + kw);
+                if (kw.startsWith("BV") && kw.length() >= 10) {
+                    BiliModels.VideoCard direct = new BiliModels.VideoCard();
+                    direct.bvid = kw;
+                    direct.title = kw;
+                    openPlayer(direct);
+                    return;
+                }
+                repo.searchVideosOrdered(kw, 1, order, videoCallback);
+            });
         } else if (idx == 1) {
             tvLane1Title.setText("为你推荐");
             repo.getHomeFeed(tvFreshIdx++, 20, videoCallback);
@@ -298,23 +353,127 @@ public final class TvMainActivity extends AppCompatActivity {
             repo.getPopular(tvPopularPage, 20, videoCallback);
             tvPopularPage = (tvPopularPage % 15) + 1;
         } else if (idx == 3) {
-            repo.getLiveRooms(tvLivePage, 20, liveCallback);
-            tvLivePage = (tvLivePage % 10) + 1;
+            showTvRegionPicker();
         } else if (idx == 4) {
             BiliModels.AccountSession s = repo.getSavedSession();
             if (s == null || s.mid <= 0) {
-                Toast.makeText(this, "请先扫码登录查看观看历史", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "请先扫码登录查看关注动态", Toast.LENGTH_SHORT).show();
                 QrLoginDialog.show(this, ns -> {
                     refreshAccountUi();
                     if (ns != null && ns.mid > 0) selectTab(4);
                 });
                 return;
             }
-            tvLane1Title.setText("观看历史");
-            repo.getHistory(20, videoCallback);
+            tvLane1Title.setText("关注动态");
+            tvDynamicOffset = "";
+            tvDynamicHasMore = true;
+            repo.getDynamicFeed("", new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    if (isFinishing() || isDestroyed()) return;
+                    tvDynamicOffset = data.offset != null ? data.offset : "";
+                    tvDynamicHasMore = data.hasMore && !tvDynamicOffset.isEmpty();
+                    videoCallback.onSuccess(data.items);
+                }
+                @Override public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed()) Toast.makeText(TvMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
         } else if (idx == 5) {
+            repo.getLiveRooms(tvLivePage, 20, liveCallback);
+            tvLivePage = (tvLivePage % 10) + 1;
+        } else if (idx == 6) {
+            BiliModels.AccountSession s = repo.getSavedSession();
+            if (s == null || s.mid <= 0) {
+                Toast.makeText(this, "请先扫码登录查看观看历史", Toast.LENGTH_SHORT).show();
+                QrLoginDialog.show(this, ns -> {
+                    refreshAccountUi();
+                    if (ns != null && ns.mid > 0) selectTab(6);
+                });
+                return;
+            }
+            tvLane1Title.setText("观看历史");
+            repo.getHistory(24, videoCallback);
+        } else if (idx == 7) {
+            BiliModels.AccountSession s = repo.getSavedSession();
+            if (s == null || s.mid <= 0) {
+                Toast.makeText(this, "请先扫码登录查看稍后再看", Toast.LENGTH_SHORT).show();
+                QrLoginDialog.show(this, ns -> {
+                    refreshAccountUi();
+                    if (ns != null && ns.mid > 0) selectTab(7);
+                });
+                return;
+            }
+            tvLane1Title.setText("稍后再看");
+            repo.getWatchLater(videoCallback);
+        } else if (idx == 8) {
             openFavorites();
         }
+    }
+
+    private void showTvRegionPicker() {
+        java.util.List<org.bili.rust.ui.BiliRegions.Region> list = org.bili.rust.ui.BiliRegions.getEnabledRegions(this);
+        String[] labels = new String[list.size() + 1];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i).name;
+        labels[list.size()] = "+ 自定义显示分区";
+        new AlertDialog.Builder(this)
+                .setTitle("选择 B 站分区")
+                .setItems(labels, (d, which) -> {
+                    if (which == list.size()) {
+                        org.bili.rust.ui.BiliRegions.showPickerDialog(this, this::showTvRegionPicker);
+                        return;
+                    }
+                    org.bili.rust.ui.BiliRegions.Region r = list.get(which);
+                    tvSelectedRegionRid = r.rid;
+                    tvSelectedRegionName = r.name;
+                    tvRegionPage = 1;
+                    tvLane1Title.setText("分区 · " + r.name);
+                    repo.getRegionFeed(r.rid, tvRegionPage, 20, videoCallback);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void loadMoreSwimlane() {
+        tvLoadingMore = true;
+        BiliRepository.Callback<List<BiliModels.VideoCard>> appendCb = new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                tvLoadingMore = false;
+                if (isFinishing() || isDestroyed()) return;
+                videoAdapter.appendItems(filterBlocked(data));
+            }
+            @Override public void onError(String message) { tvLoadingMore = false; }
+        };
+        if (activeTabIdx == 1) {
+            repo.getHomeFeed(tvFreshIdx++, 20, appendCb);
+        } else if (activeTabIdx == 2) {
+            repo.getPopular(tvPopularPage++, 20, appendCb);
+        } else if (activeTabIdx == 3 && tvSelectedRegionRid > 0) {
+            repo.getRegionFeed(tvSelectedRegionRid, ++tvRegionPage, 20, appendCb);
+        } else if (activeTabIdx == 4 && tvDynamicHasMore && !tvDynamicOffset.isEmpty()) {
+            repo.getDynamicFeed(tvDynamicOffset, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+                @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
+                    tvLoadingMore = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    tvDynamicOffset = data.offset != null ? data.offset : "";
+                    tvDynamicHasMore = data.hasMore && !tvDynamicOffset.isEmpty();
+                    videoAdapter.appendItems(filterBlocked(data.items));
+                }
+                @Override public void onError(String message) { tvLoadingMore = false; }
+            });
+        } else {
+            tvLoadingMore = false;
+        }
+    }
+
+    private List<BiliModels.VideoCard> filterBlocked(List<BiliModels.VideoCard> raw) {
+        if (raw == null || raw.isEmpty()) return raw;
+        java.util.Set<Long> blocked = org.bili.rust.ui.UiPrefs.get(this).getBlockedMids();
+        if (blocked.isEmpty()) return raw;
+        java.util.List<BiliModels.VideoCard> out = new java.util.ArrayList<>(raw.size());
+        for (BiliModels.VideoCard c : raw) {
+            if (c != null && (c.ownerMid <= 0 || !blocked.contains(c.ownerMid))) out.add(c);
+        }
+        return out;
     }
 
     private void updateHeroVideo(BiliModels.VideoCard card) {
@@ -408,8 +567,9 @@ public final class TvMainActivity extends AppCompatActivity {
                 @Override
                 public void onSuccess(List<BiliModels.VideoCard> data) {
                     if (isFinishing() || isDestroyed()) return;
-                    videoAdapter.setItems(data);
-                    if (data != null && !data.isEmpty()) updateHeroVideo(data.get(0));
+                    List<BiliModels.VideoCard> filtered = filterBlocked(data);
+                    videoAdapter.setItems(filtered);
+                    if (filtered != null && !filtered.isEmpty()) updateHeroVideo(filtered.get(0));
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;

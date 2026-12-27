@@ -61,9 +61,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private org.bili.rust.ui.VideoCardAdapter relatedAdapter;
     private View commentsOverlaySheet;
     private LinearLayout previewRepliesContainer;
-    private TextView tvPreviewReplyCount, tvSheetCommentsTitle, btnSortHot, btnSortNew, tvUpName;
+    private TextView tvPreviewReplyCount, tvSheetCommentsTitle, btnSortHot, btnSortNew, tvUpName, btnFollowUp, tvLiveChatBadge;
     private android.widget.ImageView ivUpAvatar;
-    private RecyclerView rvRelated;
+    private RecyclerView rvRelated, rvLiveChat;
+    private View liveChatPane, cardCommentPreviewView;
+    private org.bili.rust.ui.LiveChatAdapter liveChatAdapter;
+    private boolean isFollowingUp = false;
+    private boolean liveChatPolling = false;
+    private final android.os.Handler liveChatHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private int replySortMode = 3; // 3=最热门, 2=最新
     private View rootView;
     private View statusBarSpacer;
@@ -215,12 +220,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             tvStats.setTextSize(14f);
         }
         if (liveRoomId > 0) {
-            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_danmaku_toggle, R.id.btn_send_danmaku, R.id.btn_jump_time, R.id.btn_speed};
+            int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_jump_time, R.id.btn_speed};
             for (int id : vodOnly) {
                 View v = findViewById(id);
                 if (v != null) v.setVisibility(View.GONE);
             }
             btnQuality.setText("原画");
+            if (btnBgAudio != null) btnBgAudio.setText(bgAudioEnabled ? "听直播: 开" : "听直播");
         }
         btnFullscreen.setOnClickListener(v -> {
             if (liveRoomId > 0 && isPortraitLive) {
@@ -280,7 +286,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         setupGestures();
 
         boolean dmEnabled = repo.isDanmakuEnabled();
-        danmakuView.setDanmakuEnabled(liveRoomId <= 0 && dmEnabled);
+        danmakuView.setDanmakuEnabled(dmEnabled);
         updateDanmakuPill(dmEnabled);
 
         RecyclerView rvReplies = findViewById(R.id.rv_replies);
@@ -291,8 +297,32 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         btnSortHot = findViewById(R.id.btn_sort_hot);
         btnSortNew = findViewById(R.id.btn_sort_new);
         tvUpName = findViewById(R.id.tv_up_name);
+        btnFollowUp = findViewById(R.id.btn_follow_up);
         ivUpAvatar = findViewById(R.id.iv_up_avatar);
         rvRelated = findViewById(R.id.rv_related);
+        liveChatPane = findViewById(R.id.live_chat_pane);
+        rvLiveChat = findViewById(R.id.rv_live_chat);
+        tvLiveChatBadge = findViewById(R.id.tv_live_chat_badge);
+        cardCommentPreviewView = findViewById(R.id.card_comment_preview);
+        if (btnFollowUp != null) {
+            btnFollowUp.setOnClickListener(v -> toggleFollowUp());
+        }
+        if (liveRoomId > 0) {
+            if (cardCommentPreviewView != null) cardCommentPreviewView.setVisibility(View.GONE);
+            if (rvRelated != null) rvRelated.setVisibility(View.GONE);
+            if (liveChatPane != null) liveChatPane.setVisibility(View.VISIBLE);
+            liveChatAdapter = new org.bili.rust.ui.LiveChatAdapter();
+            if (rvLiveChat != null) {
+                LinearLayoutManager lm = new LinearLayoutManager(this);
+                lm.setStackFromEnd(true);
+                rvLiveChat.setLayoutManager(lm);
+                rvLiveChat.setAdapter(liveChatAdapter);
+            }
+            View btnWriteLiveDm = findViewById(R.id.btn_write_live_dm);
+            if (btnWriteLiveDm != null) {
+                btnWriteLiveDm.setOnClickListener(v -> openSendLiveDanmakuDialog());
+            }
+        }
 
         View cardCommentPreview = findViewById(R.id.card_comment_preview);
         if (cardCommentPreview != null) {
@@ -511,6 +541,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     btnLike.setText(isLiked ? "已点赞" : "点赞");
                     btnLike.setBackgroundResource(isLiked ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
                     btnLike.setTextColor(isLiked ? 0xFFFB7299 : ThemeHelper.textPrimary(PhonePlayerActivity.this));
+                    if (isLiked) {
+                        Toast.makeText(PhonePlayerActivity.this, "已点赞（长按点赞可一键三连）", Toast.LENGTH_SHORT).show();
+                    }
                 }
                 @Override
                 public void onError(String message) {
@@ -708,6 +741,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         findViewById(R.id.btn_pip).setOnClickListener(v -> launchMiniWindow());
         btnLike.setOnLongClickListener(v -> {
             if (bvid == null || bvid.isEmpty()) return true;
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            BiliModels.AccountSession s = repo.getSavedSession();
+            if (s == null || s.mid <= 0) {
+                Toast.makeText(this, "请先登录后一键三连", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                    if (ns != null && ns.mid > 0) btnLike.performLongClick();
+                });
+                return true;
+            }
             repo.tripleVideo(bvid, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean data) {
@@ -716,7 +758,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     btnLike.setText("已三连");
                     btnLike.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
                     btnLike.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
-                    Toast.makeText(PhonePlayerActivity.this, "一键三连成功！（点赞+投2币+收藏）", Toast.LENGTH_SHORT).show();
+                    TextView bCoin = findViewById(R.id.btn_coin);
+                    if (bCoin != null) {
+                        bCoin.setText("已投币");
+                        bCoin.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
+                        bCoin.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
+                    }
+                    TextView bFav = findViewById(R.id.btn_fav);
+                    if (bFav != null) {
+                        bFav.setText("已收藏");
+                        bFav.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill_active);
+                        bFav.setTextColor(ThemeHelper.brandPink(PhonePlayerActivity.this));
+                    }
+                    Toast.makeText(PhonePlayerActivity.this, "一键三连成功！（点赞 + 投2币 + 收藏）", Toast.LENGTH_SHORT).show();
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
@@ -878,7 +932,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void openSendDanmakuDialog() {
-        if (liveRoomId > 0 || bvid == null || bvid.isEmpty() || currentCid <= 0) {
+        if (liveRoomId > 0) {
+            openSendLiveDanmakuDialog();
+            return;
+        }
+        if (bvid == null || bvid.isEmpty() || currentCid <= 0) {
             Toast.makeText(this, "当前视频加载完成后即可发弹幕", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1025,10 +1083,173 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void updateFollowButtonUi() {
+        if (btnFollowUp == null) return;
+        btnFollowUp.setVisibility(currentOwnerMid > 0 ? View.VISIBLE : View.GONE);
+        btnFollowUp.setText(isFollowingUp ? "已关注" : "+ 关注");
+        btnFollowUp.setBackgroundResource(isFollowingUp
+                ? org.bili.rust.ui.R.drawable.bg_ghost_pill
+                : org.bili.rust.ui.R.drawable.bg_white_cta);
+        btnFollowUp.setTextColor(isFollowingUp
+                ? ThemeHelper.textSecondary(this)
+                : ThemeHelper.ctaText(this));
+    }
+
+    private void syncFollowState(long uid) {
+        if (uid <= 0) return;
+        currentOwnerMid = uid;
+        updateFollowButtonUi();
+        repo.getUserCard(uid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
+            @Override
+            public void onSuccess(BiliModels.UserCardInfo card) {
+                if (isFinishing() || isDestroyed() || card == null) return;
+                isFollowingUp = card.following;
+                if (card.name != null && !card.name.isEmpty()) {
+                    currentOwnerName = card.name;
+                    if (tvUpName != null) tvUpName.setText(card.name);
+                }
+                if (card.face != null && !card.face.isEmpty()) {
+                    currentOwnerFace = card.face;
+                    if (ivUpAvatar != null) org.bili.rust.ui.ImageLoader.loadCircle(ivUpAvatar, card.face);
+                }
+                updateFollowButtonUi();
+            }
+            @Override public void onError(String message) {}
+        });
+    }
+
+    private void toggleFollowUp() {
+        if (currentOwnerMid <= 0) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            Toast.makeText(this, "请先登录后关注 UP 主", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0) toggleFollowUp();
+            });
+            return;
+        }
+        int act = isFollowingUp ? 2 : 1;
+        repo.modifyRelation(currentOwnerMid, act, new BiliRepository.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean data) {
+                if (isFinishing() || isDestroyed()) return;
+                isFollowingUp = !isFollowingUp;
+                updateFollowButtonUi();
+                Toast.makeText(PhonePlayerActivity.this,
+                        isFollowingUp ? "已关注 " + currentOwnerName : "已取消关注", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(PhonePlayerActivity.this, "操作失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void openSendLiveDanmakuDialog() {
+        if (liveRoomId <= 0) return;
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        if (sess == null || sess.mid <= 0) {
+            Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0) openSendLiveDanmakuDialog();
+            });
+            return;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * d), (int) (14 * d), (int) (20 * d), (int) (6 * d));
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("发一条友善的直播弹幕（最多 30 字）");
+        input.setMaxLines(2);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(30)});
+        box.addView(input);
+
+        new AlertDialog.Builder(this)
+                .setTitle("发送直播弹幕")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("发送", (di, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) return;
+                    repo.sendLiveDanmaku(liveRoomId, text, new BiliRepository.Callback<Boolean>() {
+                        @Override
+                        public void onSuccess(Boolean data) {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (liveChatAdapter != null) {
+                                liveChatAdapter.addLocalMessage(sess.uname, text);
+                                if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
+                            }
+                            if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
+                                danmakuView.addLocalDanmaku(text, 1, 0xFB7299);
+                            }
+                            Toast.makeText(PhonePlayerActivity.this, "直播弹幕已发送", Toast.LENGTH_SHORT).show();
+                        }
+                        @Override public void onError(String message) {
+                            if (isFinishing() || isDestroyed()) return;
+                            Toast.makeText(PhonePlayerActivity.this, "发送失败: " + message, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private final Runnable liveChatPollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!liveChatPolling || isFinishing() || isDestroyed() || liveRoomId <= 0) return;
+            repo.getLiveDanmakuHistory(liveRoomId, new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
+                @Override
+                public void onSuccess(List<BiliModels.LiveDanmakuMsg> data) {
+                    if (isFinishing() || isDestroyed() || liveChatAdapter == null) return;
+                    List<BiliModels.LiveDanmakuMsg> added = liveChatAdapter.appendNewMessages(data);
+                    if (!added.isEmpty()) {
+                        if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
+                        if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
+                            int cap = Math.min(added.size(), 4);
+                            for (int i = added.size() - cap; i < added.size(); i++) {
+                                danmakuView.addLocalDanmaku(added.get(i).text, 1, 0xFFFFFF);
+                            }
+                        }
+                    }
+                }
+                @Override public void onError(String message) {}
+            });
+            liveChatHandler.postDelayed(this, 3000L);
+        }
+    };
+
     private void loadLive(String uname) {
         currentLiveUname = uname != null ? uname : "";
         tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
         if (tvUpName != null && !currentLiveUname.isEmpty()) tvUpName.setText(currentLiveUname);
+        repo.getLiveRoomInfo(liveRoomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
+            @Override
+            public void onSuccess(BiliModels.LiveRoomInfo info) {
+                if (isFinishing() || isDestroyed() || info == null) return;
+                if (info.title != null && !info.title.isEmpty()) tvTitle.setText(info.title);
+                String anchor = (info.uname != null && !info.uname.isEmpty()) ? info.uname : currentLiveUname;
+                currentLiveUname = anchor;
+                currentOwnerName = anchor;
+                if (tvUpName != null && !anchor.isEmpty()) tvUpName.setText(anchor);
+                if (info.face != null && !info.face.isEmpty()) {
+                    currentOwnerFace = info.face;
+                    if (ivUpAvatar != null) org.bili.rust.ui.ImageLoader.loadCircle(ivUpAvatar, info.face);
+                }
+                tvStats.setText(info.areaName + " · " + FormatUtils.formatCount(info.online) + "人气 · "
+                        + FormatUtils.formatCount(info.fans) + "粉丝 · 房间 " + info.roomId);
+                if (tvLiveChatBadge != null) {
+                    tvLiveChatBadge.setText(info.liveStatus == 1 ? (info.areaName + " · 直播中") : "未开播");
+                }
+                if (info.uid > 0) syncFollowState(info.uid);
+            }
+            @Override public void onError(String message) {}
+        });
+        if (!liveChatPolling) {
+            liveChatPolling = true;
+            liveChatHandler.removeCallbacks(liveChatPollRunnable);
+            liveChatHandler.post(liveChatPollRunnable);
+        }
         repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveStreamInfo stream) {
@@ -1075,6 +1296,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         org.bili.rust.ui.ImageLoader.loadCircle(ivUpAvatar, detail.ownerFace);
                     }
                 }
+                if (detail.ownerMid > 0) syncFollowState(detail.ownerMid);
                 controller.resetDanmakuSegments();
                 long savedPos = initialSeekMs > 0 ? initialSeekMs : prefs.getVideoProgress(bvid);
                 initialSeekMs = 0L;
@@ -1436,6 +1658,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        liveChatPolling = false;
+        liveChatHandler.removeCallbacksAndMessages(null);
         if (sleepRunnable != null) {
             sleepHandler.removeCallbacks(sleepRunnable);
             sleepRunnable = null;

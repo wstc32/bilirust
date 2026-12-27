@@ -229,6 +229,18 @@ public final class BiliRepository {
         runAsync(() -> parseLiveStream((JSONObject) unwrapData(BiliNative.nativeGetLivePlayUrl(roomId, qn))), cb);
     }
 
+    public void getLiveRoomInfo(long roomId, Callback<BiliModels.LiveRoomInfo> cb) {
+        runAsync(() -> parseLiveRoomInfo((JSONObject) unwrapData(BiliNative.nativeGetLiveRoomInfo(roomId))), cb);
+    }
+
+    public void getLiveDanmakuHistory(long roomId, Callback<List<BiliModels.LiveDanmakuMsg>> cb) {
+        runAsync(() -> parseLiveDanmakuList((JSONArray) unwrapData(BiliNative.nativeGetLiveDanmakuHistory(roomId))), cb);
+    }
+
+    public void sendLiveDanmaku(long roomId, String msg, Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendLiveDanmaku(roomId, msg))), cb);
+    }
+
     public void likeVideo(String bvid, boolean like, Callback<Boolean> cb) {
         runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeVideo(bvid, like))), cb);
     }
@@ -763,6 +775,37 @@ public final class BiliRepository {
             }
         }
         return info;
+    }
+
+    private static BiliModels.LiveRoomInfo parseLiveRoomInfo(JSONObject o) {
+        BiliModels.LiveRoomInfo info = new BiliModels.LiveRoomInfo();
+        info.roomId = o.optLong("room_id");
+        info.uid = o.optLong("uid");
+        info.title = o.optString("title", "");
+        info.areaName = o.optString("area_name", "直播");
+        info.online = o.optLong("online");
+        info.liveStatus = o.optInt("live_status", 1);
+        info.uname = o.optString("uname", "");
+        info.face = o.optString("face", "");
+        info.fans = o.optLong("fans");
+        return info;
+    }
+
+    private static List<BiliModels.LiveDanmakuMsg> parseLiveDanmakuList(JSONArray arr) throws Exception {
+        List<BiliModels.LiveDanmakuMsg> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.LiveDanmakuMsg m = new BiliModels.LiveDanmakuMsg();
+            m.uid = o.optLong("uid");
+            m.uname = o.optString("uname", "观众");
+            m.text = o.optString("text", "");
+            m.timeline = o.optString("timeline", "");
+            m.medalName = o.optString("medal_name", "");
+            m.medalLevel = o.optInt("medal_level", 0);
+            out.add(m);
+        }
+        return out;
     }
 
     private static List<BiliModels.ReplyItem> parseReplies(JSONArray arr) throws Exception {

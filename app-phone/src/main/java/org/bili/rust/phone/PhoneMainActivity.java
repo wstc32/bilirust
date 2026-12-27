@@ -60,6 +60,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private ImageView ivTopAvatar;
     private TextView tvMineAvatar;
     private ImageView ivMineAvatar;
+    private RecyclerView rvMineHistory;
+    private View tvMineHistoryEmpty;
+    private android.widget.LinearLayout mineLibraryContainer;
+    private org.bili.rust.ui.MineLibraryHelper.HistoryStripAdapter mineHistoryAdapter;
     private TextView btnQrLogin;
     private TextView btnModeToggle;
     private TextView chipRcmd, chipPopular, chipLive;
@@ -114,6 +118,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         ivTopAvatar = findViewById(R.id.iv_top_avatar);
         tvMineAvatar = findViewById(R.id.tv_mine_avatar);
         ivMineAvatar = findViewById(R.id.iv_mine_avatar);
+        rvMineHistory = findViewById(R.id.rv_mine_history);
+        tvMineHistoryEmpty = findViewById(R.id.tv_mine_history_empty);
+        mineLibraryContainer = findViewById(R.id.mine_library_container);
+        if (rvMineHistory != null) {
+            mineHistoryAdapter = org.bili.rust.ui.MineLibraryHelper.setupHorizontalHistory(rvMineHistory, this::openPlayer);
+        }
         btnQrLogin = findViewById(R.id.btn_qr_login);
         btnModeToggle = findViewById(R.id.btn_mode_toggle);
         chipRcmd = findViewById(R.id.chip_rcmd);
@@ -554,6 +564,85 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
         refreshAccountUi();
         refreshUnreadBadge();
+        refreshMineLibrary();
+    }
+
+    private void refreshMineLibrary() {
+        if (mineLibraryContainer == null) return;
+        BiliModels.AccountSession s = repo.getSavedSession();
+        if (s == null || s.mid <= 0) {
+            if (rvMineHistory != null) rvMineHistory.setVisibility(View.GONE);
+            if (tvMineHistoryEmpty != null) tvMineHistoryEmpty.setVisibility(View.VISIBLE);
+            mineLibraryContainer.removeAllViews();
+            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                    this, mineLibraryContainer, "稍后观看", "登录后同步稍后再看列表", "", "稍后",
+                    () -> openMineSublist("稍后再看", this::loadWatchLater));
+            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                    this, mineLibraryContainer, "我的收藏夹", "登录后查看全部收藏夹", "", "收藏",
+                    this::loadFavFoldersAndOpen);
+            return;
+        }
+        repo.getHistory(15, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override
+            public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (isFinishing() || isDestroyed() || mineHistoryAdapter == null) return;
+                if (data != null && !data.isEmpty()) {
+                    mineHistoryAdapter.setItems(data);
+                    if (rvMineHistory != null) rvMineHistory.setVisibility(View.VISIBLE);
+                    if (tvMineHistoryEmpty != null) tvMineHistoryEmpty.setVisibility(View.GONE);
+                } else {
+                    if (rvMineHistory != null) rvMineHistory.setVisibility(View.GONE);
+                    if (tvMineHistoryEmpty != null) tvMineHistoryEmpty.setVisibility(View.VISIBLE);
+                }
+            }
+            @Override public void onError(String message) {}
+        });
+
+        mineLibraryContainer.removeAllViews();
+        repo.getWatchLater(new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override
+            public void onSuccess(List<BiliModels.VideoCard> wl) {
+                if (isFinishing() || isDestroyed() || mineLibraryContainer == null) return;
+                String cover = (wl != null && !wl.isEmpty()) ? wl.get(0).pic : "";
+                int cnt = wl != null ? wl.size() : 0;
+                org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                        PhoneMainActivity.this, mineLibraryContainer,
+                        "稍后观看", cnt + " 个视频 · 私享", cover, "稍后",
+                        () -> openMineSublist("稍后再看", PhoneMainActivity.this::loadWatchLater));
+            }
+            @Override public void onError(String message) {}
+        });
+
+        repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
+            @Override
+            public void onSuccess(List<BiliModels.FavFolder> folders) {
+                if (isFinishing() || isDestroyed() || mineLibraryContainer == null || folders == null) return;
+                int limit = Math.min(folders.size(), 6);
+                for (int i = 0; i < limit; i++) {
+                    final BiliModels.FavFolder f = folders.get(i);
+                    repo.getFavResources(f.id, 1, 1, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                        @Override
+                        public void onSuccess(List<BiliModels.VideoCard> res) {
+                            if (isFinishing() || isDestroyed() || mineLibraryContainer == null) return;
+                            String cov = (res != null && !res.isEmpty()) ? res.get(0).pic : "";
+                            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                                    PhoneMainActivity.this, mineLibraryContainer,
+                                    f.title, f.mediaCount + " 个视频 · 收藏夹", cov, "收藏",
+                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback)));
+                        }
+                        @Override
+                        public void onError(String message) {
+                            if (isFinishing() || isDestroyed() || mineLibraryContainer == null) return;
+                            org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                                    PhoneMainActivity.this, mineLibraryContainer,
+                                    f.title, f.mediaCount + " 个视频 · 收藏夹", "", "收藏",
+                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback)));
+                        }
+                    });
+                }
+            }
+            @Override public void onError(String message) {}
+        });
     }
 
     private void refreshUnreadBadge() {
@@ -687,6 +776,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             swipeRefresh.setVisibility(View.GONE);
             chipStrip.setVisibility(View.GONE);
             tvBrand.setText("我的");
+            refreshMineLibrary();
         } else {
             minePanel.setVisibility(View.GONE);
             swipeRefresh.setVisibility(View.VISIBLE);
