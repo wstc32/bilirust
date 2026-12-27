@@ -49,6 +49,8 @@ public final class UiPrefs {
     public void setDefaultWifiQn(int qn) { sp.edit().putInt("wifi_qn", qn).apply(); }
 
     public boolean isHdrActivationEnabled() { return sp.getBoolean("hdr_activation", true); }
+    public boolean isCasSharpenEnabled() { return sp.getBoolean("cas_sharpen", true); }
+    public void setCasSharpenEnabled(boolean v) { sp.edit().putBoolean("cas_sharpen", v).apply(); }
     public void setHdrActivationEnabled(boolean v) { sp.edit().putBoolean("hdr_activation", v).apply(); }
 
     // Danmaku

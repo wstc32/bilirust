@@ -64,6 +64,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
     private String nextOffset = "";
     private boolean loadingReplies;
     private boolean repliesEnd;
+    private int loadedReplyCount;
+    private long replyTotalCount;
+    private int replyPageGuard;
     private BiliModels.ReplyItem replyTarget;
     private EditText etInput;
     private TextView attachChip;
@@ -335,6 +338,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         rv.setLayoutManager(new SmoothFeedHelper.SmoothLinearLayoutManager(this));
         rv.setNestedScrollingEnabled(false);
         replyAdapter = new ReplyAdapter();
+        if (item != null && item.commentOid > 0) {
+            replyAdapter.setInlineSubReplies(repo, item.commentOid, item.commentType);
+        }
         replyAdapter.setOnReplyActionListener(target -> {
             replyTarget = target;
             if (etInput != null) {
@@ -354,7 +360,11 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             return;
         }
         loadingReplies = true;
-        if (first) { nextOffset = ""; repliesEnd = false; }
+        if (first) {
+            nextOffset = ""; repliesEnd = false;
+            loadedReplyCount = 0; replyTotalCount = 0; replyPageGuard = 0;
+        }
+        final String requestOffset = nextOffset;
         repo.getRepliesTyped(item.commentOid, item.commentType, nextOffset, 3,
                 new BiliRepository.Callback<BiliModels.ReplyPage>() {
                     @Override public void onSuccess(BiliModels.ReplyPage page) {
@@ -364,11 +374,29 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                             if (first) replyAdapter.setItems(page.items);
                             else replyAdapter.appendItems(page.items);
                         }
+                        loadedReplyCount += page.items.size();
+                        if (page.totalCount > 0) replyTotalCount = page.totalCount;
+                        else if (item.commentCount > 0) replyTotalCount = item.commentCount;
+                        String prevOffset = requestOffset;
                         nextOffset = page.nextOffset != null ? page.nextOffset : "";
-                        repliesEnd = page.isEnd || nextOffset.isEmpty();
+                        repliesEnd = page.isEnd || nextOffset.isEmpty()
+                                || nextOffset.equals(prevOffset) || page.items.isEmpty();
                         if (statusTv != null) {
-                            statusTv.setText(page.items.isEmpty() && first
-                                    ? "暂无评论，来抢沙发" : (repliesEnd ? "没有更多评论了" : ""));
+                            if (page.items.isEmpty() && first && loadedReplyCount == 0) {
+                                statusTv.setText("暂无评论，来抢沙发");
+                            } else if (replyTotalCount > 0) {
+                                statusTv.setText("共 " + replyTotalCount + " 条评论 · 已加载 "
+                                        + loadedReplyCount + " 条"
+                                        + (repliesEnd ? "（含楼中楼，点「展开回复」查看）" : "，加载中…"));
+                            } else {
+                                statusTv.setText(repliesEnd ? "没有更多评论了" : "加载中…");
+                            }
+                        }
+                        // Short pages (e.g. 2 hot comments) never trigger the
+                        // scroll listener, so keep paging until the server
+                        // says end or the cursor stops advancing.
+                        if (!repliesEnd && ++replyPageGuard < 30) {
+                            loadReplies(false);
                         }
                     }
                     @Override public void onError(String message) {

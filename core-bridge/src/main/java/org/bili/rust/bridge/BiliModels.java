@@ -126,6 +126,7 @@ public final class BiliModels {
         public final List<ReplyItem> items = new ArrayList<>();
         public String nextOffset = "";
         public boolean isEnd = true;
+        public long totalCount = 0;
     }
 
     public static final class MessageItem {

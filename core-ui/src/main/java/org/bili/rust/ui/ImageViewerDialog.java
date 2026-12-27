@@ -116,15 +116,44 @@ public final class ImageViewerDialog {
     }
 
     private static void saveImage(Context ctx, String url) {
-        Toast.makeText(ctx, "正在保存…", Toast.LENGTH_SHORT).show();
-        EmoteManager.fetchAsync(url, bmp -> {
-            if (bmp == null) {
-                toastMain(ctx, "保存失败");
-                return;
-            }
-            boolean ok = writeToGallery(ctx, bmp);
-            toastMain(ctx, ok ? "已保存到相册" : "保存失败");
+        Toast.makeText(ctx, "正在保存原图…", Toast.LENGTH_SHORT).show();
+        // Save the original file bytes, not a recompressed sampled bitmap.
+        ImageLoader.downloadOriginal(url, bytes -> {
+            boolean ok = bytes != null && bytes.length > 0 && writeBytesToGallery(ctx, bytes);
+            toastMain(ctx, ok ? "原图已保存到相册" : "保存失败");
         });
+    }
+
+    private static boolean writeBytesToGallery(Context ctx, byte[] bytes) {
+        try {
+            String mime = "image/jpeg";
+            String ext = ".jpg";
+            if (bytes.length > 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P') {
+                mime = "image/png"; ext = ".png";
+            } else if (bytes.length > 12 && bytes[8] == 'W' && bytes[9] == 'E') {
+                mime = "image/webp"; ext = ".webp";
+            } else if (bytes.length > 6 && bytes[0] == 'G' && bytes[1] == 'I') {
+                mime = "image/gif"; ext = ".gif";
+            }
+            String name = "bilirust_" + System.currentTimeMillis() + ext;
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+            values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.put(MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/BiliRust");
+            }
+            Uri uri = ctx.getContentResolver()
+                    .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return false;
+            try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
+                if (os == null) return false;
+                os.write(bytes);
+                return true;
+            }
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static void toastMain(Context ctx, String msg) {

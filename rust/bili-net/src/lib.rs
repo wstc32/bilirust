@@ -226,6 +226,9 @@ pub struct ReplyPage {
     pub items: Vec<ReplyItem>,
     pub next_offset: String,
     pub is_end: bool,
+    /// Server-reported total comment count (incl. sub-replies); 0 = unknown.
+    #[serde(default)]
+    pub total_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1178,8 +1181,14 @@ impl BiliClient {
         let classic_sort = if sort_mode == 2 { 0 } else { 2 };
         let trimmed = next_offset.trim();
         if let Some(pn_str) = trimmed.strip_prefix("pn:") {
-            let pn = pn_str.parse::<i32>().unwrap_or(1).max(1);
-            return self.get_replies_classic_typed(aid, reply_type, pn, classic_sort).await;
+            // Cursor format pn:{sort}:{page} (legacy pn:{page} still accepted).
+            let mut parts = pn_str.split(':');
+            let first = parts.next().and_then(|v| v.parse::<i32>().ok()).unwrap_or(1);
+            let (sort, pn) = match parts.next().and_then(|v| v.parse::<i32>().ok()) {
+                Some(page) => (first, page.max(1)),
+                None => (classic_sort, first.max(1)),
+            };
+            return self.get_replies_classic_typed(aid, reply_type, pn, sort).await;
         }
 
         let mut params = BTreeMap::new();
@@ -1202,15 +1211,28 @@ impl BiliClient {
             .map(|json| parse_reply_page(&json));
 
         if let Ok(page) = wbi_page {
-            if !trimmed.is_empty() || page.items.len() >= 6 {
+            // WBI hot mode can return only the top few (e.g. 2 of 16) for
+            // dynamic threads and mark is_end. When the first page is sparse
+            // relative to the server total, fall back to classic paging and
+            // try both hot and chronological sort, keeping the fuller page.
+            let sparse = page.items.len() < 6
+                || (page.total_count > 0 && (page.items.len() as i64) < page.total_count
+                    && page.is_end);
+            if !trimmed.is_empty() || !sparse {
                 return Ok(page);
             }
-            if let Ok(classic) = self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await {
-                if classic.items.len() > page.items.len() {
-                    return Ok(classic);
+            let mut best = page;
+            for sort in [classic_sort, 0] {
+                if let Ok(classic) = self
+                    .get_replies_classic_typed(aid, reply_type, 1, sort)
+                    .await
+                {
+                    if classic.items.len() > best.items.len() {
+                        best = classic;
+                    }
                 }
             }
-            return Ok(page);
+            return Ok(best);
         }
 
         self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await
@@ -1234,9 +1256,22 @@ impl BiliClient {
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let mut page = parse_reply_page(&json);
-        let count = json["data"]["page"]["count"].as_i64().unwrap_or(0);
-        let has_more = (pn as i64 * 20) < count && !page.items.is_empty();
-        page.next_offset = if has_more { format!("pn:{}", pn + 1) } else { String::new() };
+        let count = if page.total_count > 0 {
+            page.total_count
+        } else {
+            json["data"]["page"]["count"].as_i64().unwrap_or(0)
+        };
+        page.total_count = count;
+        // Server may return fewer than ps per page (hot sort): page fullness
+        // must not decide the end; compare loaded-so-far against the total.
+        let loaded = (pn.max(1) as i64 - 1) * 20 + page.items.len() as i64;
+        let has_more = !page.items.is_empty()
+            && ((count > 0 && loaded < count) || (count == 0 && page.items.len() >= 20));
+        page.next_offset = if has_more {
+            format!("pn:{}:{}", sort, pn + 1)
+        } else {
+            String::new()
+        };
         page.is_end = !has_more;
         Ok(page)
     }
@@ -2533,6 +2568,18 @@ fn check_api_code(json: &Value) -> Result<(), NetError> {
     Ok(())
 }
 
+/// Canonical original image URL: strip hdslb CDN size suffix (@1080w_...).
+/// UI layers add their own 普清 suffix for lists; the viewer uses this as-is.
+fn original_image_url(url: &str) -> String {
+    let normalized = normalize_url(url);
+    if normalized.contains("hdslb.com") {
+        if let Some(at) = normalized.find('@') {
+            return normalized[..at].to_string();
+        }
+    }
+    normalized
+}
+
 fn normalize_url(url: &str) -> String {
     if url.starts_with("//") {
         format!("https:{}", url)
@@ -2722,7 +2769,7 @@ fn parse_reply_item(r: &Value) -> ReplyItem {
         .map(|arr| {
             arr.iter()
                 .filter_map(|pic| {
-                    let url = normalize_url(pic["img_src"].as_str().unwrap_or(""));
+                    let url = original_image_url(pic["img_src"].as_str().unwrap_or(""));
                     if url.is_empty() {
                         None
                     } else {
@@ -2821,11 +2868,18 @@ fn parse_reply_page(json: &Value) -> ReplyPage {
         .to_string();
     let is_end = json["data"]["cursor"]["is_end"].as_bool().unwrap_or(false)
         || next_offset.is_empty();
+    let total_count = json["data"]["cursor"]["all_count"]
+        .as_i64()
+        .filter(|v| *v > 0)
+        .or_else(|| json["data"]["page"]["count"].as_i64())
+        .or_else(|| json["data"]["acount"].as_i64())
+        .unwrap_or(0);
 
     ReplyPage {
         items,
         next_offset,
         is_end,
+        total_count,
     }
 }
 
@@ -3004,7 +3058,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     if let Some(draw_items) = major["draw"]["items"].as_array() {
         for img in draw_items {
             if let Some(src) = img["src"].as_str().filter(|s| !s.is_empty()) {
-                images.push(normalize_url(src));
+                images.push(original_image_url(src));
             }
         }
     }
@@ -3030,7 +3084,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if let Some(pics) = opus["pics"].as_array() {
             for pic in pics {
                 if let Some(src) = pic["url"].as_str().filter(|s| !s.is_empty()) {
-                    images.push(normalize_url(src));
+                    images.push(original_image_url(src));
                 }
             }
         }
@@ -3430,8 +3484,10 @@ fn parse_sub_replies_page(json: &Value, pn: i32, ps: i32) -> ReplyPage {
         })
         .unwrap_or_default();
     let count = json["data"]["page"]["count"].as_i64().unwrap_or(0);
-    let loaded = (pn as i64) * (ps as i64);
-    let is_end = items.is_empty() || (count > 0 && loaded >= count) || (items.len() as i32) < ps;
+    let loaded = (pn.max(1) as i64 - 1) * (ps as i64) + items.len() as i64;
+    let is_end = items.is_empty()
+        || (count > 0 && loaded >= count)
+        || (count == 0 && (items.len() as i32) < ps);
     let next_offset = if is_end {
         String::new()
     } else {
@@ -3441,6 +3497,7 @@ fn parse_sub_replies_page(json: &Value, pn: i32, ps: i32) -> ReplyPage {
         items,
         next_offset,
         is_end,
+        total_count: count,
     }
 }
 
@@ -3596,6 +3653,32 @@ mod tests {
         assert_eq!(extract_query_param(url, "DedeUserID").as_deref(), Some("12345"));
         assert_eq!(extract_query_param(url, "SESSDATA").as_deref(), Some("abc%2Cdef"));
         assert_eq!(extract_query_param(url, "bili_jct").as_deref(), Some("xyz"));
+    }
+
+    #[test]
+    fn original_image_url_strips_cdn_suffix() {
+        assert_eq!(
+            original_image_url("http://i0.hdslb.com/bfs/new_dyn/x.jpg@1080w_1080h_1c.webp"),
+            "https://i0.hdslb.com/bfs/new_dyn/x.jpg"
+        );
+        assert_eq!(
+            original_image_url("//i0.hdslb.com/bfs/archive/y.jpg"),
+            "https://i0.hdslb.com/bfs/archive/y.jpg"
+        );
+    }
+
+    #[test]
+    fn parse_reply_page_reads_total_count() {
+        let sample = serde_json::json!({
+            "code": 0,
+            "data": {
+                "cursor": {"all_count": 16, "is_end": true,
+                           "pagination_reply": {"next_offset": ""}},
+                "replies": []
+            }
+        });
+        let page = parse_reply_page(&sample);
+        assert_eq!(page.total_count, 16);
     }
 
     #[test]

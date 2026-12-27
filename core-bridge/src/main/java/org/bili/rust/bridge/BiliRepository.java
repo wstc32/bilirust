@@ -814,6 +814,7 @@ public final class BiliRepository {
         BiliModels.ReplyPage page = new BiliModels.ReplyPage();
         page.nextOffset = o.optString("next_offset", "");
         page.isEnd = o.optBoolean("is_end", true);
+        page.totalCount = o.optLong("total_count", 0);
         JSONArray arr = o.optJSONArray("items");
         if (arr != null) {
             page.items.addAll(parseReplies(arr));

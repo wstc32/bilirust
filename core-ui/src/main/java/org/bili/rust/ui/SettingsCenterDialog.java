@@ -217,6 +217,9 @@ public final class SettingsCenterDialog {
                 addSwitchRow(ctx, host, "激活 HDR / 杜比视界 / 10-bit 硬件直通",
                         "点亮屏幕 HDR 高亮与广色域，自动旁路 SDR 滤镜并优先杜比全景声",
                         prefs.isHdrActivationEnabled(), prefs::setHdrActivationEnabled, d);
+                addSwitchRow(ctx, host, "CAS 锐化增强（720P 大屏）",
+                        "SDR 视频单遍 GPU 对比度自适应锐化，低清上大屏更清晰；HDR/杜比自动旁路直通",
+                        prefs.isCasSharpenEnabled(), prefs::setCasSharpenEnabled, d);
                 addInfoRow(ctx, host, "本机影音硬件激活状态", probeDeviceAvSummary(ctx), d);
                 addInfoRow(ctx, host, "解码优化", "已自动适配高通 / 联发科 / 展锐 / 麒麟 / 猎户座及电视盒子芯片", d);
                 if (!isTv) {

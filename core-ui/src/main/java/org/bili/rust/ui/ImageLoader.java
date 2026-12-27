@@ -64,9 +64,49 @@ public final class ImageLoader {
         loadInternal(target, rawUrl, false, false, widthPx, heightPx);
     }
 
-    /** Full-size load for the image viewer (no CDN downscale suffix). */
+    /**
+     * Full-size load for the image viewer: progressive 普清 (@1080w) placeholder,
+     * then the original (no CDN suffix) decoded at full resolution.
+     * BUG FIX: this used to reuse the emote path, which samples decode to <=256px,
+     * so viewer images (dynamic + comment pictures) were mosaic-blurry.
+     */
     public static void loadFull(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, true);
+        loadInternal(target, rawUrl, false, false, 0, 0, true);
+    }
+
+    /** Original-image URL: hdslb CDN size suffix (@...w_...h...) stripped. */
+    public static String originalUrl(String rawUrl) {
+        if (rawUrl == null) return "";
+        String url = rawUrl.startsWith("//") ? "https:" + rawUrl
+                : rawUrl.replace("http://", "https://");
+        if (url.contains("hdslb.com")) {
+            int at = url.indexOf('@');
+            if (at > 0) url = url.substring(0, at);
+        }
+        return url;
+    }
+
+    /** Download original image bytes (for saving); callback on a worker thread. */
+    public static void downloadOriginal(String rawUrl, java.util.function.Consumer<byte[]> cb) {
+        String url = originalUrl(rawUrl);
+        POOL.execute(() -> {
+            byte[] bytes = null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(20000);
+                conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                try (InputStream is = conn.getInputStream()) {
+                    bytes = readBoundedBytes(is, 48 * 1024 * 1024);
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            cb.accept(bytes);
+        });
     }
 
     private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote) {
@@ -75,14 +115,20 @@ public final class ImageLoader {
 
     private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote,
                                      int wantW, int wantH) {
+        loadInternal(target, rawUrl, circle, emote, wantW, wantH, false);
+    }
+
+    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote,
+                                     int wantW, int wantH, boolean full) {
         if (target == null) return;
         if (rawUrl == null || rawUrl.isEmpty()) {
             target.setTag(null);
             target.setImageDrawable(null);
             return;
         }
-        String url = rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl.replace("http://", "https://");
-        if (!emote && url.contains("hdslb.com") && !url.contains("@")) {
+        String url = full ? originalUrl(rawUrl)
+                : rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl.replace("http://", "https://");
+        if (!emote && !full && url.contains("hdslb.com") && !url.contains("@")) {
             if (circle) {
                 url = url + "@128w_128h_1c.webp";
             } else if (wantW > 0 && wantH > 0) {
@@ -95,7 +141,7 @@ public final class ImageLoader {
                 url = url + (screenW >= 1600 ? "@1024w_576h_1c.webp" : "@720w_405h_1c.webp");
             }
         }
-        String cacheKey = (emote ? "e:" : circle ? "c:" : "r:") + url;
+        String cacheKey = (full ? "f:" : emote ? "e:" : circle ? "c:" : "r:") + url;
         target.setTag(cacheKey);
 
         Bitmap cached = CACHE.get(cacheKey);
@@ -120,7 +166,23 @@ public final class ImageLoader {
         }
         final String fetchUrl = url;
         POOL.execute(() -> {
-            Bitmap bmp = fetchBitmap(fetchUrl, circle || emote);
+            if (full && fetchUrl.contains("hdslb.com")) {
+                // Progressive: 普清 placeholder first, original replaces it.
+                Bitmap preview = fetchBitmap(fetchUrl + "@1080w.webp", 1280, 2_000_000, MAX_IMAGE_BYTES);
+                if (preview != null) {
+                    MAIN.post(() -> {
+                        if (cacheKey.equals(target.getTag())
+                                && target.getDrawable() == null) {
+                            target.setAlpha(1f);
+                            target.setImageBitmap(preview);
+                        }
+                    });
+                }
+            }
+            Bitmap bmp = full
+                    ? fetchBitmap(fetchUrl, 8192, 16_000_000, 48 * 1024 * 1024)
+                    : fetchBitmap(fetchUrl, (circle || emote) ? 256 : 1280,
+                            2_000_000, MAX_IMAGE_BYTES);
             if (bmp == null) {
                 synchronized (IN_FLIGHT) {
                     IN_FLIGHT.remove(cacheKey);
@@ -159,7 +221,7 @@ public final class ImageLoader {
         });
     }
 
-    private static Bitmap fetchBitmap(String urlStr, boolean small) {
+    private static Bitmap fetchBitmap(String urlStr, int maxDim, long maxPixels, int maxBytes) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -168,7 +230,7 @@ public final class ImageLoader {
             conn.setRequestProperty("Referer", "https://www.bilibili.com/");
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
             try (InputStream is = conn.getInputStream()) {
-                byte[] bytes = readBoundedBytes(is, MAX_IMAGE_BYTES);
+                byte[] bytes = readBoundedBytes(is, maxBytes);
                 if (bytes == null || bytes.length == 0) return null;
 
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -176,9 +238,12 @@ public final class ImageLoader {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
 
-                int maxDim = small ? 256 : 1280;
+                // Sample by both dimension and pixel budget: long/tall originals
+                // keep their width readable without OOM (16MP cap for viewer).
                 int sample = 1;
-                while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
+                while ((bounds.outWidth / sample) > maxDim
+                        || (bounds.outHeight / sample) > maxDim
+                        || ((long) (bounds.outWidth / sample) * (bounds.outHeight / sample)) > maxPixels) {
                     sample *= 2;
                 }
 

@@ -369,12 +369,23 @@ public final class BiliPlayerController {
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
 
-        // Video effects are intentionally NOT applied: on Media3 1.4.1 an active effect pipeline
-        // (e.g. the CAS sharpen shader) suppresses video-size reporting (getVideoSize() stays 0x0 and
-        // onVideoSizeChanged never fires), which breaks portrait/vertical layout detection.
-        // Keep the pipeline empty so 10-bit/HDR frames also pass straight through SurfaceView -> HWC.
+        // CAS sharpening restored for SDR (720p on large screens was blurry
+        // without it). It was dropped in 6aa0a5f because the Media3 1.4.1
+        // effect pipeline suppresses video-size reporting; portrait layout
+        // now also resolves size from the selected track format + tick
+        // polling (dispatchVideoSizeIfChanged) and Rust stream dimensions,
+        // so the effect no longer breaks vertical detection.
+        // HDR/Dolby/10-bit always bypasses to SurfaceView -> HWC untouched.
+        // Audio path is untouched: no loudness/compression processing.
         try {
-            if (casShaderActive) {
+            boolean casEnabled = appContext.getSharedPreferences(
+                    "bili_rust_ui_prefs", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("cas_sharpen", true);
+            if (!isHdr10OrDv && casEnabled && !casShaderActive) {
+                player.setVideoEffects(java.util.Collections.singletonList(
+                        new CasSharpenGlEffect(0.45f)));
+                casShaderActive = true;
+            } else if ((isHdr10OrDv || !casEnabled) && casShaderActive) {
                 player.setVideoEffects(java.util.Collections.emptyList());
                 casShaderActive = false;
             }

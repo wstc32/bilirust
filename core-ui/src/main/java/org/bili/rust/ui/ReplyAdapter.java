@@ -75,6 +75,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private OnSubReplyClickListener subReplyClickListener;
     private BiliRepository subRepo;
     private long subAid;
+    private int subReplyType = 1;
 
     public void setOnReplyLikeListener(OnReplyLikeListener l) {
         this.likeListener = l;
@@ -94,8 +95,13 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     /** Enables inline (first-level) sub-reply expansion instead of a popup dialog. */
     public void setInlineSubReplies(BiliRepository repo, long aid) {
+        setInlineSubReplies(repo, aid, 1);
+    }
+
+    public void setInlineSubReplies(BiliRepository repo, long aid, int replyType) {
         this.subRepo = repo;
         this.subAid = aid;
+        this.subReplyType = replyType;
     }
 
     public void setItems(List<BiliModels.ReplyItem> list) {
@@ -348,7 +354,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     }
 
     private void loadSubReplies(long rootRpid, int pn, int insertAt) {
-        subRepo.getSubReplies(subAid, rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+        subRepo.getSubRepliesTyped(subAid, subReplyType, rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 List<BiliModels.ReplyItem> list = page != null && page.items != null
@@ -369,7 +375,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private void loadMoreSubReplies(Row moreRow, int position) {
         if (position < 0 || position >= rows.size() || subRepo == null) return;
         int pn = moreRow.nextPn;
-        subRepo.getSubReplies(subAid, moreRow.rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+        subRepo.getSubRepliesTyped(subAid, subReplyType, moreRow.rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 List<BiliModels.ReplyItem> list = page != null && page.items != null
