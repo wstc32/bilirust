@@ -188,7 +188,7 @@ pub struct PlayStreamInfo {
 /// emoji segments with no separator; the UI must render them gapless.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RichSegment {
-    /// "text" | "emoji"
+    /// "text" | "emoji" | "topic" | "web" | "at" | "goods"
     pub kind: String,
     pub text: String,
     #[serde(default)]
@@ -196,6 +196,15 @@ pub struct RichSegment {
     /// Emote display size class from the API (1=small, 2=large).
     #[serde(default)]
     pub size: i32,
+    /// Target id for at/topic segments (rich node `rid`), 0 otherwise.
+    #[serde(default)]
+    pub rid: i64,
+    /// Jump target for web/goods segments; empty = no link.
+    #[serde(default)]
+    pub jump_url: String,
+    /// Display price for goods segments (API text, never invented).
+    #[serde(default)]
+    pub price: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -309,7 +318,50 @@ pub struct DynamicItem {
     pub article_cover: String,
     #[serde(default)]
     pub article_view: i64,
+    /// Official action line text (module_author.pub_action, e.g. 投稿了视频);
+    /// generated from kind/labels when the API omits it. Empty = hide.
+    #[serde(default)]
+    pub action_text: String,
+    /// Avatar frame image (author.pendant.image_enhance/image); empty = none.
+    #[serde(default)]
+    pub author_pendant: String,
+    /// Official verify type: -1 none, 0 personal, 1 institution.
+    #[serde(default = "default_official_type")]
+    pub author_official_type: i32,
+    #[serde(default)]
+    pub author_official_desc: String,
+    /// VIP （大会员） type: 0 none, 1 monthly, 2 annual; status 1 = active.
+    #[serde(default)]
+    pub author_vip_type: i32,
+    #[serde(default)]
+    pub author_vip_status: i32,
+    /// API nickname colour (vip.nickname_color, e.g. #FB7299); empty = default.
+    #[serde(default)]
+    pub author_name_color: String,
+    /// VIP avatar subscript image (vip.avatar_subscript_url); empty = none.
+    #[serde(default)]
+    pub author_vip_subscript_url: String,
+    /// Decoration card image right of the author row
+    /// (author.decorate.card_url / author.decoration_card / decorate_card);
+    /// empty = no decoration, UI reserves no space.
+    #[serde(default)]
+    pub decoration_url: String,
+    /// Live viewers （人看过） from live_play_info; 0 = unknown, hide.
+    #[serde(default)]
+    pub live_online: i64,
+    /// Goods （商品/Toy) small card from module_dynamic.additional
+    /// (ADDITIONAL_TYPE_GOODS) or a goods rich node; empty title = none.
+    #[serde(default)]
+    pub goods_title: String,
+    #[serde(default)]
+    pub goods_cover: String,
+    #[serde(default)]
+    pub goods_price: String,
+    #[serde(default)]
+    pub goods_jump_url: String,
 }
+
+fn default_official_type() -> i32 { -1 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ArticleNode {
@@ -365,6 +417,15 @@ pub struct DynamicUp {
     pub live_status: i32,
     #[serde(default)]
     pub live_room_id: i64,
+    /// Avatar frame / verify / VIP, only when up_list carries them.
+    #[serde(default)]
+    pub pendant: String,
+    #[serde(default = "default_official_type")]
+    pub official_type: i32,
+    #[serde(default)]
+    pub vip_type: i32,
+    #[serde(default)]
+    pub vip_status: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -376,6 +437,10 @@ pub struct DynamicFeedPage {
     /// Top-strip UPs from data.up_list; empty when the API omits it.
     #[serde(default)]
     pub up_list: Vec<DynamicUp>,
+    /// Followed UPs currently live (up_list live count / API live_count);
+    /// 0 = hide the "X人直播中" entry.
+    #[serde(default)]
+    pub live_up_count: i64,
     pub offset: String,
     pub has_more: bool,
 }
@@ -2958,6 +3023,7 @@ fn segmentize_reply_message(message: &str, emote_map: &Value) -> Vec<RichSegment
                     text: token.to_string(),
                     url: normalize_url(url),
                     size: emote["meta"]["size"].as_i64().unwrap_or(1) as i32,
+                    ..Default::default()
                 });
                 rest = &rest[open + close_rel + 1..];
                 continue;
@@ -3166,6 +3232,15 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
     })
 }
 
+fn first_str<'a>(v: &'a Value, keys: &[&str]) -> &'a str {
+    for k in keys {
+        if let Some(t) = v[*k].as_str().filter(|t| !t.is_empty()) {
+            return t;
+        }
+    }
+    ""
+}
+
 fn rich_segments_from_nodes(nodes: &Value) -> Vec<RichSegment> {
     let Some(arr) = nodes.as_array() else {
         return Vec::new();
@@ -3191,7 +3266,55 @@ fn rich_segments_from_nodes(nodes: &Value) -> Vec<RichSegment> {
                 },
                 url: normalize_url(url),
                 size: emoji["size"].as_i64().unwrap_or(1) as i32,
+                ..Default::default()
             });
+        } else if node_type == "RICH_TEXT_NODE_TYPE_TOPIC" {
+            if !orig.is_empty() {
+                out.push(RichSegment {
+                    kind: "topic".into(),
+                    text: orig.to_string(),
+                    rid: value_i64(&n["rid"]),
+                    ..Default::default()
+                });
+            }
+        } else if node_type == "RICH_TEXT_NODE_TYPE_AT" {
+            if !orig.is_empty() {
+                out.push(RichSegment {
+                    kind: "at".into(),
+                    text: orig.to_string(),
+                    rid: value_i64(&n["rid"]),
+                    ..Default::default()
+                });
+            }
+        } else if node_type == "RICH_TEXT_NODE_TYPE_WEB" {
+            let jump = first_str(n, &["jump_url", "url"]);
+            let text = if orig.is_empty() { jump } else { orig };
+            if !text.is_empty() {
+                out.push(RichSegment {
+                    kind: "web".into(),
+                    text: text.to_string(),
+                    jump_url: normalize_url(jump),
+                    ..Default::default()
+                });
+            }
+        } else if node_type == "RICH_TEXT_NODE_TYPE_GOODS" {
+            // Goods node payload shape varies (goods object or flat fields);
+            // read tolerantly, never invent title/price.
+            let g = if n["goods"].is_object() { &n["goods"] } else { n };
+            let title = {
+                let t = first_str(g, &["title", "name", "goods_name"]);
+                if t.is_empty() { orig } else { t }
+            };
+            if !title.is_empty() {
+                out.push(RichSegment {
+                    kind: "goods".into(),
+                    text: title.to_string(),
+                    url: normalize_url(first_str(g, &["cover", "image", "pic", "img"])),
+                    jump_url: normalize_url(first_str(g, &["jump_url", "url", "link"])),
+                    price: first_str(g, &["price_text", "price", "sale_price"]).to_string(),
+                    ..Default::default()
+                });
+            }
         } else if !orig.is_empty() {
             out.push(RichSegment {
                 kind: "text".into(),
@@ -3201,6 +3324,108 @@ fn rich_segments_from_nodes(nodes: &Value) -> Vec<RichSegment> {
         }
     }
     out
+}
+
+/// Author decorations from module_author (also reused for up_list entries).
+/// Field names verified against the web-dynamic payload: pendant{image,
+/// image_enhance}, official/official_verify{type,desc}, vip{type,status,
+/// nickname_color,avatar_subscript_url}, decorate/decoration_card/
+/// decorate_card{card_url,big_card_url}. Missing = empty/-1, never faked.
+struct AuthorDecor {
+    pendant: String,
+    official_type: i32,
+    official_desc: String,
+    vip_type: i32,
+    vip_status: i32,
+    name_color: String,
+    vip_subscript_url: String,
+    decoration_url: String,
+}
+
+fn parse_author_decor(author: &Value) -> AuthorDecor {
+    let pendant = first_str(&author["pendant"], &["image_enhance", "image"]);
+    let official = if author["official"].is_object() {
+        &author["official"]
+    } else {
+        &author["official_verify"]
+    };
+    let official_type = if official.is_object() && !official["type"].is_null() {
+        value_i64(&official["type"]) as i32
+    } else {
+        -1
+    };
+    let vip = &author["vip"];
+    let decoration = [
+        first_str(&author["decorate"], &["card_url", "big_card_url", "image"]),
+        first_str(&author["decoration_card"], &["card_url", "big_card_url", "image"]),
+        first_str(&author["decorate_card"], &["card_url", "big_card_url", "image"]),
+    ]
+    .into_iter()
+    .find(|u| !u.is_empty())
+    .unwrap_or("");
+    AuthorDecor {
+        pendant: normalize_url(pendant),
+        official_type,
+        official_desc: official["desc"].as_str().unwrap_or("").to_string(),
+        vip_type: value_i64(&vip["type"]) as i32,
+        vip_status: value_i64(&vip["status"]) as i32,
+        name_color: vip["nickname_color"].as_str().unwrap_or("").to_string(),
+        vip_subscript_url: normalize_url(
+            vip["avatar_subscript_url"].as_str().unwrap_or(""),
+        ),
+        decoration_url: normalize_url(decoration),
+    }
+}
+
+/// Action line under the author name. Prefer the API pub_action verbatim;
+/// otherwise derive from kind/labels (直播回放稿件单独标注).
+fn dynamic_action_text(author: &Value, kind: &str, labels: &[String], is_article: bool, live_room_id: i64) -> String {
+    let pub_action = author["pub_action"].as_str().unwrap_or("").trim();
+    if !pub_action.is_empty() {
+        return pub_action.to_string();
+    }
+    if labels.iter().any(|l| l.contains("直播回放")) {
+        return "投稿了直播回放".to_string();
+    }
+    match kind {
+        "av" => "投稿了视频".to_string(),
+        "article" => "投稿了文章".to_string(),
+        "live_rcmd" | "live" => "直播了".to_string(),
+        "forward" => "转发了动态".to_string(),
+        "pgc" => "更新了".to_string(),
+        "music" => "投稿了音频".to_string(),
+        _ if is_article => "投稿了文章".to_string(),
+        _ if live_room_id > 0 => "直播了".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Goods small card from module_dynamic.additional (ADDITIONAL_TYPE_GOODS).
+/// Returns (title, cover, price, jump_url); empty title = no card.
+fn parse_goods_card(dynamic: &Value) -> (String, String, String, String) {
+    let additional = &dynamic["additional"];
+    if !additional.is_object() {
+        return Default::default();
+    }
+    let ty = additional["type"].as_str().unwrap_or("");
+    if !ty.is_empty() && ty != "ADDITIONAL_TYPE_GOODS" {
+        return Default::default();
+    }
+    let goods = &additional["goods"];
+    let item = goods["items"]
+        .as_array()
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or_else(|| goods.clone());
+    if !item.is_object() {
+        return Default::default();
+    }
+    (
+        first_str(&item, &["title", "name", "goods_name"]).to_string(),
+        normalize_url(first_str(&item, &["cover", "image", "pic", "img"])),
+        first_str(&item, &["price_text", "price", "sale_price"]).to_string(),
+        normalize_url(first_str(&item, &["jump_url", "url", "link"])),
+    )
 }
 
 fn dynamic_desc_segments(desc: &Value) -> Vec<RichSegment> {
@@ -3257,6 +3482,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let mut video = None;
     let mut live_room_id = 0i64;
     let mut live_status = -1i32;
+    let mut live_online = 0i64;
 
     if major["archive"].is_object() {
         video = parse_dynamic_archive(&major["archive"], author);
@@ -3332,6 +3558,15 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             let info = &parsed["live_play_info"];
             live_room_id = value_i64(&info["room_id"]);
             live_status = live_status_of(info, &parsed);
+            live_online = [
+                value_i64(&info["online"]),
+                value_i64(&info["watched_show"]["num"]),
+                value_i64(&info["online_count"]),
+                value_i64(&parsed["online"]),
+            ]
+            .into_iter()
+            .find(|n| *n > 0)
+            .unwrap_or(0);
             if title.is_empty() {
                 title = info["title"].as_str().unwrap_or("").to_string();
             }
@@ -3422,6 +3657,19 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     }
     .to_string();
     let is_article = article.is_object() || kind == "article";
+    let decor = parse_author_decor(author);
+    let action_text = dynamic_action_text(author, &kind, &labels, is_article, live_room_id);
+    let (mut goods_title, mut goods_cover, mut goods_price, mut goods_jump_url) =
+        parse_goods_card(dynamic);
+    if goods_title.is_empty() {
+        // Fall back to a goods rich node in the body segments.
+        if let Some(seg) = segments.iter().find(|seg| seg.kind == "goods") {
+            goods_title = seg.text.clone();
+            goods_cover = seg.url.clone();
+            goods_price = seg.price.clone();
+            goods_jump_url = seg.jump_url.clone();
+        }
+    }
     let entry = DynamicItem {
         id_str: item["id_str"].as_str().unwrap_or("").to_string(),
         kind,
@@ -3451,6 +3699,20 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         article_summary,
         article_cover,
         article_view,
+        action_text,
+        author_pendant: decor.pendant,
+        author_official_type: decor.official_type,
+        author_official_desc: decor.official_desc,
+        author_vip_type: decor.vip_type,
+        author_vip_status: decor.vip_status,
+        author_name_color: decor.name_color,
+        author_vip_subscript_url: decor.vip_subscript_url,
+        decoration_url: decor.decoration_url,
+        live_online,
+        goods_title,
+        goods_cover,
+        goods_price,
+        goods_jump_url,
     };
     let has_content = entry.is_article
         || !entry.text.is_empty()
@@ -3458,7 +3720,8 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         || !entry.images.is_empty()
         || entry.video.is_some()
         || entry.forward.is_some()
-        || entry.live_room_id > 0;
+        || entry.live_room_id > 0
+        || !entry.goods_title.is_empty();
     if has_content {
         Some(entry)
     } else {
@@ -3605,6 +3868,7 @@ fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
             if live_status < 0 && u["is_live"].is_boolean() {
                 live_status = if u["is_live"].as_bool().unwrap_or(false) { 1 } else { 0 };
             }
+            let decor = parse_author_decor(u);
             Some(DynamicUp {
                 mid,
                 name: u["uname"].as_str().or_else(|| u["name"].as_str()).unwrap_or("").to_string(),
@@ -3613,6 +3877,10 @@ fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
                     || value_i64(&u["update_num"]) > 0,
                 live_status,
                 live_room_id,
+                pendant: decor.pendant,
+                official_type: decor.official_type,
+                vip_type: decor.vip_type,
+                vip_status: decor.vip_status,
             })
         })
         .collect()
@@ -3633,10 +3901,27 @@ fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     let items: Vec<VideoCard> = dynamics.iter().filter_map(|d| d.video.clone()).collect();
     let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
     let has_more = json["data"]["has_more"].as_bool().unwrap_or(false) && !offset.is_empty();
+    let up_list = parse_dynamic_up_list(json);
+    let live_up_count = {
+        let api = [
+            value_i64(&json["data"]["up_list"]["live_count"]),
+            value_i64(&json["data"]["up_list"]["live_num"]),
+            value_i64(&json["data"]["live_count"]),
+        ]
+        .into_iter()
+        .find(|n| *n > 0)
+        .unwrap_or(0);
+        if api > 0 {
+            api
+        } else {
+            up_list.iter().filter(|u| u.live_status == 1).count() as i64
+        }
+    };
     DynamicFeedPage {
         items,
         dynamics,
-        up_list: parse_dynamic_up_list(json),
+        up_list,
+        live_up_count,
         offset,
         has_more,
     }
@@ -4536,6 +4821,120 @@ mod tests {
         assert_eq!(dynamic_comment_target("av", "123", 456, 0), (456, 1));
         assert_eq!(dynamic_comment_target("article", "123", 0, 789), (789, 12));
         assert_eq!(dynamic_comment_target("draw", "987654321", 0, 0), (987654321, 17));
+    }
+
+    #[test]
+    fn dynamic_author_decor_action_and_goods_parse() {
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "",
+            "up_list": {"items": [
+                {"mid": 1, "uname": "直播UP", "face": "https://i0.hdslb.com/a.jpg",
+                 "has_update": true, "live_status": 1, "room_id": 42},
+                {"mid": 2, "uname": "未读UP", "face": "", "has_update": true, "live_status": 0}
+            ]},
+            "items": [{
+                "id_str": "100", "type": "DYNAMIC_TYPE_AV",
+                "modules": {
+                    "module_author": {
+                        "mid": 7, "name": "粉名UP", "face": "https://i0.hdslb.com/f.jpg",
+                        "pub_ts": 1700000000, "pub_time": "1小时前",
+                        "pendant": {"image": "https://i0.hdslb.com/p.png",
+                                    "image_enhance": "https://i0.hdslb.com/pe.png"},
+                        "official": {"type": 0, "desc": "知名UP主"},
+                        "vip": {"type": 2, "status": 1, "nickname_color": "#FB7299",
+                                "avatar_subscript_url": "https://i0.hdslb.com/vip.png"},
+                        "decorate_card": {"card_url": "https://i0.hdslb.com/card.png"}
+                    },
+                    "module_dynamic": {
+                        "desc": {"rich_text_nodes": [
+                            {"type": "RICH_TEXT_NODE_TYPE_TEXT", "orig_text": "新视频 "},
+                            {"type": "RICH_TEXT_NODE_TYPE_TOPIC", "orig_text": "#日常#", "rid": 55},
+                            {"type": "RICH_TEXT_NODE_TYPE_AT", "orig_text": "@好友", "rid": 8},
+                            {"type": "RICH_TEXT_NODE_TYPE_WEB", "orig_text": "链接",
+                             "jump_url": "https://example.com/x"}
+                        ]},
+                        "major": {"archive": {
+                            "bvid": "BV1xx", "aid": 9, "title": "标题",
+                            "cover": "https://i0.hdslb.com/c.jpg",
+                            "duration_text": "03:20",
+                            "stat": {"play": "1.2万", "danmaku": "345"}
+                        }},
+                        "additional": {"type": "ADDITIONAL_TYPE_GOODS", "goods": {"items": [{
+                            "title": "Toy小卡", "cover": "https://i0.hdslb.com/g.jpg",
+                            "price_text": "¥99", "jump_url": "https://mall.bilibili.com/x"
+                        }]}}
+                    },
+                    "module_stat": {"forward": {"count": 1}, "comment": {"count": 2},
+                                    "like": {"count": 3}}
+                }
+            }, {
+                "id_str": "101", "type": "DYNAMIC_TYPE_LIVE_RCMD",
+                "modules": {
+                    "module_author": {"mid": 3, "name": "主播", "face": "",
+                                      "pub_action": "直播了"},
+                    "module_dynamic": {"major": {"live_rcmd": {"content":
+                        "{\"live_play_info\":{\"room_id\":66,\"live_status\":1,\"title\":\"开播\",\"cover\":\"https://i0.hdslb.com/l.jpg\",\"online\":12345}}"}}},
+                    "module_stat": {}
+                }
+            }]
+        }}));
+        assert_eq!(feed.live_up_count, 1);
+        assert_eq!(feed.up_list.len(), 2);
+        let d = &feed.dynamics[0];
+        assert_eq!(d.action_text, "投稿了视频");
+        assert_eq!(d.author_pendant, "https://i0.hdslb.com/pe.png");
+        assert_eq!(d.author_official_type, 0);
+        assert_eq!(d.author_official_desc, "知名UP主");
+        assert_eq!(d.author_vip_type, 2);
+        assert_eq!(d.author_vip_status, 1);
+        assert_eq!(d.author_name_color, "#FB7299");
+        assert_eq!(d.author_vip_subscript_url, "https://i0.hdslb.com/vip.png");
+        assert_eq!(d.decoration_url, "https://i0.hdslb.com/card.png");
+        assert_eq!(d.goods_title, "Toy小卡");
+        assert_eq!(d.goods_price, "¥99");
+        assert_eq!(d.goods_jump_url, "https://mall.bilibili.com/x");
+        let kinds: Vec<&str> = d.segments.iter().map(|x| x.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["text", "topic", "at", "web"]);
+        assert_eq!(d.segments[1].rid, 55);
+        assert_eq!(d.segments[3].jump_url, "https://example.com/x");
+        let live = &feed.dynamics[1];
+        assert_eq!(live.action_text, "直播了");
+        assert_eq!(live.live_online, 12345);
+        assert_eq!(live.author_official_type, -1);
+        assert!(live.author_pendant.is_empty());
+    }
+
+    #[test]
+    fn dynamic_action_text_variants_and_goods_node_fallback() {
+        // pub_action wins verbatim; label/kind derivation otherwise.
+        let author = serde_json::json!({"pub_action": "投稿了直播回放"});
+        assert_eq!(dynamic_action_text(&author, "av", &[], false, 0), "投稿了直播回放");
+        assert_eq!(
+            dynamic_action_text(&serde_json::json!({}), "av",
+                                &["直播回放".to_string()], false, 0),
+            "投稿了直播回放");
+        assert_eq!(dynamic_action_text(&serde_json::json!({}), "article", &[], true, 0),
+                   "投稿了文章");
+        assert_eq!(dynamic_action_text(&serde_json::json!({}), "word", &[], false, 0), "");
+
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "200", "type": "DYNAMIC_TYPE_DRAW",
+                "modules": {
+                    "module_author": {"mid": 5, "name": "UP", "face": ""},
+                    "module_dynamic": {"desc": {"rich_text_nodes": [
+                        {"type": "RICH_TEXT_NODE_TYPE_GOODS", "orig_text": "手办",
+                         "goods": {"title": "手办", "cover": "https://i0.hdslb.com/h.jpg",
+                                   "price": "¥299", "jump_url": "https://mall.bilibili.com/h"}}
+                    ]}},
+                    "module_stat": {}
+                }
+            }]
+        }}));
+        let d = &feed.dynamics[0];
+        assert_eq!(d.goods_title, "手办");
+        assert_eq!(d.goods_price, "¥299");
+        assert_eq!(feed.live_up_count, 0);
     }
 
     fn extract_bvid_handles_utf8_cjk_and_emoji_without_panic() {
