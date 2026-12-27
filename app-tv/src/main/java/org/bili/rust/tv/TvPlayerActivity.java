@@ -223,7 +223,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     st.durationMs = durationMs;
                     st.playing = isPlaying;
                     st.danmakuEnabled = danmakuView.isDanmakuEnabled();
-                    st.qn = currentQn;
+                    st.qn = liveRoomId > 0 ? liveQn : currentQn;
+                    st.speed = currentSpeed;
+                    st.volume = currentVolumePercent();
+                    st.live = liveRoomId > 0;
                     repo.tvReceiverUpdateStatus(st);
                 }
                 if (miniProgressBar != null && durationMs > 0) {
@@ -302,6 +305,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
         currentOwnerMid = 0;
         currentOwnerName = "";
         updateChinMode(liveRoomId > 0);
+        if (miniProgressBar != null) {
+            miniProgressBar.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
+        }
         updateFollowBtnUi();
         if (btnTvLike != null) btnTvLike.setText("赞/三连");
         if (btnTvFav != null) btnTvFav.setText("收藏");
@@ -462,19 +468,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("切换直播画质")
                     .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        liveQn = qns[which];
-                        if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
-                        repo.getLivePlayUrl(liveRoomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-                            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                                if (isFinishing() || isDestroyed()) return;
-                                controller.playLiveStream(stream);
-                                Toast.makeText(TvPlayerActivity.this, "已切换直播画质：" + liveQnLabel(liveQn), Toast.LENGTH_SHORT).show();
-                            }
-                            @Override public void onError(String message) {
-                                if (isFinishing() || isDestroyed()) return;
-                                Toast.makeText(TvPlayerActivity.this, "切换失败：" + message, Toast.LENGTH_SHORT).show();
-                            }
-                        });
+                        switchLiveQn(qns[which]);
                         dialog.dismiss();
                     })
                     .setNegativeButton("取消", null)
@@ -485,22 +479,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
             @Override
             public void onQualitySelected(int qn, String desc) {
-                currentQn = qn;
-                btnTvQuality.setText(desc);
-                if (lastStream != null && lastStream.dashVideos != null) {
-                    boolean found = false;
-                    for (BiliModels.DashTrack t : lastStream.dashVideos) {
-                        if (t.id == qn) { found = true; break; }
-                    }
-                    if (found) {
-                        lastStream.quality = qn;
-                        controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
-                        Toast.makeText(TvPlayerActivity.this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                }
-                if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
-                Toast.makeText(TvPlayerActivity.this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                switchVodQn(qn, desc);
             }
             @Override
             public void onAudioSelected(int audioId, String desc) {
@@ -511,6 +490,69 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    /** Switch live quality (shared by the OSD sheet and the phone remote). */
+    private void switchLiveQn(int qn) {
+        if (liveRoomId <= 0 || qn <= 0) return;
+        liveQn = qn;
+        if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
+        repo.getLivePlayUrl(liveRoomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                if (isFinishing() || isDestroyed()) return;
+                controller.playLiveStream(stream);
+                Toast.makeText(TvPlayerActivity.this, "已切换直播画质：" + liveQnLabel(liveQn), Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TvPlayerActivity.this, "切换失败：" + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** Switch VOD quality (shared by the OSD sheet and the phone remote). */
+    private void switchVodQn(int qn, String desc) {
+        if (qn <= 0) return;
+        currentQn = qn;
+        if (btnTvQuality != null) btnTvQuality.setText(desc);
+        if (lastStream != null && lastStream.dashVideos != null) {
+            for (BiliModels.DashTrack t : lastStream.dashVideos) {
+                if (t.id == qn) {
+                    lastStream.quality = qn;
+                    controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
+                    controller.setSpeed(currentSpeed);
+                    Toast.makeText(this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+        }
+        if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
+        Toast.makeText(this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+    }
+
+    private int currentVolumePercent() {
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return -1;
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            if (max <= 0) return -1;
+            return Math.round(am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100f / max);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private void setVolumePercent(int percent) {
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int target = Math.round(Math.max(0, Math.min(100, percent)) * max / 100f);
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void toggleDanmaku() {
@@ -902,6 +944,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             case "play":
                 if (cmd.bvid != null && !cmd.bvid.isEmpty()) {
                     liveRoomId = 0;
+                    if (miniProgressBar != null) miniProgressBar.setVisibility(View.VISIBLE);
                     bvid = cmd.bvid;
                     currentCid = cmd.cid;
                     currentQn = cmd.qn > 0 ? cmd.qn : 80;
@@ -916,6 +959,30 @@ public final class TvPlayerActivity extends AppCompatActivity {
             case "seek": if (liveRoomId <= 0) controller.seekTo(cmd.posMs); break;
             case "seek_delta": if (liveRoomId <= 0) controller.seekBy(cmd.posMs); break;
             case "toggle_danmaku": toggleDanmaku(); break;
+            case "speed":
+                if (liveRoomId <= 0 && cmd.speed >= 0.25f && cmd.speed <= 3.0f) {
+                    currentSpeed = cmd.speed;
+                    prefs.setSavedSpeed(currentSpeed);
+                    controller.setSpeed(currentSpeed);
+                    if (btnTvSpeed != null) btnTvSpeed.setText("倍速：" + currentSpeed + "x");
+                    Toast.makeText(this, "倍速 " + currentSpeed + "x", Toast.LENGTH_SHORT).show();
+                }
+                break;
+            case "volume":
+                if (cmd.volume >= 0 && cmd.volume <= 100) {
+                    setVolumePercent(cmd.volume);
+                    Toast.makeText(this, "音量 " + cmd.volume + "%", Toast.LENGTH_SHORT).show();
+                }
+                break;
+            case "switch_qn":
+                if (cmd.qn > 0) {
+                    if (liveRoomId > 0) {
+                        switchLiveQn(cmd.qn);
+                    } else {
+                        switchVodQn(cmd.qn, QualitySheetDialog.defaultQnDesc(cmd.qn));
+                    }
+                }
+                break;
             case "stop": finish(); break;
         }
     }

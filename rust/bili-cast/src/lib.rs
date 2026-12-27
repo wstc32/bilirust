@@ -39,7 +39,8 @@ pub struct CastDevice {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CastCommand {
-    /// "play" | "pause" | "resume" | "seek" | "volume" | "toggle_danmaku" | "switch_qn" | "stop"
+    /// "play" | "pause" | "resume" | "seek" | "seek_delta" | "speed" | "volume" |
+    /// "toggle_danmaku" | "switch_qn" | "stop"
     pub cmd: String,
     #[serde(default)]
     pub bvid: String,
@@ -61,6 +62,24 @@ pub struct CastCommand {
     pub pin: String,
 }
 
+impl CastCommand {
+    /// Clamp remote-control values to sane ranges (protocol authority is
+    /// Rust; the TV UI only applies the already-validated command).
+    pub fn sanitized(mut self) -> Self {
+        if !self.speed.is_finite() || self.speed <= 0.0 {
+            self.speed = 1.0;
+        }
+        self.speed = self.speed.clamp(0.25, 3.0);
+        if self.volume > 100 {
+            self.volume = 100;
+        }
+        if self.qn < 0 {
+            self.qn = 0;
+        }
+        self
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -69,7 +88,7 @@ fn default_speed() -> f32 {
     1.0
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TvPlaybackStatus {
     pub playing: bool,
@@ -79,6 +98,35 @@ pub struct TvPlaybackStatus {
     pub duration_ms: i64,
     pub danmaku_enabled: bool,
     pub qn: i32,
+    /// Playback speed multiplier (1.0 = normal).
+    #[serde(default = "default_speed")]
+    pub speed: f32,
+    /// TV media volume as 0..=100 percent; -1 when unknown (older TV builds).
+    #[serde(default = "default_volume")]
+    pub volume: i32,
+    /// True when the TV is playing a live room (seek/speed do not apply).
+    pub live: bool,
+}
+
+fn default_volume() -> i32 {
+    -1
+}
+
+impl Default for TvPlaybackStatus {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            bvid: String::new(),
+            title: String::new(),
+            pos_ms: 0,
+            duration_ms: 0,
+            danmaku_enabled: true,
+            qn: 0,
+            speed: 1.0,
+            volume: -1,
+            live: false,
+        }
+    }
 }
 
 /// TV-side Cast Receiver runtime (UDP responder + HTTP JSON control server).
@@ -183,7 +231,7 @@ impl TvCastReceiver {
                                         serde_json::json!({"ok": false, "error": "invalid_pin"}).to_string(),
                                     )
                                 } else {
-                                    cmds_c.lock().await.push_back(cmd);
+                                    cmds_c.lock().await.push_back(cmd.sanitized());
                                     ("HTTP/1.1 200 OK", serde_json::json!({"ok": true}).to_string())
                                 }
                             }
@@ -688,6 +736,9 @@ mod tests {
                 duration_ms: 120000,
                 danmaku_enabled: true,
                 qn: 80,
+                speed: 1.5,
+                volume: 42,
+                live: false,
             })
             .await;
 
@@ -696,6 +747,9 @@ mod tests {
             .expect("fetch status");
         assert!(st.playing);
         assert_eq!(st.pos_ms, 20000);
+        assert_eq!(st.speed, 1.5);
+        assert_eq!(st.volume, 42);
+        assert!(!st.live);
 
         receiver.stop().await;
     }
@@ -853,5 +907,38 @@ mod tests {
         assert!(st.bvid.is_empty());
         assert_eq!(st.title, "Live Room");
         assert_eq!(st.qn, 10000);
+        // Older TV builds omit speed/volume/live: defaults must be safe.
+        assert_eq!(st.speed, 1.0);
+        assert_eq!(st.volume, -1);
+        assert!(!st.live);
+    }
+
+    #[test]
+    fn tv_playback_status_round_trips_speed_volume_live() {
+        let st: TvPlaybackStatus = serde_json::from_str(
+            r#"{"playing":true,"title":"V","pos_ms":1,"duration_ms":2,"danmaku_enabled":true,"qn":112,"speed":1.25,"volume":66,"live":true}"#,
+        )
+        .expect("status with remote fields");
+        assert_eq!(st.speed, 1.25);
+        assert_eq!(st.volume, 66);
+        assert!(st.live);
+        let cmd: CastCommand =
+            serde_json::from_str(r#"{"cmd":"speed","speed":2.0}"#).expect("speed cmd");
+        assert_eq!(cmd.cmd, "speed");
+        assert_eq!(cmd.speed, 2.0);
+    }
+
+    #[test]
+    fn cast_command_sanitized_clamps_remote_values() {
+        let cmd: CastCommand =
+            serde_json::from_str(r#"{"cmd":"volume","volume":999,"speed":99.0,"qn":-5}"#)
+                .expect("cmd");
+        let cmd = cmd.sanitized();
+        assert_eq!(cmd.volume, 100);
+        assert_eq!(cmd.speed, 3.0);
+        assert_eq!(cmd.qn, 0);
+        let bad: CastCommand =
+            serde_json::from_str(r#"{"cmd":"speed","speed":0.0}"#).expect("cmd");
+        assert_eq!(bad.sanitized().speed, 1.0);
     }
 }
