@@ -886,6 +886,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        refreshUnreadBadge();
+    }
+
     private void refreshUnreadBadge() {
         View bellBadge = findViewById(R.id.tv_bell_badge);
         View v = findViewById(R.id.tv_messages_label);
@@ -913,6 +918,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     ((TextView) v).setText("消息中心 (" + badge + ")");
                 } else {
                     ((TextView) v).setText("消息中心");
+                    if (bellBadge != null) bellBadge.setVisibility(View.GONE);
+                    View drawerBadge = findViewById(R.id.tv_drawer_msg_badge);
+                    if (drawerBadge != null) drawerBadge.setVisibility(View.GONE);
                 }
             }
             @Override public void onError(String message) {}

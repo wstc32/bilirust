@@ -88,9 +88,9 @@ public final class MessageCenterActivity extends AppCompatActivity {
         entries.setOrientation(LinearLayout.HORIZONTAL);
         entries.setPadding(dp(8), dp(6), dp(8), dp(10));
         replyDot = addEntry(entries, R.drawable.ic_line_chat, 0xFF2ECC71, "回复与@",
-                v -> MessageListActivity.launch(this, "reply_at", pendingOpen));
+                v -> { setDot(replyDot, 0); MessageListActivity.launch(this, "reply_at", pendingOpen); });
         likeDot = addEntry(entries, R.drawable.ic_line_thumb, 0xFFFB7299, "收到喜欢",
-                v -> MessageListActivity.launch(this, "like", pendingOpen));
+                v -> { setDot(likeDot, 0); MessageListActivity.launch(this, "like", pendingOpen); });
         fansDot = addEntry(entries, R.drawable.ic_line_person, 0xFF00A1D6, "新增粉丝",
                 v -> {
                     getSharedPreferences("msg_center", MODE_PRIVATE).edit()
@@ -134,10 +134,14 @@ public final class MessageCenterActivity extends AppCompatActivity {
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(color);
         ic.setBackground(bg);
-        col.addView(ic, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        FrameLayout iconWrap = new FrameLayout(this);
+        iconWrap.addView(ic, new FrameLayout.LayoutParams(dp(52), dp(52)));
+        col.addView(iconWrap, new LinearLayout.LayoutParams(dp(52), dp(52)));
         TextView lb = tv(label, 13f, ThemeHelper.textPrimary(this), false);
+        lb.setGravity(Gravity.CENTER);
         lb.setPadding(0, dp(6), 0, 0);
-        col.addView(lb);
+        col.addView(lb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         cell.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView dot = tv("", 10f, 0xFFFFFFFF, true);
@@ -151,13 +155,21 @@ public final class MessageCenterActivity extends AppCompatActivity {
         dot.setVisibility(View.GONE);
         FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dotLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        dotLp.setMarginStart(dp(44));
-        dotLp.topMargin = dp(4);
-        cell.addView(dot, dotLp);
+        dotLp.gravity = Gravity.TOP | Gravity.END;
+        dotLp.topMargin = dp(0);
+        dotLp.setMarginEnd(dp(0));
+        // dot anchored to the 52dp icon frame, same spot in every column
+        ((FrameLayout) col.getChildAt(0)).addView(dot, dotLp);
         parent.addView(cell, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         return dot;
+    }
+
+    private boolean firstLoad = true;
+    @Override protected void onResume() {
+        super.onResume();
+        if (!firstLoad) loadAll();
+        firstLoad = false;
     }
 
     private void loadAll() {
