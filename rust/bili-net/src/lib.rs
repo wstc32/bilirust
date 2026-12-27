@@ -542,6 +542,37 @@ pub struct LiveRoomInfo {
     pub like_count: i64,
     #[serde(default)]
     pub is_following: bool,
+    /// Room cover (room_info cover/user_cover/keyframe); empty = none.
+    #[serde(default)]
+    pub cover: String,
+    #[serde(default)]
+    pub parent_area_name: String,
+    /// Voice/chat hall （语音厅/交友）: no real video frame, seats + cover UI.
+    #[serde(default)]
+    pub is_voice: bool,
+    /// Mic seats when the payload carries them; empty = unknown (UI pads).
+    #[serde(default)]
+    pub seats: Vec<LiveSeat>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LiveSeat {
+    pub uid: i64,
+    pub uname: String,
+    pub face: String,
+    /// 心动值 when reported; 0 = hide (never fabricated).
+    #[serde(default)]
+    pub heart: i64,
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RelationInfo {
+    pub fid: i64,
+    /// 0 none, 1 followed-by, 2 following, 6 mutual.
+    pub attribute: i32,
+    pub following: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1797,37 +1828,7 @@ impl BiliClient {
             .json()
             .await?;
         check_api_code(&json)?;
-        let ri = &json["data"]["room_info"];
-        let base = &json["data"]["anchor_info"]["base_info"];
-        let rel = &json["data"]["anchor_info"]["relation_info"];
-        Ok(LiveRoomInfo {
-            room_id: ri["room_id"].as_i64().unwrap_or(room_id),
-            uid: ri["uid"].as_i64().unwrap_or(0),
-            title: ri["title"].as_str().unwrap_or("").to_string(),
-            area_name: ri["area_name"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .or_else(|| ri["parent_area_name"].as_str())
-                .unwrap_or("直播")
-                .to_string(),
-            online: ri["online"].as_i64().unwrap_or(0),
-            live_status: ri["live_status"].as_i64().unwrap_or(1) as i32,
-            uname: base["uname"].as_str().unwrap_or("").to_string(),
-            face: normalize_url(base["face"].as_str().unwrap_or("")),
-            fans: rel["attention"].as_i64().unwrap_or(0),
-            like_count: [
-                value_i64(&ri["like_info"]["total_likes"]),
-                value_i64(&ri["like_info"]["like_count"]),
-                value_i64(&ri["like_count"]),
-                value_i64(&json["data"]["like_info"]["total_likes"]),
-            ]
-            .into_iter()
-            .find(|n| *n > 0)
-            .unwrap_or(0),
-            is_following: rel["is_follow"].as_bool().unwrap_or(false)
-                || value_i64(&rel["is_follow"]) > 0
-                || value_i64(&rel["following"]) > 0,
-        })
+        Ok(parse_live_room_info(room_id, &json))
     }
 
     /// Fetch WBI-signed live danmaku WebSocket/TCP server info + auth token (getDanmuInfo).
@@ -2476,6 +2477,28 @@ impl BiliClient {
             )
             .await?;
         Ok(parse_space_videos(&json))
+    }
+
+    /// Authoritative follow state toward `fid` (x/relation attribute:
+    /// 2 = following, 6 = mutual; 0/1 = not following). Card/room
+    /// relation_info fields are unreliable, so UI sync prefers this.
+    pub async fn get_relation(&self, fid: i64) -> Result<RelationInfo, NetError> {
+        if fid <= 0 {
+            return Err(NetError::Invalid("fid 无效".into()));
+        }
+        let url = format!("https://api.bilibili.com/x/relation?fid={}", fid);
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .header(REFERER, format!("https://space.bilibili.com/{}", fid))
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(parse_relation(fid, &json))
     }
 
     /// Follow (act=1), unfollow (act=2), block (act=5), or unblock (act=6) a user.
@@ -3715,6 +3738,76 @@ fn is_ad_payload(item: &Value, modules: &Value, kind: &str) -> bool {
     badge.contains("广告") || badge.contains("推广")
 }
 
+/// Game-promo dynamic detection （去商业化）: explicit ADDITIONAL_TYPE_*GAME*,
+/// a promo card (additional/major.common) jumping to a game host, or a
+/// game-host link paired with promo CTA text （查看详情/立即下载/预约…).
+/// A plain user post merely mentioning a game, carrying a topic tag, or
+/// linking elsewhere is NOT filtered.
+fn is_game_promo_payload(item: &Value, modules: &Value, segments: &[RichSegment],
+                         title: &str, text: &str) -> bool {
+    fn is_game_url(u: &str) -> bool {
+        let low = u.to_ascii_lowercase();
+        low.contains("biligame.com")
+            || low.contains("game.bilibili.com")
+            || low.contains("g.bilibili.com/")
+            || low.contains("app.bilibili.com/game")
+    }
+    fn collect_strings(v: &Value, depth: usize, out: &mut Vec<String>) {
+        if depth > 4 || out.len() > 64 {
+            return;
+        }
+        match v {
+            Value::String(t) => out.push(t.clone()),
+            Value::Object(map) => {
+                for child in map.values() {
+                    collect_strings(child, depth + 1, out);
+                }
+            }
+            Value::Array(arr) => {
+                for child in arr.iter().take(16) {
+                    collect_strings(child, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let dynamic = &modules["module_dynamic"];
+    let additional = &dynamic["additional"];
+    let add_type = additional["type"].as_str().unwrap_or("").to_ascii_uppercase();
+    if add_type.contains("GAME") {
+        return true;
+    }
+    // Promo-card links (additional / major.common) to a game host.
+    let mut card_strings = Vec::new();
+    collect_strings(additional, 0, &mut card_strings);
+    collect_strings(&dynamic["major"]["common"], 0, &mut card_strings);
+    if card_strings.iter().any(|t| is_game_url(t)) {
+        return true;
+    }
+    // Body link to a game host + promo call-to-action.
+    let has_game_link = segments.iter().any(|seg| is_game_url(&seg.jump_url))
+        || is_game_url(text);
+    if !has_game_link {
+        return false;
+    }
+    let mut hay = String::new();
+    hay.push_str(title);
+    hay.push_str(text);
+    for t in &card_strings {
+        hay.push_str(t);
+    }
+    ["查看详情", "立即下载", "马上下载", "点击下载", "下载游戏", "立即预约",
+     "预约有奖", "马上预约", "立即体验", "点击预约"]
+        .iter()
+        .any(|cta| hay.contains(cta))
+        || truthy(&item["is_promotion"])
+        || truthy(&dynamic["is_promotion"])
+}
+
+fn truthy(x: &Value) -> bool {
+    x.as_bool().unwrap_or(false) || value_i64(x) > 0
+}
+
 /// Live status from a live_rcmd payload: 1=live, 0=ended, -1=unknown.
 fn live_status_of(info: &Value, root: &Value) -> i32 {
     for cand in [&info["live_status"], &info["status"], &root["live_status"], &root["status"]] {
@@ -4300,6 +4393,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         || labels.iter().any(|l| l.contains("付费") || l.contains("充电"))
         || forward.as_ref().map(|f| f.is_paid).unwrap_or(false);
     let is_ad = is_ad_payload(item, modules, &kind)
+        || is_game_promo_payload(item, modules, &segments, &title, &text)
         || forward.as_ref().map(|f| f.is_ad).unwrap_or(false);
     let decor = parse_author_decor(author);
     let action_text = dynamic_action_text(author, &kind, &labels, is_article, live_room_id);
@@ -4723,6 +4817,196 @@ pub fn parse_live_danmaku_event(json: &Value) -> Option<LiveDanmakuMsg> {
         });
     }
     None
+}
+
+/// Parse x/relation response: data.attribute 2/6 => following.
+pub fn parse_relation(fid: i64, json: &Value) -> RelationInfo {
+    let attribute = value_i64(&json["data"]["attribute"]) as i32;
+    RelationInfo {
+        fid,
+        attribute,
+        following: attribute == 2 || attribute == 6,
+    }
+}
+
+fn first_nonempty_str(cands: &[&Value]) -> String {
+    for v in cands {
+        if let Some(t) = v.as_str().filter(|t| !t.trim().is_empty()) {
+            return t.trim().to_string();
+        }
+    }
+    String::new()
+}
+
+/// Voice/chat hall detection, multi-path tolerant: area names （交友/语音）,
+/// explicit voice/chat markers in type fields, a voice/chat room node, or
+/// a non-empty mic-seat list. Numeric type codes are not guessed.
+fn detect_voice_room(data: &Value, ri: &Value, area: &str, parent: &str, seats: &[LiveSeat]) -> bool {
+    for name in [area, parent] {
+        if name.contains("交友") || name.contains("语音") {
+            return true;
+        }
+    }
+    if ri["title"].as_str().unwrap_or("").contains("语音厅") {
+        return true;
+    }
+    for key in ["voice_room", "chat_room", "voice_chat", "audio_room"] {
+        if data.get(key).map(|v| !v.is_null()).unwrap_or(false)
+            || ri.get(key).map(|v| !v.is_null()).unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    for key in ["live_type", "room_type", "special_type", "type", "biz_type"] {
+        for v in [&ri[key], &data[key]] {
+            if let Some(t) = v.as_str() {
+                let low = t.to_ascii_lowercase();
+                if low.contains("voice") || low.contains("audio") || low.contains("chat")
+                    || t.contains("语音") || t.contains("交友")
+                {
+                    return true;
+                }
+            }
+            let name = first_nonempty_str(&[&v["name"], &v["type_name"], &v["desc"]]);
+            if name.contains("语音") || name.contains("交友") {
+                return true;
+            }
+        }
+    }
+    !seats.is_empty()
+}
+
+fn parse_live_seat(v: &Value) -> Option<LiveSeat> {
+    let user = if v["user"].is_object() { &v["user"] } else { v };
+    let uid = [
+        value_i64(&user["uid"]),
+        value_i64(&user["mid"]),
+        value_i64(&user["user_id"]),
+        value_i64(&v["uid"]),
+    ]
+    .into_iter()
+    .find(|n| *n > 0)
+    .unwrap_or(0);
+    let uname = first_nonempty_str(&[
+        &user["uname"], &user["name"], &user["nickname"], &user["user_name"], &v["uname"],
+    ]);
+    if uid <= 0 && uname.is_empty() {
+        return None;
+    }
+    let face = normalize_url(&first_nonempty_str(&[
+        &user["face"], &user["avatar"], &user["head_url"], &v["face"],
+    ]));
+    let heart = [
+        value_i64(&v["heart"]),
+        value_i64(&v["heart_value"]),
+        value_i64(&v["like_count"]),
+        value_i64(&v["score"]),
+    ]
+    .into_iter()
+    .find(|n| *n > 0)
+    .unwrap_or(0);
+    let role = first_nonempty_str(&[&v["role"], &v["role_name"], &user["role"]]);
+    let is_admin = v["is_admin"].as_bool().unwrap_or(false)
+        || value_i64(&v["is_admin"]) > 0
+        || value_i64(&v["admin"]) > 0
+        || role.contains('管');
+    Some(LiveSeat { uid, uname, face, heart, is_admin })
+}
+
+/// Find mic seats under any seat/mic/voice/chat keyed array in the payload
+/// (depth-limited walk; first plausible list wins). Empty when absent —
+/// no verified seat endpoint exists in reference sources, so this stays
+/// tolerant parsing of getInfoByRoom rather than a guessed API.
+fn parse_live_seats(data: &Value) -> Vec<LiveSeat> {
+    fn walk(v: &Value, depth: usize, out: &mut Vec<LiveSeat>) {
+        if !out.is_empty() || depth > 4 {
+            return;
+        }
+        if let Some(obj) = v.as_object() {
+            for (k, val) in obj {
+                let lk = k.to_ascii_lowercase();
+                let hint = lk.contains("seat") || lk.contains("mic")
+                    || lk.contains("voice") || lk.contains("chat_room");
+                if hint {
+                    if let Some(arr) = val.as_array() {
+                        let seats: Vec<LiveSeat> =
+                            arr.iter().filter_map(parse_live_seat).collect();
+                        if !seats.is_empty() {
+                            *out = seats.into_iter().take(16).collect();
+                            return;
+                        }
+                    }
+                }
+            }
+            for val in obj.values() {
+                walk(val, depth + 1, out);
+                if !out.is_empty() {
+                    return;
+                }
+            }
+        } else if let Some(arr) = v.as_array() {
+            for val in arr.iter().take(8) {
+                walk(val, depth + 1, out);
+                if !out.is_empty() {
+                    return;
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(data, 0, &mut out);
+    out
+}
+
+/// Parse getInfoByRoom payload (extracted for unit tests).
+pub fn parse_live_room_info(room_id: i64, json: &Value) -> LiveRoomInfo {
+    let data = &json["data"];
+    let ri = &data["room_info"];
+    let base = &data["anchor_info"]["base_info"];
+    let rel = &data["anchor_info"]["relation_info"];
+    let area_name = first_nonempty_str(&[&ri["area_name"], &ri["parent_area_name"]]);
+    let parent_area_name = first_nonempty_str(&[&ri["parent_area_name"]]);
+    let seats = parse_live_seats(data);
+    let is_voice = detect_voice_room(
+        data,
+        ri,
+        &area_name,
+        &parent_area_name,
+        &seats,
+    );
+    LiveRoomInfo {
+        room_id: ri["room_id"].as_i64().unwrap_or(room_id),
+        uid: ri["uid"].as_i64().unwrap_or(0),
+        title: ri["title"].as_str().unwrap_or("").to_string(),
+        area_name: if area_name.is_empty() { "直播".to_string() } else { area_name },
+        online: ri["online"].as_i64().unwrap_or(0),
+        live_status: ri["live_status"].as_i64().unwrap_or(1) as i32,
+        uname: base["uname"].as_str().unwrap_or("").to_string(),
+        face: normalize_url(base["face"].as_str().unwrap_or("")),
+        fans: rel["attention"].as_i64().unwrap_or(0),
+        like_count: [
+            value_i64(&ri["like_info"]["total_likes"]),
+            value_i64(&ri["like_info"]["like_count"]),
+            value_i64(&ri["like_count"]),
+            value_i64(&data["like_info"]["total_likes"]),
+        ]
+        .into_iter()
+        .find(|n| *n > 0)
+        .unwrap_or(0),
+        is_following: rel["is_follow"].as_bool().unwrap_or(false)
+            || value_i64(&rel["is_follow"]) > 0
+            || value_i64(&rel["following"]) > 0,
+        cover: normalize_url(&first_nonempty_str(&[
+            &ri["cover"],
+            &ri["user_cover"],
+            &ri["keyframe"],
+            &ri["system_cover"],
+            &data["cover"],
+        ])),
+        parent_area_name,
+        is_voice,
+        seats,
+    }
 }
 
 fn parse_live_room_card(v: &Value) -> Option<LiveRoomCard> {
@@ -5782,6 +6066,126 @@ mod tests {
 
 
     #[test]
+    fn pure_text_word_dynamic_paragraphs_and_stat_kept() {
+        // 纯文字动态：no major/opus/images; body only in desc.paragraphs,
+        // stat row counts must survive for 转发/评论/点赞.
+        let page = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "77", "type": "DYNAMIC_TYPE_WORD",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"desc": {
+                        "text": "", "rich_text_nodes": [],
+                        "paragraphs": [
+                            {"para_type": 1, "text": {"nodes": [
+                                {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "第一段纯文字"}}]}},
+                            {"para_type": 1, "text": {"nodes": [
+                                {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "第二段继续"}}]}}
+                        ]}},
+                    "module_stat": {"forward": {"count": 3}, "comment": {"count": 4},
+                                    "like": {"count": 5}}
+                }
+            }, {
+                "id_str": "78", "type": "DYNAMIC_TYPE_WORD",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"desc": {"text": "只有 desc.text 的纯文字"}},
+                    "module_stat": {"forward": {"count": 0}, "comment": {"count": 0},
+                                    "like": {"count": 0}}
+                }
+            }]
+        }}));
+        let d = &page.dynamics;
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0].kind, "word");
+        assert_eq!(d[0].body_kind, "text_only");
+        assert_eq!(d[0].text, "第一段纯文字\n第二段继续");
+        assert!(d[0].images.is_empty() && d[0].video.is_none());
+        assert_eq!((d[0].forward_count, d[0].comment_count, d[0].like_count), (3, 4, 5));
+        assert_eq!(d[1].body_kind, "text_only");
+        assert_eq!(d[1].text, "只有 desc.text 的纯文字");
+    }
+
+    #[test]
+    fn game_promo_dynamic_filtered_normal_kept() {
+        let one = |v: serde_json::Value| {
+            parse_dynamic_feed_page(&serde_json::json!({"data": {
+                "has_more": false, "offset": "", "items": [v]}})).dynamics
+        };
+        // SCP-style game promo: opus title + big image + game additional card.
+        let promo = one(serde_json::json!({
+            "id_str": "1", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "推广号", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": "SCP 游戏开启预约 查看详情 #Toy#"},
+                    "major": {"opus": {"title": "SCP 游戏", "summary": {"text": "查看详情"},
+                        "pics": [{"url": "//p1.jpg", "width": 1200, "height": 675}]}},
+                    "additional": {"type": "ADDITIONAL_TYPE_COMMON",
+                        "common": {"title": "SCP 游戏", "button_text": "查看详情",
+                            "jump_url": "https://www.biligame.com/detail/?id=1"}}
+                },
+                "module_stat": {}
+            }
+        }));
+        assert!(promo[0].is_ad, "game promo card must be filtered");
+
+        // Explicit game additional type.
+        let promo2 = one(serde_json::json!({
+            "id_str": "2", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "x", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": "新游上线"},
+                    "major": {"draw": {"items": [{"src": "//p1.jpg", "width": 1, "height": 1}]}},
+                    "additional": {"type": "ADDITIONAL_TYPE_GAME", "game": {"title": "某游戏"}}
+                },
+                "module_stat": {}
+            }
+        }));
+        assert!(promo2[0].is_ad);
+
+        // Body game link + promo CTA.
+        let promo3 = one(serde_json::json!({
+            "id_str": "3", "type": "DYNAMIC_TYPE_WORD",
+            "modules": {
+                "module_author": {"name": "x", "mid": 1},
+                "module_dynamic": {"desc": {"text": "立即下载 https://game.bilibili.com/x"}},
+                "module_stat": {}
+            }
+        }));
+        assert!(promo3[0].is_ad);
+
+        // Normal 图文 with Toy topic + image: kept.
+        let normal = one(serde_json::json!({
+            "id_str": "4", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": "今天玩了 SCP 游戏，太吓人了 #Toy#"},
+                    "major": {"opus": {"title": "", "summary": {"text": "今天玩了 SCP 游戏，太吓人了 #Toy#"},
+                        "pics": [{"url": "//p1.jpg", "width": 800, "height": 600}]}}
+                },
+                "module_stat": {}
+            }
+        }));
+        assert!(!normal[0].is_ad);
+        assert_eq!(normal[0].body_kind, "text_image");
+
+        // Pure text with an ordinary link / game mention: kept.
+        let text_only = one(serde_json::json!({
+            "id_str": "5", "type": "DYNAMIC_TYPE_WORD",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {"desc": {"text": "攻略写好了 https://www.bilibili.com/read/cv1 游戏很好玩"}},
+                "module_stat": {}
+            }
+        }));
+        assert!(!text_only[0].is_ad);
+        assert_eq!(text_only[0].body_kind, "text_only");
+    }
+
+    #[test]
     fn opus_desc_and_summary_both_kept_unless_true_duplicate() {
         let mk = |desc: &str, summary: &str, title: &str| serde_json::json!({
             "id_str": "10", "type": "DYNAMIC_TYPE_DRAW",
@@ -6234,6 +6638,63 @@ mod tests {
         assert!(parse_live_danmaku_event(&serde_json::json!({
             "cmd": "SEND_GIFT", "data": {"giftName": "礼物"}
         })).is_none());
+    }
+
+    #[test]
+    fn relation_attribute_following_mapping() {
+        for (attr, want) in [(2, true), (6, true), (0, false), (1, false), (5, false)] {
+            let r = parse_relation(9, &serde_json::json!({"data": {"attribute": attr}}));
+            assert_eq!(r.following, want, "attribute={attr}");
+            assert_eq!(r.attribute, attr);
+        }
+        // String attribute + missing data tolerated.
+        assert!(parse_relation(9, &serde_json::json!({"data": {"attribute": "2"}})).following);
+        assert!(!parse_relation(9, &serde_json::json!({})).following);
+    }
+
+    #[test]
+    fn live_room_info_voice_cover_seats_tolerant() {
+        let voice = parse_live_room_info(207094, &serde_json::json!({"data": {
+            "room_info": {"room_id": 207094, "uid": 11, "title": "交友厅",
+                "area_name": "交友", "parent_area_name": "娱乐", "online": 19,
+                "live_status": 1, "user_cover": "//i0.hdslb.com/cover.jpg"},
+            "anchor_info": {"base_info": {"uname": "主播", "face": "//i0.hdslb.com/f.jpg"},
+                "relation_info": {"attention": 100, "is_follow": 1}},
+            "voice_room": {"mic_seats": [
+                {"uid": 21, "uname": "一麦", "face": "//i0.hdslb.com/a.jpg", "heart": 5, "is_admin": 1},
+                {"user": {"mid": 22, "name": "二麦", "avatar": "https://i0.hdslb.com/b.jpg"}},
+                {"uid": 0, "uname": ""}
+            ]}
+        }}));
+        assert!(voice.is_voice);
+        assert_eq!(voice.cover, "https://i0.hdslb.com/cover.jpg");
+        assert_eq!(voice.parent_area_name, "娱乐");
+        assert!(voice.is_following);
+        assert_eq!(voice.seats.len(), 2);
+        assert_eq!(voice.seats[0].heart, 5);
+        assert!(voice.seats[0].is_admin);
+        assert_eq!(voice.seats[1].uid, 22);
+
+        // Parent-area 语音 + keyframe cover fallback, no seats node.
+        let by_parent = parse_live_room_info(1, &serde_json::json!({"data": {
+            "room_info": {"room_id": 1, "uid": 2, "title": "唱歌",
+                "area_name": "唱见", "parent_area_name": "语音直播",
+                "keyframe": "https://i0.hdslb.com/k.jpg"},
+            "anchor_info": {"base_info": {"uname": "x", "face": ""}, "relation_info": {}}
+        }}));
+        assert!(by_parent.is_voice);
+        assert_eq!(by_parent.cover, "https://i0.hdslb.com/k.jpg");
+        assert!(by_parent.seats.is_empty());
+
+        // Ordinary room: not voice, numeric special_type not guessed.
+        let normal = parse_live_room_info(2, &serde_json::json!({"data": {
+            "room_info": {"room_id": 2, "uid": 3, "title": "游戏直播",
+                "area_name": "单机游戏", "parent_area_name": "游戏",
+                "special_type": 1, "cover": "https://i0.hdslb.com/c.jpg"},
+            "anchor_info": {"base_info": {"uname": "y", "face": ""}, "relation_info": {}}
+        }}));
+        assert!(!normal.is_voice);
+        assert!(!normal.is_following);
     }
 
     #[test]

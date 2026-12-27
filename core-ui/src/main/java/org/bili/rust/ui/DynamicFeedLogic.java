@@ -26,11 +26,12 @@ public final class DynamicFeedLogic {
         return count > 0 ? label + " " + FormatUtils.formatCount(count) : label;
     }
 
-    /** Long body gets the blue 全文 entry (feed truncates to ~4 lines). */
+    /** Long body gets the blue 全文 entry (feed truncates to 4 lines;
+     *  ~25 chars/line at feed width, so >100 chars already overflows). */
     public static boolean needsFullText(String text) {
         if (text == null) return false;
         String t = text.trim();
-        if (t.length() > 140) return true;
+        if (t.length() > 100) return true;
         int lines = 1;
         for (int i = 0; i < t.length(); i++) {
             if (t.charAt(i) == '\n' && ++lines > 4) return true;

@@ -16,17 +16,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.bili.rust.bridge.BiliModels;
-import org.bili.rust.bridge.BiliRepository;
 
-import java.util.List;
 
 /**
  * Official-style live room chrome: top bar (back, anchor avatar/name/likes,
- * follow heart, audience count, more-live), bottom bar (more menu, danmaku
+ * follow heart, audience count), bottom bar (more menu, danmaku
  * input + emote, like heart). No guard/anchor-icon, gift, ticket or
  * commerce cards. Rank chips stay hidden until a rank API is verified.
  */
@@ -52,6 +48,14 @@ public final class LiveRoomChrome {
     private final TextView likeBtn;
     private long likeCount;
     private boolean liked;
+    private final EditText input;
+    private View voiceOverlay;
+    private View backdrop;
+    private int bottomInsetPx;
+    private int[] chatOriginalPadding;
+    private android.graphics.drawable.Drawable inputOriginalBg;
+    private android.content.res.ColorStateList inputOriginalTextColor;
+    private android.content.res.ColorStateList inputOriginalHintColor;
     private ViewGroup chatOriginalParent;
     private int chatOriginalIndex = -1;
     private ViewGroup.LayoutParams chatOriginalLp;
@@ -64,6 +68,7 @@ public final class LiveRoomChrome {
         this.chatPane = chatPane;
         this.callbacks = callbacks;
         this.roomId = roomId;
+        this.input = input;
         Context ctx = activity;
 
         LinearLayout top = new LinearLayout(ctx);
@@ -114,13 +119,6 @@ public final class LiveRoomChrome {
         audience = label(ctx, "", 12f, 0xFFFFFFFF, false);
         audience.setPadding(dp(10), dp(6), dp(2), dp(6));
         top.addView(audience);
-
-        TextView moreLive = label(ctx, "更多直播", 12.5f, 0xFFFFFFFF, false);
-        IconHelper.compoundEnd(moreLive, R.drawable.ic_line_chevron_right, 0xFFFFFFFF, 15);
-        moreLive.setPadding(dp(6), dp(8), dp(2), dp(8));
-        moreLive.setClickable(true);
-        moreLive.setOnClickListener(v -> showMoreLive());
-        top.addView(moreLive);
 
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -201,12 +199,16 @@ public final class LiveRoomChrome {
     }
 
     /**
-     * Portrait stream: chat overlays the lower half of the full-height
-     * player with translucent bubbles. Landscape restores the pane below.
+     * Portrait stream / voice hall: chat overlays the lower part of the
+     * full-height player with translucent bubbles and the input pinned to
+     * the bottom safe area. Landscape restores the pane below / side.
      */
     public void setPortrait(boolean portrait, LiveChatAdapter adapter) {
         if (adapter != null) adapter.setOverlayMode(portrait);
-        if (chatPane == null || portrait == portraitOverlay) return;
+        if (chatPane == null || portrait == portraitOverlay) {
+            if (portrait) applyChatBottomInset();
+            return;
+        }
         portraitOverlay = portrait;
         if (portrait) {
             chatOriginalParent = (ViewGroup) chatPane.getParent();
@@ -215,19 +217,265 @@ public final class LiveRoomChrome {
                 chatOriginalLp = chatPane.getLayoutParams();
                 chatOriginalParent.removeView(chatPane);
             }
+            chatOriginalPadding = new int[]{chatPane.getPaddingLeft(), chatPane.getPaddingTop(),
+                    chatPane.getPaddingRight(), chatPane.getPaddingBottom()};
             int h = activity.getResources().getDisplayMetrics().heightPixels;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, (int) (h * 0.42f));
+                    ViewGroup.LayoutParams.MATCH_PARENT, (int) (h * 0.46f));
             lp.gravity = Gravity.BOTTOM;
             playerContainer.addView(chatPane, lp);
             if (playerContainer instanceof AspectRatioFrameLayout) {
                 ((AspectRatioFrameLayout) playerContainer).setMaxHeightPx(h);
             }
+            styleChatOverlay(true);
+            applyChatBottomInset();
         } else if (chatOriginalParent != null) {
+            styleChatOverlay(false);
+            if (chatOriginalPadding != null) {
+                chatPane.setPadding(chatOriginalPadding[0], chatOriginalPadding[1],
+                        chatOriginalPadding[2], chatOriginalPadding[3]);
+            }
             playerContainer.removeView(chatPane);
             int idx = Math.min(Math.max(0, chatOriginalIndex),
                     chatOriginalParent.getChildCount());
             chatOriginalParent.addView(chatPane, idx, chatOriginalLp);
+        }
+    }
+
+    private static boolean isDescendantOf(View view, View ancestor) {
+        View cur = view;
+        while (cur != null) {
+            if (cur == ancestor) return true;
+            android.view.ViewParent parent = cur.getParent();
+            cur = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    /** Navigation-bar inset so the input sits above the gesture bar. */
+    public void setBottomInset(int insetPx) {
+        bottomInsetPx = Math.max(0, insetPx);
+        if (portraitOverlay) applyChatBottomInset();
+    }
+
+    private void applyChatBottomInset() {
+        if (chatPane == null) return;
+        int base = chatOriginalPadding != null ? chatOriginalPadding[3] : 0;
+        chatPane.setPadding(chatPane.getPaddingLeft(), chatPane.getPaddingTop(),
+                chatPane.getPaddingRight(), base + bottomInsetPx);
+    }
+
+    /** Hide the chat header/divider and darken the input over video. */
+    private void styleChatOverlay(boolean overlay) {
+        if (chatPane instanceof ViewGroup) {
+            ViewGroup pane = (ViewGroup) chatPane;
+            // Keep the message list and the input bar; hide header/dividers.
+            // (Phone pane: header, divider, list, divider, input.
+            //  Tablet pane: list, divider, input.)
+            for (int i = 0; i < pane.getChildCount(); i++) {
+                View child = pane.getChildAt(i);
+                boolean keep = child instanceof androidx.recyclerview.widget.RecyclerView
+                        || (input != null && isDescendantOf(input, child));
+                if (!keep) {
+                    child.setVisibility(overlay ? View.GONE : View.VISIBLE);
+                }
+            }
+        }
+        if (input != null) {
+            if (overlay) {
+                if (inputOriginalBg == null) {
+                    inputOriginalBg = input.getBackground();
+                    inputOriginalTextColor = input.getTextColors();
+                    inputOriginalHintColor = input.getHintTextColors();
+                }
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setColor(0x66000000);
+                bg.setCornerRadius(dp(999));
+                input.setBackground(bg);
+                input.setTextColor(0xFFFFFFFF);
+                input.setHintTextColor(0xB3FFFFFF);
+            } else if (inputOriginalBg != null) {
+                input.setBackground(inputOriginalBg);
+                input.setTextColor(inputOriginalTextColor);
+                input.setHintTextColor(inputOriginalHintColor);
+            }
+        }
+    }
+
+    /**
+     * Cover backdrop behind the player for FIT letterboxing (co-stream /
+     * square streams that must not be cropped) and voice halls.
+     */
+    public void setBackdrop(String coverUrl) {
+        if (coverUrl == null || coverUrl.isEmpty()) {
+            if (backdrop != null) {
+                playerContainer.removeView(backdrop);
+                backdrop = null;
+            }
+            return;
+        }
+        if (backdrop == null) {
+            FrameLayout wrap = new FrameLayout(activity);
+            ImageView cover = new ImageView(activity);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            wrap.addView(cover, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            View scrim = new View(activity);
+            scrim.setBackgroundColor(0x59000000);
+            wrap.addView(scrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            wrap.setTag(cover);
+            backdrop = wrap;
+            // Above PlayerView (index 0), below danmaku/chrome/chat.
+            playerContainer.addView(backdrop, Math.min(1, playerContainer.getChildCount()),
+                    new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        ImageLoader.load((ImageView) backdrop.getTag(), coverUrl);
+    }
+
+    /**
+     * Voice hall: full-screen cover + anchor + 4x2 mic-seat grid (empty
+     * seats are "+" placeholders). Heart values only when reported.
+     * Chat bubbles/input overlay below via setPortrait(true).
+     */
+    public void showVoiceRoom(BiliModels.LiveRoomInfo info) {
+        hideVoiceRoom();
+        if (info == null) return;
+        Context ctx = activity;
+        FrameLayout root = new FrameLayout(ctx);
+        ImageView cover = new ImageView(ctx);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        String coverUrl = info.cover != null && !info.cover.isEmpty() ? info.cover : info.face;
+        if (coverUrl != null && !coverUrl.isEmpty()) ImageLoader.load(cover, coverUrl);
+        root.addView(cover, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View scrim = new View(ctx);
+        GradientDrawable grad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x73000000, 0x40000000, 0x99000000});
+        scrim.setBackground(grad);
+        root.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dp(16), dp(76), dp(16), 0);
+        root.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ImageView anchor = new ImageView(ctx);
+        anchor.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        anchor.setLayoutParams(new LinearLayout.LayoutParams(dp(84), dp(84)));
+        if (info.face != null && !info.face.isEmpty()) ImageLoader.loadCircle(anchor, info.face);
+        col.addView(anchor);
+        TextView anchorNameTv = label(ctx,
+                info.uname != null && !info.uname.isEmpty() ? info.uname : "主播",
+                16f, 0xFFFFFFFF, true);
+        anchorNameTv.setGravity(Gravity.CENTER);
+        anchorNameTv.setPadding(0, dp(8), 0, 0);
+        col.addView(anchorNameTv);
+        StringBuilder sub = new StringBuilder();
+        if (info.areaName != null && !info.areaName.isEmpty()) sub.append(info.areaName);
+        if (info.liveStatus == 1) {
+            if (sub.length() > 0) sub.append(" · ");
+            sub.append("直播中");
+        }
+        if (info.likeCount > 0) {
+            if (sub.length() > 0) sub.append(" · ");
+            sub.append(FormatUtils.formatCount(info.likeCount)).append("点赞");
+        }
+        if (sub.length() > 0) {
+            TextView subTv = label(ctx, sub.toString(), 12f, 0xCCFFFFFF, false);
+            subTv.setGravity(Gravity.CENTER);
+            subTv.setPadding(0, dp(4), 0, 0);
+            col.addView(subTv);
+        }
+        if (info.title != null && !info.title.isEmpty()) {
+            TextView titleTv = label(ctx, info.title, 13f, 0xE6FFFFFF, false);
+            titleTv.setGravity(Gravity.CENTER);
+            titleTv.setMaxLines(1);
+            titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            titleTv.setPadding(dp(24), dp(6), dp(24), 0);
+            col.addView(titleTv);
+        }
+
+        // 4 columns x 2 rows of mic seats.
+        java.util.List<BiliModels.LiveSeat> seats = info.seats;
+        for (int row = 0; row < 2; row++) {
+            LinearLayout rowView = new LinearLayout(ctx);
+            rowView.setOrientation(LinearLayout.HORIZONTAL);
+            rowView.setPadding(0, dp(row == 0 ? 22 : 14), 0, 0);
+            for (int c = 0; c < 4; c++) {
+                int idx = row * 4 + c;
+                BiliModels.LiveSeat seat = seats != null && idx < seats.size()
+                        ? seats.get(idx) : null;
+                // No seat data at all: anchor occupies the first seat.
+                boolean anchorSeat = seat == null && (seats == null || seats.isEmpty()) && idx == 0;
+                rowView.addView(seatCell(ctx, seat, anchorSeat, info, idx),
+                        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            col.addView(rowView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        voiceOverlay = root;
+        playerContainer.addView(root, Math.min(1, playerContainer.getChildCount()),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private View seatCell(Context ctx, BiliModels.LiveSeat seat, boolean anchorSeat,
+                          BiliModels.LiveRoomInfo info, int idx) {
+        LinearLayout cell = new LinearLayout(ctx);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        String face = seat != null ? seat.face : (anchorSeat ? info.face : "");
+        String name = seat != null && seat.uname != null && !seat.uname.isEmpty()
+                ? seat.uname : (anchorSeat ? info.uname : "");
+        if (face != null && !face.isEmpty()) {
+            ImageView avatar = new ImageView(ctx);
+            avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            ImageLoader.loadCircle(avatar, face);
+            cell.addView(avatar);
+        } else {
+            TextView plus = label(ctx, "+", 26f, 0xCCFFFFFF, false);
+            plus.setGravity(Gravity.CENTER);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(0x4DFFFFFF);
+            plus.setBackground(circle);
+            plus.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+            cell.addView(plus);
+        }
+        String labelText;
+        if (name != null && !name.isEmpty()) {
+            labelText = (seat != null && seat.isAdmin ? "管 " : "") + name;
+        } else {
+            labelText = (idx + 1) + "麦";
+        }
+        TextView nameTv = label(ctx, labelText, 11.5f, 0xFFFFFFFF, false);
+        nameTv.setGravity(Gravity.CENTER);
+        nameTv.setMaxLines(1);
+        nameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nameTv.setPadding(dp(2), dp(5), dp(2), 0);
+        cell.addView(nameTv);
+        if (seat != null && seat.heart > 0) {
+            TextView heartTv = label(ctx, "♥ " + FormatUtils.formatCount(seat.heart),
+                    11f, 0xFFFF9EBB, false);
+            heartTv.setGravity(Gravity.CENTER);
+            cell.addView(heartTv);
+        }
+        return cell;
+    }
+
+    public void hideVoiceRoom() {
+        if (voiceOverlay != null) {
+            playerContainer.removeView(voiceOverlay);
+            voiceOverlay = null;
         }
     }
 
@@ -260,36 +508,6 @@ public final class LiveRoomChrome {
                     }
                 })
                 .show();
-    }
-
-    private void showMoreLive() {
-        RecyclerView rv = new RecyclerView(activity);
-        rv.setLayoutManager(new LinearLayoutManager(activity));
-        LiveRoomAdapter adapter = new LiveRoomAdapter(room -> {
-            Intent i = new Intent(activity, activity.getClass());
-            i.putExtra("live_room_id", room.roomId);
-            i.putExtra("live_uname", room.uname);
-            i.putExtra("title", room.title);
-            activity.startActivity(i);
-            activity.finish();
-        }, false);
-        rv.setAdapter(adapter);
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("更多直播")
-                .setView(rv)
-                .setNegativeButton("关闭", null)
-                .create();
-        dialog.show();
-        BiliRepository.get(activity).getLiveRooms(1, 24,
-                new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
-                    @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
-                        adapter.setItems(data);
-                    }
-                    @Override public void onError(String message) {
-                        Toast.makeText(activity, "直播列表加载失败: " + message,
-                                Toast.LENGTH_SHORT).show();
-                    }
-                });
     }
 
     private TextView label(Context ctx, String s, float size, int color, boolean bold) {

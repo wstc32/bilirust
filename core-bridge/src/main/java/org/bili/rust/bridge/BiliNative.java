@@ -92,6 +92,7 @@ public final class BiliNative {
     public static native String nativeGetSubReplies(long aid, long root, int pn, int ps);
     public static native String nativeGetUserCard(long mid);
     public static native String nativeGetUserVideos(long mid, int pn, int ps);
+    public static native String nativeGetRelation(long fid);
     public static native String nativeModifyRelation(long fid, int act);
     public static native String nativeGetRelations(long mid, String kind, int pn, int ps);
     public static native String nativeGetUnreadCount();

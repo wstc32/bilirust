@@ -93,6 +93,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     /** True when the landscape fullscreen layout is currently shown. */
     private boolean isLandscapeFullscreen = false;
     private boolean isPortraitLive = false;
+    private boolean liveVoiceRoom = false;
+    private float liveAspect = 0f;
+    private String liveCoverUrl = "";
     private boolean isPortraitVideo = false;
     // Portrait sticky mini player (#1): expanded/mini heights in px.
     private int portraitExpandedHeightPx = 0;
@@ -207,6 +210,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             safeTop = t;
             safeRight = r;
             safeBottom = b;
+            if (liveChrome != null) liveChrome.setBottomInset(b);
             applyOrientationLayout();
         });
         // Edge-to-edge: lift the feed above the soft keyboard so the inline comment composer stays visible
@@ -239,6 +243,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         playerView = findViewById(R.id.player_view);
         danmakuView = findViewById(R.id.danmaku_view);
+        if (danmakuView != null) danmakuView.setLiveMode(liveRoomId > 0);
         heatmapView = findViewById(R.id.heatmap_view);
         miniProgressBar = findViewById(R.id.mini_progress_bar);
         if (miniProgressBar != null) {
@@ -359,14 +364,24 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
                 if (isFinishing() || isDestroyed()) return;
                 if (playerContainer != null && width > 0 && height > 0) {
+                    if (liveRoomId > 0) liveAspect = (float) width / (float) height;
+                    // Portrait/voice live fills the whole screen (no 0.60 cap
+                    // leaving black bars + white below-player area).
+                    boolean liveFull = liveRoomId > 0 && (isPortrait || liveVoiceRoom);
                     playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
-                            * (isPortrait ? (liveRoomId > 0 ? 0.60f : 0.82f) : 0.56f)));
+                            * (liveFull ? 1.0f : isPortrait ? 0.82f : 0.56f)));
                     playerContainer.setAspectRatio((float) width / (float) height);
                 }
-                if (liveRoomId > 0 && isPortrait != isPortraitLive) {
+                if (liveRoomId > 0 && !liveVoiceRoom && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
-                    if (liveChrome != null) liveChrome.setPortrait(isPortraitLive, liveChatAdapter);
+                    if (liveChrome != null) {
+                        liveChrome.setPortrait(isPortraitLive, liveChatAdapter);
+                        liveChrome.setBottomInset(safeBottom);
+                    }
                     if (isPortrait) requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    applyOrientationLayout();
+                } else if (liveRoomId > 0 && (liveVoiceRoom || isPortraitLive)) {
+                    // Aspect may change mid-stream （连线合成比例变化）: re-fit.
                     applyOrientationLayout();
                 } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
                     isPortraitVideo = isPortrait;
@@ -1232,11 +1247,38 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         if (uid <= 0) return;
         currentOwnerMid = uid;
         updateFollowButtonUi();
+        // x/relation attribute is authoritative; card.following is only a
+        // fallback when relation fails, and never un-follows a known true.
+        final boolean[] relationFailed = {false};
+        final Boolean[] cardFollowing = {null};
+        repo.getRelation(uid, new BiliRepository.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean following) {
+                if (isFinishing() || isDestroyed() || uid != currentOwnerMid) return;
+                isFollowingUp = Boolean.TRUE.equals(following);
+                if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                updateFollowButtonUi();
+            }
+            @Override
+            public void onError(String message) {
+                relationFailed[0] = true;
+                if (cardFollowing[0] != null && !isFinishing() && !isDestroyed()
+                        && uid == currentOwnerMid) {
+                    isFollowingUp = isFollowingUp || cardFollowing[0];
+                    if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                    updateFollowButtonUi();
+                }
+            }
+        });
         repo.getUserCard(uid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
             @Override
             public void onSuccess(BiliModels.UserCardInfo card) {
                 if (isFinishing() || isDestroyed() || card == null) return;
-                isFollowingUp = card.following;
+                cardFollowing[0] = card.following;
+                if (relationFailed[0] && uid == currentOwnerMid) {
+                    isFollowingUp = isFollowingUp || card.following;
+                    if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                }
                 if (card.name != null && !card.name.isEmpty()) {
                     currentOwnerName = card.name;
                     if (tvUpName != null) tvUpName.setText(card.name);
@@ -1406,10 +1448,49 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         currentLiveUname = uname != null ? uname : "";
         tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
         if (tvUpName != null && !currentLiveUname.isEmpty()) tvUpName.setText(currentLiveUname);
+        startLiveDanmakuStream();
+        // Room info first (voice-hall detection decides layout + whether a
+        // play-url failure is silent), then pull the stream either way.
+        final boolean[] playStarted = {false};
+        Runnable startPlay = () -> {
+            if (playStarted[0]) return;
+            playStarted[0] = true;
+            repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+                @Override
+                public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                    if (isFinishing() || isDestroyed()) return;
+                    lastLiveStream = stream;
+                    currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
+                    btnQuality.setText(liveQnLabel(currentLiveQn));
+                    if (!liveVoiceRoom && stream.isPortrait && !isPortraitLive) {
+                        isPortraitLive = true;
+                        if (liveChrome != null) {
+                            liveChrome.setPortrait(true, liveChatAdapter);
+                            liveChrome.setBottomInset(safeBottom);
+                        }
+                        requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                        applyOrientationLayout();
+                    }
+                    controller.playLiveStream(stream);
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (liveVoiceRoom) {
+                        // Voice hall: cover + seats + danmaku stay up, no error toast.
+                        android.util.Log.w("LiveRoom", "voice room play url failed: " + message);
+                        return;
+                    }
+                    Toast.makeText(PhonePlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        };
         repo.getLiveRoomInfo(liveRoomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveRoomInfo info) {
-                if (isFinishing() || isDestroyed() || info == null) return;
+                if (isFinishing() || isDestroyed() || info == null) {
+                    startPlay.run();
+                    return;
+                }
                 if (info.title != null && !info.title.isEmpty()) tvTitle.setText(info.title);
                 String anchor = (info.uname != null && !info.uname.isEmpty()) ? info.uname : currentLiveUname;
                 currentLiveUname = anchor;
@@ -1424,31 +1505,32 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 if (tvLiveChatBadge != null) {
                     tvLiveChatBadge.setText(info.liveStatus == 1 ? (info.areaName + " · 直播中") : "未开播");
                 }
-                if (info.isFollowing) isFollowingUp = true;
-                if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
-                if (info.uid > 0) syncFollowState(info.uid);
-            }
-            @Override public void onError(String message) {}
-        });
-        startLiveDanmakuStream();
-        repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override
-            public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                if (isFinishing() || isDestroyed()) return;
-                lastLiveStream = stream;
-                currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
-                btnQuality.setText(liveQnLabel(currentLiveQn));
-                if (stream.isPortrait && !isPortraitLive) {
-                    isPortraitLive = true;
-                    if (liveChrome != null) liveChrome.setPortrait(true, liveChatAdapter);
-                    requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-                    applyOrientationLayout();
+                if (info.isFollowing) {
+                    isFollowingUp = true;
+                    if (liveChrome != null) liveChrome.setFollowing(true);
+                    updateFollowButtonUi();
                 }
-                controller.playLiveStream(stream);
+                if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
+                liveCoverUrl = info.cover != null && !info.cover.isEmpty() ? info.cover : info.face;
+                liveVoiceRoom = info.isVoice;
+                if (liveChrome != null) {
+                    if (liveVoiceRoom) {
+                        liveChrome.setBackdrop(null);
+                        liveChrome.showVoiceRoom(info);
+                        liveChrome.setPortrait(true, liveChatAdapter);
+                        liveChrome.setBottomInset(safeBottom);
+                        requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    } else {
+                        liveChrome.hideVoiceRoom();
+                        liveChrome.setBackdrop(liveCoverUrl);
+                    }
+                }
+                applyOrientationLayout();
+                if (info.uid > 0) syncFollowState(info.uid);
+                startPlay.run();
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(PhonePlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_SHORT).show();
+                if (!isFinishing() && !isDestroyed()) startPlay.run();
             }
         });
     }
@@ -2324,6 +2406,31 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
     }
 
+    /** Portrait stream or voice hall in a portrait window: full-bleed. */
+    private boolean liveFullBleed(boolean land) {
+        return liveRoomId > 0 && !land && (isPortraitLive || liveVoiceRoom);
+    }
+
+    /**
+     * ZOOM-crop only when the stream aspect is close to the screen aspect;
+     * co-stream/square composites (aspect far from screen) must FIT over
+     * the cover backdrop instead of cropping the other seat away.
+     */
+    private boolean liveZoomCrop(int screenW, int screenH) {
+        if (liveVoiceRoom || liveAspect <= 0f || screenH <= 0) return false;
+        float screenAspect = (float) screenW / (float) screenH;
+        return liveAspect <= screenAspect * 1.35f;
+    }
+
+    private void restorePlayerViewSize() {
+        if (playerView == null) return;
+        android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+        playerView.setLayoutParams(lp);
+    }
+
     private void applyOrientationLayout() {
         if (rootView == null || playerContainer == null || belowPlayerContainer == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
@@ -2357,11 +2464,54 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(0, 0, 0, 0);
             btnFullscreen.setText("退出全屏");
+            restorePlayerViewSize();
             if (ctrl != null) {
                 ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 ctrl.hide(WindowInsetsCompat.Type.systemBars());
             }
+        } else if (liveFullBleed(land)) {
+            // 竖屏直播/语音厅满屏: player takes the whole window, chat
+            // bubbles + input overlay it, no below-player white area.
+            if (stickyLayout != null) stickyLayout.setCollapseEnabled(false);
+            if (playerContainer != null) playerContainer.setFixedHeightPx(0);
+            if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
+            if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(false);
+            if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
+            belowPlayerContainer.setVisibility(View.GONE);
+            playerContainer.setFullBleed(true);
+            playerContainer.setMaxHeightPx(h);
+            playerContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (liveZoomCrop(w, h)) {
+                restorePlayerViewSize();
+                playerView.setResizeMode(
+                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            } else {
+                // FIT over cover backdrop: shrink PlayerView to the stream
+                // box (centred) so the backdrop fills the rest, no crop.
+                playerView.setResizeMode(
+                        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                if (!liveVoiceRoom && liveAspect > 0f) {
+                    int boxH = Math.min(h, Math.round(w / liveAspect));
+                    android.widget.FrameLayout.LayoutParams plp =
+                            new android.widget.FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, boxH);
+                    plp.gravity = android.view.Gravity.CENTER;
+                    playerView.setLayoutParams(plp);
+                } else {
+                    restorePlayerViewSize();
+                }
+            }
+            rootView.setBackgroundColor(Color.BLACK);
+            rootView.setPadding(safeLeft, 0, safeRight, 0);
+            btnFullscreen.setText("全屏");
+            if (liveChrome != null) liveChrome.setBottomInset(safeBottom);
+            if (ctrl != null) {
+                ctrl.show(WindowInsetsCompat.Type.systemBars());
+                ctrl.setAppearanceLightStatusBars(false);
+            }
         } else {
+            restorePlayerViewSize();
             playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             float d = getResources().getDisplayMetrics().density;
             float heightDp = h / Math.max(1f, d);

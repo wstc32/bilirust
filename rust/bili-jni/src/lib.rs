@@ -1018,6 +1018,18 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUserVideos(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelation(
+    mut env: JNIEnv,
+    _class: JClass,
+    fid: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.get_relation(fid)) {
+        Ok(info) => ok_json(&mut env, &info),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeModifyRelation(
     mut env: JNIEnv,
     _class: JClass,

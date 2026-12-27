@@ -70,6 +70,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private boolean isFollowingUp = false;
     private org.bili.rust.ui.LiveRoomChrome liveChrome;
     private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
+    private boolean isPortraitLive = false;
+    private boolean liveVoiceRoom = false;
+    private boolean liveFullApplied = false;
+    private float liveAspect = 0f;
     private LinearLayout rootPane;
     private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
     private androidx.cardview.widget.CardView playerCard;
@@ -180,7 +184,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         rightSupportPane = findViewById(R.id.right_support_pane);
         DisplaySafeAreaHelper.listenSafeInsets(rootPane, (l, t, r, b) -> {
             safeLeft = l; safeTop = t; safeRight = r; safeBottom = b;
-            if (!isTabletFullscreen) rootPane.setPadding(l, t, r, b);
+            if (liveChrome != null) liveChrome.setBottomInset(b);
+            if (!isTabletFullscreen && !liveFullApplied) rootPane.setPadding(l, t, r, b);
         });
         // Edge-to-edge: lift the side pane above the soft keyboard so the inline comment composer stays visible
         ViewCompat.setOnApplyWindowInsetsListener(rightSupportPane, (v, insets) -> {
@@ -210,6 +215,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
         playerView = findViewById(R.id.player_view);
         danmakuView = findViewById(R.id.danmaku_view);
+        if (danmakuView != null) danmakuView.setLiveMode(liveRoomId > 0);
         heatmapView = findViewById(R.id.heatmap_view);
         miniProgressBar = findViewById(R.id.mini_progress_bar);
         if (miniProgressBar != null) {
@@ -365,10 +371,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
                 if (isFinishing() || isDestroyed()) return;
                 if (tabletPlayerContainer != null && width > 0 && height > 0) {
+                    if (liveRoomId > 0) {
+                        liveAspect = (float) width / (float) height;
+                        if (!liveVoiceRoom) isPortraitLive = isPortrait;
+                    }
+                    boolean liveFull = liveRoomId > 0 && (isPortrait || liveVoiceRoom);
                     tabletPlayerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
-                            * (isPortrait ? 0.82f : 0.62f)));
+                            * (liveFull ? 1.0f : isPortrait ? 0.82f : 0.62f)));
                     tabletPlayerContainer.setAspectRatio((float) width / (float) height);
                 }
+                if (liveRoomId > 0) applyLiveLayout();
             }
         });
 
@@ -439,9 +451,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         @Override public void onMiniWindow() { launchMiniWindow(); }
                         @Override public void onFullscreen() { setTabletFullscreen(!isTabletFullscreen); }
                     }, liveRoomId);
-            boolean portrait = getResources().getConfiguration().orientation
-                    == android.content.res.Configuration.ORIENTATION_PORTRAIT;
-            if (liveChrome != null) liveChrome.setPortrait(portrait, liveChatAdapter);
+            // Chat overlays only for portrait streams / voice halls;
+            // landscape streams keep the side pane (no crop, no black bars).
+            applyLiveLayout();
         }
         showRightTab(0);
 
@@ -522,7 +534,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 ctrl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
             }
         }
-        if (!full) applyResponsivePaneLayout();
+        if (!full) {
+            applyResponsivePaneLayout();
+            if (liveRoomId > 0) applyLiveLayout();
+        }
     }
 
     private void setupGestures() {
@@ -1236,11 +1251,37 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         if (uid <= 0) return;
         currentOwnerMid = uid;
         updateFollowButtonUi();
+        // x/relation authoritative; card only fallback (OR, never un-follow).
+        final boolean[] relationFailed = {false};
+        final Boolean[] cardFollowing = {null};
+        repo.getRelation(uid, new BiliRepository.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean following) {
+                if (isFinishing() || isDestroyed() || uid != currentOwnerMid) return;
+                isFollowingUp = Boolean.TRUE.equals(following);
+                if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                updateFollowButtonUi();
+            }
+            @Override
+            public void onError(String message) {
+                relationFailed[0] = true;
+                if (cardFollowing[0] != null && !isFinishing() && !isDestroyed()
+                        && uid == currentOwnerMid) {
+                    isFollowingUp = isFollowingUp || cardFollowing[0];
+                    if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                    updateFollowButtonUi();
+                }
+            }
+        });
         repo.getUserCard(uid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
             @Override
             public void onSuccess(BiliModels.UserCardInfo card) {
                 if (isFinishing() || isDestroyed() || card == null) return;
-                isFollowingUp = card.following;
+                cardFollowing[0] = card.following;
+                if (relationFailed[0] && uid == currentOwnerMid) {
+                    isFollowingUp = isFollowingUp || card.following;
+                    if (liveChrome != null) liveChrome.setFollowing(isFollowingUp);
+                }
                 if (card.name != null && !card.name.isEmpty()) {
                     currentOwnerName = card.name;
                     if (tvUpName != null) tvUpName.setText(card.name);
@@ -1411,10 +1452,39 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
         if (tvUpName != null && !currentLiveUname.isEmpty()) tvUpName.setText(currentLiveUname);
         tvDesc.setText("正在直播 · 房间 " + liveRoomId);
+        startLiveDanmakuStream();
+        final boolean[] playStarted = {false};
+        Runnable startPlay = () -> {
+            if (playStarted[0]) return;
+            playStarted[0] = true;
+            repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+                @Override
+                public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                    if (isFinishing() || isDestroyed()) return;
+                    lastLiveStream = stream;
+                    currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
+                    btnQuality.setText(liveQnLabel(currentLiveQn));
+                    if (!liveVoiceRoom && stream.isPortrait) isPortraitLive = true;
+                    applyLiveLayout();
+                    controller.playLiveStream(stream);
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (liveVoiceRoom) {
+                        android.util.Log.w("LiveRoom", "voice room play url failed: " + message);
+                        return;
+                    }
+                    Toast.makeText(TabletPlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        };
         repo.getLiveRoomInfo(liveRoomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveRoomInfo info) {
-                if (isFinishing() || isDestroyed() || info == null) return;
+                if (isFinishing() || isDestroyed() || info == null) {
+                    startPlay.run();
+                    return;
+                }
                 if (info.title != null && !info.title.isEmpty()) tvTitle.setText(info.title);
                 String anchor = (info.uname != null && !info.uname.isEmpty()) ? info.uname : currentLiveUname;
                 currentLiveUname = anchor;
@@ -1428,28 +1498,121 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         + FormatUtils.formatCount(info.fans) + "粉丝 · 房间 " + info.roomId);
                 tvDesc.setText("主播：" + anchor + "\n分区：" + info.areaName + "\n房间号：" + info.roomId
                         + "\n状态：" + (info.liveStatus == 1 ? "直播中" : "未开播"));
-                if (info.isFollowing) isFollowingUp = true;
+                if (info.isFollowing) {
+                    isFollowingUp = true;
+                    if (liveChrome != null) liveChrome.setFollowing(true);
+                    updateFollowButtonUi();
+                }
                 if (liveChrome != null) liveChrome.updateInfo(info, isFollowingUp);
+                liveVoiceRoom = info.isVoice;
+                if (liveChrome != null) {
+                    if (liveVoiceRoom) {
+                        liveChrome.setBackdrop(null);
+                        liveChrome.showVoiceRoom(info);
+                    } else {
+                        liveChrome.hideVoiceRoom();
+                        liveChrome.setBackdrop(info.cover != null && !info.cover.isEmpty()
+                                ? info.cover : info.face);
+                    }
+                }
+                applyLiveLayout();
                 if (info.uid > 0) syncFollowState(info.uid);
-            }
-            @Override public void onError(String message) {}
-        });
-        startLiveDanmakuStream();
-        repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override
-            public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                if (isFinishing() || isDestroyed()) return;
-                lastLiveStream = stream;
-                currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
-                btnQuality.setText(liveQnLabel(currentLiveQn));
-                playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
-                controller.playLiveStream(stream);
+                startPlay.run();
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TabletPlayerActivity.this, message, Toast.LENGTH_SHORT).show();
+                if (!isFinishing() && !isDestroyed()) startPlay.run();
             }
         });
+    }
+
+    /**
+     * Portrait stream / voice hall on a portrait window: full-bleed player
+     * with chat overlay (ZOOM only when aspect is close to the screen,
+     * otherwise FIT over the cover backdrop — co-stream composites are
+     * never cropped). Landscape streams keep the side pane.
+     */
+    private void applyLiveLayout() {
+        if (liveRoomId <= 0 || tabletPlayerContainer == null || isTabletFullscreen) return;
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        boolean portraitWindow = h >= w;
+        boolean full = portraitWindow && (isPortraitLive || liveVoiceRoom);
+        float d = getResources().getDisplayMetrics().density;
+        if (full) {
+            liveFullApplied = true;
+            if (rightSupportPane != null) rightSupportPane.setVisibility(View.GONE);
+            if (paneDivider != null) paneDivider.setVisibility(View.GONE);
+            if (tabletBelowVideo != null) tabletBelowVideo.setVisibility(View.GONE);
+            if (leftPrimaryInner != null) leftPrimaryInner.setPadding(0, 0, 0, 0);
+            if (playerCard != null) {
+                playerCard.setRadius(0f);
+                ViewGroup.LayoutParams clp = playerCard.getLayoutParams();
+                clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                playerCard.setLayoutParams(clp);
+            }
+            tabletPlayerContainer.setFullBleed(true);
+            tabletPlayerContainer.setMaxHeightPx(h);
+            ViewGroup.LayoutParams tlp = tabletPlayerContainer.getLayoutParams();
+            tlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            tabletPlayerContainer.setLayoutParams(tlp);
+            if (leftPrimaryPane != null) {
+                leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            if (rootPane != null) {
+                rootPane.setBackgroundColor(Color.BLACK);
+                rootPane.setPadding(safeLeft, 0, safeRight, 0);
+            }
+            float screenAspect = h > 0 ? (float) w / (float) h : 0f;
+            boolean zoom = !liveVoiceRoom && liveAspect > 0f
+                    && liveAspect <= screenAspect * 1.35f;
+            playerView.setResizeMode(zoom
+                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            if (!zoom && !liveVoiceRoom && liveAspect > 0f) {
+                int boxH = Math.min(h, Math.round(w / liveAspect));
+                android.widget.FrameLayout.LayoutParams plp =
+                        new android.widget.FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, boxH);
+                plp.gravity = android.view.Gravity.CENTER;
+                playerView.setLayoutParams(plp);
+            } else {
+                playerView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            if (liveChrome != null) {
+                liveChrome.setPortrait(true, liveChatAdapter);
+                liveChrome.setBottomInset(safeBottom);
+            }
+        } else if (liveFullApplied) {
+            liveFullApplied = false;
+            if (liveChrome != null) liveChrome.setPortrait(false, liveChatAdapter);
+            playerView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            if (rightSupportPane != null) rightSupportPane.setVisibility(View.VISIBLE);
+            if (paneDivider != null) paneDivider.setVisibility(View.VISIBLE);
+            if (tabletBelowVideo != null) tabletBelowVideo.setVisibility(View.VISIBLE);
+            int pad = (int) (10 * d);
+            if (leftPrimaryInner != null) leftPrimaryInner.setPadding(pad, pad, pad, pad);
+            if (playerCard != null) {
+                playerCard.setRadius(14f * d);
+                ViewGroup.LayoutParams clp = playerCard.getLayoutParams();
+                clp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                playerCard.setLayoutParams(clp);
+            }
+            tabletPlayerContainer.setFullBleed(false);
+            ViewGroup.LayoutParams tlp = tabletPlayerContainer.getLayoutParams();
+            tlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            tabletPlayerContainer.setLayoutParams(tlp);
+            if (rootPane != null) {
+                rootPane.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
+                        this, org.bili.rust.ui.R.color.yt_surface_root));
+                rootPane.setPadding(safeLeft, safeTop, safeRight, safeBottom);
+            }
+            applyResponsivePaneLayout();
+            showRightTab(0);
+        }
     }
 
     private void loadVideo() {
@@ -1870,7 +2033,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyResponsivePaneLayout();
+        if (liveRoomId > 0 && !isTabletFullscreen) {
+            applyLiveLayout();
+            if (!liveFullApplied) applyResponsivePaneLayout();
+        } else {
+            applyResponsivePaneLayout();
+        }
     }
 
     @Override

@@ -46,6 +46,8 @@ public final class DynamicFeedLogicTest {
     public void fullTextThreshold() {
         assertFalse(DynamicFeedLogic.needsFullText("短动态"));
         assertTrue(DynamicFeedLogic.needsFullText("长".repeat(141)));
+        assertTrue(DynamicFeedLogic.needsFullText("长".repeat(101)));
+        assertFalse(DynamicFeedLogic.needsFullText("长".repeat(90)));
         assertTrue(DynamicFeedLogic.needsFullText("a\nb\nc\nd\ne"));
     }
 

@@ -337,6 +337,20 @@ public final class BiliModels {
         public long fans;
         public long likeCount;
         public boolean isFollowing;
+        public String cover = "";
+        public String parentAreaName = "";
+        /** Voice/chat hall: cover + mic seats UI, no video frame. */
+        public boolean isVoice;
+        public final List<LiveSeat> seats = new ArrayList<>();
+    }
+
+    public static final class LiveSeat {
+        public long uid;
+        public String uname = "";
+        public String face = "";
+        /** 心动值 when reported; 0 = hide. */
+        public long heart;
+        public boolean isAdmin;
     }
 
     public static final class LiveDanmakuMsg {

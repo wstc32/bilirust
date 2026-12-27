@@ -321,6 +321,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void loadLive(long roomId) {
+        if (danmakuView != null) danmakuView.setLiveMode(true);
         if (btnTvPages != null) btnTvPages.setVisibility(View.GONE);
         if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
         repo.getLiveRoomInfo(roomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
@@ -613,11 +614,30 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void syncOwnerFollowState(long mid) {
         if (mid <= 0) return;
+        final boolean[] relationFailed = {false};
+        final Boolean[] cardFollowing = {null};
+        repo.getRelation(mid, new BiliRepository.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean following) {
+                if (isFinishing() || isDestroyed()) return;
+                isFollowing = Boolean.TRUE.equals(following);
+                updateFollowBtnUi();
+            }
+            @Override public void onError(String message) {
+                relationFailed[0] = true;
+                if (cardFollowing[0] != null && !isFinishing() && !isDestroyed()) {
+                    isFollowing = isFollowing || cardFollowing[0];
+                    updateFollowBtnUi();
+                }
+            }
+        });
         repo.getUserCard(mid, new BiliRepository.Callback<BiliModels.UserCardInfo>() {
             @Override public void onSuccess(BiliModels.UserCardInfo card) {
                 if (isFinishing() || isDestroyed() || card == null) return;
-                isFollowing = card.following;
-                updateFollowBtnUi();
+                cardFollowing[0] = card.following;
+                if (relationFailed[0]) {
+                    isFollowing = isFollowing || card.following;
+                    updateFollowBtnUi();
+                }
             }
             @Override public void onError(String message) {}
         });

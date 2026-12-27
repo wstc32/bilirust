@@ -56,6 +56,10 @@ public final class DanmakuOverlayView extends View {
     private float playbackSpeed = 1.0f;
 
     private boolean enabled = true;
+    // Live rooms: danmaku is wall-clock driven, never gated on the video
+    // timeline (buffering / audio-only voice rooms froze it before).
+    private boolean liveMode = false;
+    private long liveEpochUptimeMs = 0L;
     private float textScale = 1.0f;
     private float speedFactor = 1.0f;
     private float safeZoneRatio = 0.72f;
@@ -230,12 +234,29 @@ public final class DanmakuOverlayView extends View {
         selfSentIds.add(item.id);
 
         List<BiliModels.DanmakuItem> updated = new ArrayList<>(items.size() + 1);
-        updated.addAll(items);
+        // Bound live growth: drop items long past their scroll window.
+        int from = liveMode ? Math.max(0, items.size() - 240) : 0;
+        updated.addAll(items.subList(from, items.size()));
         updated.add(item);
         updated.sort(Comparator.comparingInt(a -> a.progressMs));
         this.items = updated;
         if (!enabled) setDanmakuEnabled(true);
         postInvalidateOnAnimation();
+    }
+
+    public void setLiveMode(boolean live) {
+        if (liveMode == live) return;
+        liveMode = live;
+        if (live) {
+            liveEpochUptimeMs = SystemClock.uptimeMillis();
+            items = Collections.emptyList();
+            assignedTracks.clear();
+            postInvalidateOnAnimation();
+        }
+    }
+
+    public boolean isLiveMode() {
+        return liveMode;
     }
 
     public void setDanmakuEnabled(boolean enabled) {
@@ -278,6 +299,10 @@ public final class DanmakuOverlayView extends View {
     }
 
     public void syncClock(long posMs, boolean isPlaying, float speed) {
+        if (liveMode) {
+            if (enabled && !items.isEmpty()) postInvalidateOnAnimation();
+            return;
+        }
         long now = SystemClock.uptimeMillis();
         long prev = getInterpolatedPositionMs();
         // Avoid tiny clock jitter when playing smoothly; snap immediately on seek or pause
@@ -293,6 +318,9 @@ public final class DanmakuOverlayView extends View {
     }
 
     private long getInterpolatedPositionMs() {
+        if (liveMode) {
+            return Math.max(0L, SystemClock.uptimeMillis() - liveEpochUptimeMs);
+        }
         if (!playing || anchorUptimeMs <= 0) return anchorPosMs;
         long delta = Math.max(0L, SystemClock.uptimeMillis() - anchorUptimeMs);
         return anchorPosMs + Math.round(delta * playbackSpeed);
@@ -409,8 +437,10 @@ public final class DanmakuOverlayView extends View {
             maskPaint.setXfermode(null);
             canvas.restoreToCount(layerSave);
         }
-        // Keep driving smooth 60/120fps animation while playing
-        if (playing) {
+        // Keep driving smooth 60/120fps animation while playing; in live
+        // mode keep going while recent danmaku is still on screen.
+        if (playing || (liveMode && !items.isEmpty()
+                && curPosMs - items.get(items.size() - 1).progressMs < scrollDur + 500L)) {
             postInvalidateOnAnimation();
         }
     }

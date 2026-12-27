@@ -87,4 +87,23 @@ public final class BiliRepositoryParseTest {
         BiliRepository.parseDashArray(null, out);
         assertTrue(out.isEmpty());
     }
+
+    @Test
+    public void parseLiveRoomInfo_voiceCoverSeats() throws Exception {
+        String raw = "{\"room_id\":207094,\"uid\":11,\"title\":\"厅\",\"area_name\":\"交友\","
+                + "\"parent_area_name\":\"娱乐\",\"online\":19,\"live_status\":1,"
+                + "\"uname\":\"主播\",\"face\":\"https://i0/f.jpg\",\"fans\":100,"
+                + "\"like_count\":81,\"is_following\":true,"
+                + "\"cover\":\"https://i0/cover.jpg\",\"is_voice\":true,"
+                + "\"seats\":[{\"uid\":21,\"uname\":\"一麦\",\"face\":\"https://i0/a.jpg\","
+                + "\"heart\":5,\"is_admin\":true}]}";
+        BiliModels.LiveRoomInfo info =
+                BiliRepository.parseLiveRoomInfo(new org.json.JSONObject(raw));
+        assertTrue(info.isVoice);
+        assertTrue(info.isFollowing);
+        assertEquals("https://i0/cover.jpg", info.cover);
+        assertEquals(1, info.seats.size());
+        assertEquals(5, info.seats.get(0).heart);
+        assertTrue(info.seats.get(0).isAdmin);
+    }
 }

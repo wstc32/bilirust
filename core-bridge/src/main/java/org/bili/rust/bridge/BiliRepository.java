@@ -513,6 +513,14 @@ public final class BiliRepository {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetUserVideos(mid, pn, ps))), cb);
     }
 
+    /** Authoritative follow state (x/relation attribute 2/6). */
+    public void getRelation(long fid, Callback<Boolean> cb) {
+        runAsync(() -> {
+            JSONObject o = (JSONObject) unwrapData(BiliNative.nativeGetRelation(fid));
+            return o != null && o.optBoolean("following", false);
+        }, cb);
+    }
+
     public void modifyRelation(long fid, int act, Callback<Boolean> cb) {
         runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeModifyRelation(fid, act))), cb);
     }
@@ -1201,7 +1209,7 @@ public final class BiliRepository {
         return d;
     }
 
-    private static BiliModels.LiveRoomInfo parseLiveRoomInfo(JSONObject o) {
+    static BiliModels.LiveRoomInfo parseLiveRoomInfo(JSONObject o) {
         BiliModels.LiveRoomInfo info = new BiliModels.LiveRoomInfo();
         info.roomId = o.optLong("room_id");
         info.uid = o.optLong("uid");
@@ -1214,6 +1222,23 @@ public final class BiliRepository {
         info.fans = o.optLong("fans");
         info.likeCount = o.optLong("like_count");
         info.isFollowing = o.optBoolean("is_following", false);
+        info.cover = o.optString("cover", "");
+        info.parentAreaName = o.optString("parent_area_name", "");
+        info.isVoice = o.optBoolean("is_voice", false);
+        JSONArray seats = o.optJSONArray("seats");
+        if (seats != null) {
+            for (int i = 0; i < seats.length(); i++) {
+                JSONObject so = seats.optJSONObject(i);
+                if (so == null) continue;
+                BiliModels.LiveSeat seat = new BiliModels.LiveSeat();
+                seat.uid = so.optLong("uid");
+                seat.uname = so.optString("uname", "");
+                seat.face = so.optString("face", "");
+                seat.heart = so.optLong("heart");
+                seat.isAdmin = so.optBoolean("is_admin", false);
+                info.seats.add(seat);
+            }
+        }
         return info;
     }
 
