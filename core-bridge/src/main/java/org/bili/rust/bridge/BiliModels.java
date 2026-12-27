@@ -380,6 +380,8 @@ public final class BiliModels {
         public long dynamicCount;
         public long following;
         public long follower;
+        public double bcoin;
+        public boolean seniorMember;
     }
 
     public static final class QrPollResult {

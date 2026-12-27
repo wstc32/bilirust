@@ -698,7 +698,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             if (currentAid <= 0) return;
             BiliModels.AccountSession s = repo.getSavedSession();
             if (s == null || s.mid <= 0) {
-                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                     if (ns != null && ns.mid > 0) btnFav.performClick();
                 });
                 return;
@@ -862,7 +862,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             BiliModels.AccountSession s = repo.getSavedSession();
             if (s == null || s.mid <= 0) {
                 Toast.makeText(this, "请先登录后一键三连", Toast.LENGTH_SHORT).show();
-                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                     if (ns != null && ns.mid > 0) btnLike.performLongClick();
                 });
                 return true;
@@ -1076,7 +1076,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发送弹幕", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) openSendDanmakuDialog();
             });
             return;
@@ -1256,7 +1256,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先登录后关注 UP 主", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) toggleFollowUp();
             });
             return;
@@ -1310,7 +1310,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             if (s == null || s.mid <= 0) {
                 input.clearFocus();
                 Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
-                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                     if (ns != null && ns.mid > 0) {
                         input.setHint("发一条友善的直播弹幕...");
                         input.requestFocus();
@@ -1325,7 +1325,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) sendLiveDanmakuText(text, onSent);
             });
             return;
@@ -1357,7 +1357,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) openSendLiveDanmakuDialog();
             });
             return;
@@ -1684,7 +1684,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             return;
         }
         if (!isLoggedInForComments()) {
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0 && currentAid > 0) loadReplies(currentAid, "", false);
             });
             return;
@@ -1748,7 +1748,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0 && currentAid > 0) {
                     loadReplies(currentAid, "", false);
                 }
@@ -1774,7 +1774,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
-            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            org.bili.rust.ui.AuthHubDialog.showTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0 && currentAid > 0) {
                     loadReplies(currentAid, "", false);
                     submitReplyFromComposer();

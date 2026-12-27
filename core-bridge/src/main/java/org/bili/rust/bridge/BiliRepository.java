@@ -136,6 +136,8 @@ public final class BiliRepository {
             obj.put("dynamic_count", session.dynamicCount);
             obj.put("following", session.following);
             obj.put("follower", session.follower);
+            obj.put("bcoin", session.bcoin);
+            obj.put("senior_member", session.seniorMember);
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
@@ -750,6 +752,8 @@ public final class BiliRepository {
         s.dynamicCount = o.optLong("dynamic_count", 0);
         s.following = o.optLong("following", 0);
         s.follower = o.optLong("follower", 0);
+        s.bcoin = o.optDouble("bcoin", 0.0);
+        s.seniorMember = o.optBoolean("senior_member", false);
         return s;
     }
 

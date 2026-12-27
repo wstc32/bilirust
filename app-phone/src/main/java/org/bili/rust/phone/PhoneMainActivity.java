@@ -459,7 +459,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void openAuthHub() {
-        AuthHubDialog.showPhoneTabletAuth(this, s -> {
+        AuthHubDialog.showPhoneAuth(this, s -> {
             refreshAccountUi();
             updateModeToggleUi();
             reloadCurrentTab();
@@ -727,7 +727,37 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void setupMinePanel() {
-        btnQrLogin.setOnClickListener(v -> openAuthHub());
+        btnQrLogin.setOnClickListener(v -> {
+            BiliModels.AccountSession sess = repo.getSavedSession();
+            if (sess != null && sess.mid > 0) {
+                org.bili.rust.ui.UpSpaceDialog.show(this, sess.mid, sess.uname, sess.face,
+                        card -> openPlayer(card));
+            } else {
+                openAuthHub();
+            }
+        });
+        View mineCast = findViewById(R.id.btn_mine_cast);
+        if (mineCast != null) mineCast.setOnClickListener(v ->
+                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+        View mineScan = findViewById(R.id.btn_mine_scan);
+        if (mineScan != null) mineScan.setOnClickListener(v ->
+                org.bili.rust.ui.ScanQrActivity.launch(this));
+        View mineTheme = findViewById(R.id.btn_mine_theme);
+        if (mineTheme != null) mineTheme.setOnClickListener(v ->
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); }, false));
+        View mineNight = findViewById(R.id.btn_mine_night);
+        if (mineNight != null) mineNight.setOnClickListener(v -> {
+            UiPrefs prefs = UiPrefs.get(this);
+            int next = prefs.getThemeMode() == ThemeHelper.MODE_NIGHT
+                    ? ThemeHelper.MODE_DAYLIGHT : ThemeHelper.MODE_NIGHT;
+            prefs.setThemeMode(next);
+            ThemeHelper.applyMode(next);
+            Toast.makeText(this, next == ThemeHelper.MODE_NIGHT
+                    ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
+        });
+        View mineEdit = findViewById(R.id.btn_mine_edit);
+        if (mineEdit != null) mineEdit.setOnClickListener(v -> openAuthHub());
         findViewById(R.id.card_account).setOnClickListener(v -> openAuthHub());
         findViewById(R.id.btn_open_settings).setOnClickListener(v ->
                 SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
@@ -902,7 +932,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
-            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            AuthHubDialog.showPhoneAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeToggleUi();
                 if (ns != null && ns.mid > 0) openMineSublist(title, loader);
@@ -928,7 +958,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先登录后查看我的收藏", Toast.LENGTH_SHORT).show();
-            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            AuthHubDialog.showPhoneAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeToggleUi();
                 if (ns != null && ns.mid > 0) loadFavFoldersAndOpen();
@@ -970,15 +1000,18 @@ public final class PhoneMainActivity extends AppCompatActivity {
             tvAccountInfo.setText(name);
             if (tvMineLevel != null) {
                 tvMineLevel.setVisibility(View.VISIBLE);
-                tvMineLevel.setText("LV" + s.level);
+                tvMineLevel.setText("LV" + s.level + " 试炼");
                 int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
                 tvMineLevel.setTextColor(lvColor);
             }
+            View senior = findViewById(R.id.tv_mine_senior);
+            if (senior != null) senior.setVisibility(s.seniorMember ? View.VISIBLE : View.GONE);
             if (repo.isIncognito()) {
-                tvCoreVersion.setText("无痕浏览已开启 · 硬币 " + formatCoins(s.coins));
+                tvCoreVersion.setText("无痕浏览已开启 · B币 " + formatCoins(s.bcoin)
+                        + " · 硬币 " + formatCoins(s.coins));
             } else {
-                long nextExp = s.nextExp > 0 ? s.nextExp : s.currentExp;
-                tvCoreVersion.setText("硬币 " + formatCoins(s.coins) + "   经验 " + s.currentExp + "/" + nextExp);
+                tvCoreVersion.setText("B币 " + formatCoins(s.bcoin)
+                        + "   硬币 " + formatCoins(s.coins));
             }
             if (pbMineExp != null) {
                 pbMineExp.setVisibility(View.VISIBLE);
@@ -990,7 +1023,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (tvStatDynamic != null) tvStatDynamic.setText(String.valueOf(s.dynamicCount));
             if (tvStatFollowing != null) tvStatFollowing.setText(String.valueOf(s.following));
             if (tvStatFollower != null) tvStatFollower.setText(String.valueOf(s.follower));
-            btnQrLogin.setText("账号");
+            btnQrLogin.setText("空间 ›");
             if (s.face != null && !s.face.isEmpty()) {
                 ivTopAvatar.setVisibility(View.VISIBLE);
                 tvTopAvatar.setVisibility(View.GONE);
@@ -1094,7 +1127,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                 Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
-                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                AuthHubDialog.showPhoneAuth(this, s -> {
                     refreshAccountUi();
                     updateModeToggleUi();
                     reloadCurrentTab();

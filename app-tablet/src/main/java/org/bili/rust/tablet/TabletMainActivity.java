@@ -275,7 +275,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                         () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); }, false));
         View sideAccount = findViewById(R.id.side_account);
         if (sideAccount != null) sideAccount.setOnClickListener(v ->
-                AuthHubDialog.showPhoneTabletAuth(this, sess -> {
+                AuthHubDialog.showTabletAuth(this, sess -> {
                     refreshAccountUi();
                     updateModeUi();
                     reloadCurrent();
@@ -296,9 +296,34 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
+        View tabletMineCast = findViewById(R.id.btn_tablet_mine_cast);
+        if (tabletMineCast != null) tabletMineCast.setOnClickListener(v ->
+                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+        View tabletMineTheme = findViewById(R.id.btn_tablet_mine_theme);
+        if (tabletMineTheme != null) tabletMineTheme.setOnClickListener(v ->
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); }, false));
+        View tabletMineNight = findViewById(R.id.btn_tablet_mine_night);
+        if (tabletMineNight != null) tabletMineNight.setOnClickListener(v -> {
+            org.bili.rust.ui.UiPrefs prefs = org.bili.rust.ui.UiPrefs.get(this);
+            int next = prefs.getThemeMode() == ThemeHelper.MODE_NIGHT
+                    ? ThemeHelper.MODE_DAYLIGHT : ThemeHelper.MODE_NIGHT;
+            prefs.setThemeMode(next);
+            ThemeHelper.applyMode(next);
+            Toast.makeText(this, next == ThemeHelper.MODE_NIGHT
+                    ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
+        });
+        View tabletSpace = findViewById(R.id.btn_tablet_space);
+        if (tabletSpace != null) tabletSpace.setOnClickListener(v -> {
+            BiliModels.AccountSession sess = repo.getSavedSession();
+            if (sess != null && sess.mid > 0) {
+                org.bili.rust.ui.UpSpaceDialog.show(this, sess.mid, sess.uname, sess.face,
+                        card -> openPlayer(card));
+            }
+        });
         findViewById(R.id.btn_tablet_refresh).setOnClickListener(v -> advanceAndReload());
         btnTabletQr.setOnClickListener(v ->
-                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                AuthHubDialog.showTabletAuth(this, s -> {
                     refreshAccountUi();
                     updateModeUi();
                     reloadCurrent();
@@ -674,7 +699,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             tvAccount.setText(name);
             if (tvTabletLevel != null) {
                 tvTabletLevel.setVisibility(View.VISIBLE);
-                tvTabletLevel.setText("LV" + s.level);
+                tvTabletLevel.setText("LV" + s.level + " 试炼");
                 int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
                 tvTabletLevel.setTextColor(lvColor);
             }
@@ -683,7 +708,10 @@ public final class TabletMainActivity extends AppCompatActivity {
                 String coinStr = (Math.abs(s.coins - Math.rint(s.coins)) < 0.05)
                         ? String.valueOf((long) Math.rint(s.coins))
                         : String.format(java.util.Locale.US, "%.1f", s.coins);
-                tvTabletCoinsExp.setText("硬币 " + coinStr + "   经验 " + s.currentExp + "/" + nextExp);
+                View seniorBadge = findViewById(R.id.tv_tablet_senior);
+                if (seniorBadge != null) seniorBadge.setVisibility(
+                        s.seniorMember ? View.VISIBLE : View.GONE);
+                tvTabletCoinsExp.setText("B币 " + s.bcoin + "   硬币 " + coinStr);
             }
             if (pbTabletExp != null) {
                 pbTabletExp.setVisibility(View.VISIBLE);
@@ -725,7 +753,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
-            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            AuthHubDialog.showTabletAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeUi();
                 if (ns != null && ns.mid > 0) openMineSublist(title, loader);
@@ -747,7 +775,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
             Toast.makeText(this, "请先登录后查看收藏夹", Toast.LENGTH_SHORT).show();
-            AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+            AuthHubDialog.showTabletAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeUi();
                 if (ns != null && ns.mid > 0) openFavorites();
@@ -834,7 +862,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                 Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
-                AuthHubDialog.showPhoneTabletAuth(this, s -> {
+                AuthHubDialog.showTabletAuth(this, s -> {
                     refreshAccountUi();
                     updateModeUi();
                     reloadCurrent();

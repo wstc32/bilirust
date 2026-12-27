@@ -52,6 +52,10 @@ pub struct AccountSession {
     pub dynamic_count: i64,
     pub following: i64,
     pub follower: i64,
+    #[serde(default)]
+    pub bcoin: f64,
+    #[serde(default)]
+    pub senior_member: bool,
 }
 
 impl AccountSession {
@@ -2808,6 +2812,10 @@ impl BiliClient {
             if let Some(money) = d["money"].as_f64() {
                 session.coins = money;
             }
+            if let Some(bcoin) = d["wallet"]["bcoin_balance"].as_f64() {
+                session.bcoin = bcoin;
+            }
+            session.senior_member = d["is_senior_member"].as_bool().unwrap_or(false);
             let lvl = &d["level_info"];
             if let Some(cl) = lvl["current_level"].as_i64() {
                 session.level = cl as i32;

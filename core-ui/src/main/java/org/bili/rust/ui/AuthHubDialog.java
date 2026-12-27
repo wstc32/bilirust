@@ -41,7 +41,24 @@ import org.bili.rust.bridge.BiliRepository;
 public final class AuthHubDialog {
     private AuthHubDialog() {}
 
+    /** Go (phone): password/SMS only — no QR-code login entry, no Cookie entry. */
+    public static void showPhoneAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
+        showAuth(ctx, onSuccess, false);
+    }
+
+    /** HD (tablet): password/SMS + QR-code login shown for Go to scan. */
+    public static void showTabletAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
+        showAuth(ctx, onSuccess, true);
+    }
+
     public static void showPhoneTabletAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
+        float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                / ctx.getResources().getDisplayMetrics().density;
+        showAuth(ctx, onSuccess, widthDp >= 600f);
+    }
+
+    private static void showAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess,
+                                 boolean allowQr) {
         float d = ctx.getResources().getDisplayMetrics().density;
         float widthDp = ctx.getResources().getDisplayMetrics().widthPixels / d;
         boolean ultraCompact = widthDp < 330f;
@@ -157,9 +174,9 @@ public final class AuthHubDialog {
         });
 
         if (!loggedIn) {
-            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive, qrPollToken, qrHandler);
+            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive, qrPollToken, qrHandler, allowQr);
         } else {
-            buildLoggedInAccountCard(ctx, body, repo, cur, anon, d, ultraCompact, dialog, onSuccess);
+            buildLoggedInAccountCard(ctx, body, repo, cur, anon, d, ultraCompact, dialog, onSuccess, allowQr);
         }
 
         dialog.setContentView(card);
@@ -176,7 +193,7 @@ public final class AuthHubDialog {
             Context ctx, LinearLayout body, BiliRepository repo, boolean anon,
             float d, boolean ultraCompact, Dialog dialog,
             QrLoginDialog.OnLoginSuccess onSuccess, boolean[] qrActive,
-            int[] qrPollToken, Handler handler) {
+            int[] qrPollToken, Handler handler, boolean allowQr) {
         // Segmented Tabs: 密码/短信 | 扫码 | Cookie
         LinearLayout tabRow = new LinearLayout(ctx);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -198,15 +215,11 @@ public final class AuthHubDialog {
         tabQr.setTextSize(ultraCompact ? 12f : 13f);
         tabQr.setPadding(0, (int) (9 * d), 0, (int) (9 * d));
 
-        TextView tabCookie = new TextView(ctx);
-        tabCookie.setText("Cookie");
-        tabCookie.setGravity(Gravity.CENTER);
-        tabCookie.setTextSize(ultraCompact ? 12f : 13f);
-        tabCookie.setPadding(0, (int) (9 * d), 0, (int) (9 * d));
 
         tabRow.addView(tabPass, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tabRow.addView(tabQr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        tabRow.addView(tabCookie, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (allowQr) {
+            tabRow.addView(tabQr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trLp.bottomMargin = (int) (14 * d);
@@ -318,55 +331,6 @@ public final class AuthHubDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         body.addView(qrPanel);
 
-        // Panel 3: Direct Cookie Login Panel
-        LinearLayout cookiePanel = new LinearLayout(ctx);
-        cookiePanel.setOrientation(LinearLayout.VERTICAL);
-        cookiePanel.setVisibility(View.GONE);
-
-        TextView ckHint = new TextView(ctx);
-        ckHint.setText("粘贴浏览器或抓包获取的 Cookie（需包含 SESSDATA、bili_jct、DedeUserID）：");
-        ckHint.setTextColor(ThemeHelper.textSecondary(ctx));
-        ckHint.setTextSize(ultraCompact ? 11.5f : 12.5f);
-        ckHint.setPadding(0, 0, 0, (int) (8 * d));
-        cookiePanel.addView(ckHint);
-
-        EditText etCookie = new EditText(ctx);
-        etCookie.setHint("SESSDATA=...; bili_jct=...; DedeUserID=...");
-        etCookie.setMinLines(3);
-        etCookie.setMaxLines(5);
-        etCookie.setTextSize(12.5f);
-        etCookie.setTextColor(ThemeHelper.textPrimary(ctx));
-        etCookie.setHintTextColor(ThemeHelper.textSecondary(ctx));
-        etCookie.setBackgroundResource(R.drawable.bg_search_pill);
-        etCookie.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
-        LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ckLp.bottomMargin = (int) (12 * d);
-        cookiePanel.addView(etCookie, ckLp);
-
-        addPrimaryPinkBtn(ctx, cookiePanel, "验证并登录 Cookie", d, () -> {
-            String raw = etCookie.getText().toString().trim();
-            String sess = extractCookie(raw, "SESSDATA");
-            String jct = extractCookie(raw, "bili_jct");
-            String uid = extractCookie(raw, "DedeUserID");
-            if (sess.isEmpty()) {
-                Toast.makeText(ctx, "未识别到 SESSDATA，请检查粘贴内容", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            repo.loginWithCookies(sess, jct, uid, new BiliRepository.Callback<BiliModels.AccountSession>() {
-                @Override
-                public void onSuccess(BiliModels.AccountSession data) {
-                    Toast.makeText(ctx, "登录成功：" + (data.uname != null && !data.uname.isEmpty() ? data.uname : "已同步"), Toast.LENGTH_SHORT).show();
-                    if (onSuccess != null) onSuccess.onSuccess(data);
-                    if (dialog.isShowing()) dialog.dismiss();
-                }
-                @Override
-                public void onError(String message) {
-                    Toast.makeText(ctx, "Cookie 校验失败：" + message, Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
-        body.addView(cookiePanel);
 
         // Divider + Incognito Mode Switch Row
         View div = new View(ctx);
@@ -393,9 +357,8 @@ public final class AuthHubDialog {
         body.addView(foot);
 
         Runnable styleTabs = () -> {
-            int active = passPanel.getVisibility() == View.VISIBLE ? 0
-                    : (qrPanel.getVisibility() == View.VISIBLE ? 1 : 2);
-            TextView[] tabs = {tabPass, tabQr, tabCookie};
+            int active = passPanel.getVisibility() == View.VISIBLE ? 0 : 1;
+            TextView[] tabs = {tabPass, tabQr};
             for (int i = 0; i < tabs.length; i++) {
                 boolean isAct = (i == active);
                 if (isAct) {
@@ -414,31 +377,24 @@ public final class AuthHubDialog {
         tabPass.setOnClickListener(v -> {
             passPanel.setVisibility(View.VISIBLE);
             qrPanel.setVisibility(View.GONE);
-            cookiePanel.setVisibility(View.GONE);
-            styleTabs.run();
+                        styleTabs.run();
         });
         tabQr.setOnClickListener(v -> {
             passPanel.setVisibility(View.GONE);
             qrPanel.setVisibility(View.VISIBLE);
-            cookiePanel.setVisibility(View.GONE);
-            styleTabs.run();
+                        styleTabs.run();
             if (!qrLoaded[0]) {
                 qrLoaded[0] = true;
                 loadQrRef[0].run();
             }
-        });
-        tabCookie.setOnClickListener(v -> {
-            passPanel.setVisibility(View.GONE);
-            qrPanel.setVisibility(View.GONE);
-            cookiePanel.setVisibility(View.VISIBLE);
-            styleTabs.run();
         });
         styleTabs.run();
     }
 
     private static void buildLoggedInAccountCard(
             Context ctx, LinearLayout body, BiliRepository repo, BiliModels.AccountSession cur,
-            boolean anon, float d, boolean ultraCompact, Dialog dialog, QrLoginDialog.OnLoginSuccess onSuccess) {
+            boolean anon, float d, boolean ultraCompact, Dialog dialog, QrLoginDialog.OnLoginSuccess onSuccess,
+            boolean allowQr) {
         addSecondaryBtn(ctx, body, anon ? "退出无痕浏览（恢复账号推荐）" : "开启无痕浏览（mid=0 不污染推荐）", anon, d, () -> {
             boolean next = !anon;
             repo.setIncognito(next);
@@ -447,9 +403,11 @@ public final class AuthHubDialog {
             dialog.dismiss();
         });
 
-        addPrimaryPinkBtn(ctx, body, "授权客厅电视端（BiliRust TV）登录", d, () -> {
+        addPrimaryPinkBtn(ctx, body,
+                allowQr ? "授权其他设备登录" : "扫一扫授权 HD / TV 登录", d, () -> {
             dialog.dismiss();
-            showConfirmOtherQrDialog(ctx);
+            if (allowQr) showConfirmOtherQrDialog(ctx);
+            else ScanQrActivity.launch(ctx);
         });
 
         addSecondaryBtn(ctx, body, "切换其他账号（密码 / 短信）", false, d, () -> {
@@ -457,10 +415,12 @@ public final class AuthHubDialog {
             showPassportWebLogin(ctx, onSuccess);
         });
 
-        addSecondaryBtn(ctx, body, "扫码切换账号", false, d, () -> {
-            dialog.dismiss();
-            QrLoginDialog.show(ctx, onSuccess);
-        });
+        if (allowQr) {
+            addSecondaryBtn(ctx, body, "扫码切换账号", false, d, () -> {
+                dialog.dismiss();
+                QrLoginDialog.show(ctx, onSuccess);
+            });
+        }
 
         addSecondaryBtn(ctx, body, "退出当前账号", false, d, () -> {
             new android.app.AlertDialog.Builder(ctx)
