@@ -181,6 +181,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             bg.setCornerRadius(dp(ctx, 999));
             chip.setBackground(bg);
             chip.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            if (item.liveRoomId > 0 && item.liveStatus != 0) {
+                // 直播中 chip is a direct entry to the room; it consumes the
+                // tap ahead of the author row / whole-card click.
+                chip.setText("● 直播中");
+                chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+                chip.setClickable(true);
+                chip.setContentDescription("进入直播间");
+                chip.setOnClickListener(v -> {
+                    if (liveListener != null) {
+                        liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+                    }
+                });
+            }
             row.addView(chip);
         }
         if (authorListener != null && item.authorMid > 0) {
@@ -283,6 +296,22 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             badge.setLayoutParams(badgeLp);
             coverWrap.addView(badge);
         }
+        if (card.labels != null && !card.labels.isEmpty()) {
+            TextView labels = text(ctx, String.join(" · ", card.labels), 11f, 0xFFFFFFFF, true);
+            GradientDrawable labelsBg = new GradientDrawable();
+            labelsBg.setShape(GradientDrawable.RECTANGLE);
+            labelsBg.setColor(ThemeHelper.brandPink(ctx));
+            labelsBg.setCornerRadius(dp(ctx, 4));
+            labels.setBackground(labelsBg);
+            labels.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+            FrameLayout.LayoutParams labelsLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelsLp.gravity = Gravity.TOP | Gravity.START;
+            labelsLp.setMarginStart(dp(ctx, 8));
+            labelsLp.topMargin = dp(ctx, 8);
+            labels.setLayoutParams(labelsLp);
+            coverWrap.addView(labels);
+        }
         box.addView(coverWrap);
 
         TextView title = text(ctx, card.title != null ? card.title : "", 15f, primary(ctx), true);
@@ -341,7 +370,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         badgeBg.setColor(ContextCompat.getColor(ctx, R.color.live_red));
         badgeBg.setCornerRadius(dp(ctx, 6));
         badge.setBackground(badgeBg);
-        badge.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4));
+        badge.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+        badge.setClickable(true);
+        badge.setContentDescription("进入直播间");
+        badge.setOnClickListener(v -> {
+            if (liveListener != null) {
+                liveListener.onLiveClick(item.liveRoomId, item.title, item.authorName);
+            }
+        });
         FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         badgeLp.gravity = Gravity.TOP | Gravity.START;

@@ -19,6 +19,8 @@ public final class BiliModels {
         public long view;
         public long danmaku;
         public long pubdate;
+        /** Manuscript labels from Rust （付费/充电专属/直播回放/合集...); empty = none. */
+        public final java.util.List<String> labels = new ArrayList<>();
     }
 
     public static final class VideoPage {
@@ -173,6 +175,9 @@ public final class BiliModels {
         public final List<String> images = new ArrayList<>();
         public VideoCard video;
         public long liveRoomId;
+        /** 1=live, 0=ended (filtered in Rust feed), -1=unknown. */
+        public int liveStatus = -1;
+        public final java.util.List<String> labels = new ArrayList<>();
         public DynamicItem forward;
         public long forwardCount;
         public long commentCount;

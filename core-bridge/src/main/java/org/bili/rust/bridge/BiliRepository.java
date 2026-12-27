@@ -716,6 +716,13 @@ public final class BiliRepository {
             c.view = o.optLong("view");
             c.danmaku = o.optLong("danmaku");
             c.pubdate = o.optLong("pubdate");
+            JSONArray labels = o.optJSONArray("labels");
+            if (labels != null) {
+                for (int j = 0; j < labels.length(); j++) {
+                    String t = labels.optString(j, "");
+                    if (!t.isEmpty()) c.labels.add(t);
+                }
+            }
             out.add(c);
         }
         return out;
@@ -929,6 +936,14 @@ public final class BiliRepository {
             if (!cards.isEmpty()) d.video = cards.get(0);
         }
         d.liveRoomId = o.optLong("live_room_id");
+        d.liveStatus = o.optInt("live_status", -1);
+        JSONArray dynLabels = o.optJSONArray("labels");
+        if (dynLabels != null) {
+            for (int i = 0; i < dynLabels.length(); i++) {
+                String t = dynLabels.optString(i, "");
+                if (!t.isEmpty()) d.labels.add(t);
+            }
+        }
         JSONObject forward = o.optJSONObject("forward");
         if (forward != null) d.forward = parseDynamicItem(forward);
         d.forwardCount = o.optLong("forward_count");

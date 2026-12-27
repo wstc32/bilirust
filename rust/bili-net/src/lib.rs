@@ -98,6 +98,10 @@ pub struct VideoCard {
     pub view: i64,
     pub danmaku: i64,
     pub pubdate: i64,
+    /// Official-style manuscript labels （付费稿件/充电专属/直播回放/合集/badge text...).
+    /// Empty = no label, UI must not reserve space.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -278,11 +282,19 @@ pub struct DynamicItem {
     pub images: Vec<String>,
     pub video: Option<VideoCard>,
     pub live_room_id: i64,
+    /// Live status for live dynamics: 1=live, 0=ended, -1=unknown (kept).
+    #[serde(default = "default_live_status")]
+    pub live_status: i32,
+    /// Manuscript labels mirrored from the embedded archive (see VideoCard).
+    #[serde(default)]
+    pub labels: Vec<String>,
     pub forward: Option<Box<DynamicItem>>,
     pub forward_count: i64,
     pub comment_count: i64,
     pub like_count: i64,
 }
+
+fn default_live_status() -> i32 { -1 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DynamicFeedPage {
@@ -2683,6 +2695,7 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
         view: v["stat"]["view"].as_i64().unwrap_or(0),
         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2753,6 +2766,7 @@ fn parse_archive_card(v: &Value) -> Option<VideoCard> {
         view,
         danmaku,
         pubdate: value_i64(&v["pubdate"]),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2774,6 +2788,7 @@ fn parse_search_card(v: &Value) -> Option<VideoCard> {
         view: v["play"].as_i64().unwrap_or(0),
         danmaku: v["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2927,6 +2942,7 @@ fn parse_history_card(v: &Value) -> Option<VideoCard> {
         view: 0,
         danmaku: 0,
         pubdate: v["view_at"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2948,6 +2964,7 @@ fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
         view: v["cnt_info"]["play"].as_i64().unwrap_or(0),
         danmaku: v["cnt_info"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubtime"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2975,6 +2992,70 @@ fn value_i64(v: &Value) -> i64 {
         .unwrap_or(0)
 }
 
+
+/// Extract official manuscript labels from a video/archive JSON object.
+/// Only explicit fields are used (no guessing from titles):
+/// - badge / label objects or strings ("充电专属", "直播回放", "付费", ...)
+/// - labels/tags arrays of strings or {text|name}
+/// - rights.ugc_pay / rights.pay / is_ugc_pay => 付费稿件
+/// - charge.is_charge / is_charge_exclusive => 充电专属
+/// - ugc_season / season presence => 合集
+/// - is_live_replay / live_replay => 直播回放
+fn extract_video_labels(v: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |t: &str| {
+        let t = t.trim();
+        if !t.is_empty() && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    };
+    for key in ["badge", "label"] {
+        let b = &v[key];
+        if let Some(t) = b.as_str() { push(t); }
+        if let Some(t) = b["text"].as_str() { push(t); }
+        if let Some(t) = b["name"].as_str() { push(t); }
+    }
+    for key in ["labels", "tags", "badges"] {
+        if let Some(arr) = v[key].as_array() {
+            for item in arr {
+                if let Some(t) = item.as_str() { push(t); }
+                if let Some(t) = item["text"].as_str() { push(t); }
+                if let Some(t) = item["name"].as_str() { push(t); }
+            }
+        }
+    }
+    let rights = &v["rights"];
+    let truthy = |x: &Value| x.as_bool().unwrap_or(false) || value_i64(x) > 0;
+    if truthy(&rights["ugc_pay"]) || truthy(&rights["pay"]) || truthy(&v["is_ugc_pay"]) {
+        push("付费稿件");
+    }
+    if truthy(&v["charge"]["is_charge"]) || truthy(&v["is_charge_exclusive"])
+        || truthy(&rights["charge_exclusive"]) {
+        push("充电专属");
+    }
+    if truthy(&v["is_live_replay"]) || truthy(&v["live_replay"]) {
+        push("直播回放");
+    }
+    if v["ugc_season"].is_object() || v["season"].is_object()
+        || value_i64(&v["ugc_season"]["id"]) > 0 {
+        push("合集");
+    }
+    out
+}
+
+/// Live status from a live_rcmd payload: 1=live, 0=ended, -1=unknown.
+fn live_status_of(info: &Value, root: &Value) -> i32 {
+    for cand in [&info["live_status"], &info["status"], &root["live_status"], &root["status"]] {
+        if cand.is_number() || cand.is_string() {
+            return if value_i64(cand) > 0 { 1 } else { 0 };
+        }
+        if let Some(b) = cand.as_bool() {
+            return if b { 1 } else { 0 };
+        }
+    }
+    -1
+}
+
 fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
     let bvid = archive["bvid"].as_str()?.to_string();
     if bvid.is_empty() {
@@ -2993,6 +3074,7 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
         view: parse_count_text(archive["stat"]["play"].as_str().unwrap_or("0")),
         danmaku: parse_count_text(archive["stat"]["danmaku"].as_str().unwrap_or("0")),
         pubdate: value_i64(&author["pub_ts"]),
+        labels: extract_video_labels(archive),
     })
 }
 
@@ -3077,6 +3159,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let mut images: Vec<String> = Vec::new();
     let mut video = None;
     let mut live_room_id = 0i64;
+    let mut live_status = -1i32;
 
     if major["archive"].is_object() {
         video = parse_dynamic_archive(&major["archive"], author);
@@ -3134,6 +3217,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if let Ok(parsed) = serde_json::from_str::<Value>(content) {
             let info = &parsed["live_play_info"];
             live_room_id = value_i64(&info["room_id"]);
+            live_status = live_status_of(info, &parsed);
             if title.is_empty() {
                 title = info["title"].as_str().unwrap_or("").to_string();
             }
@@ -3159,6 +3243,11 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         }
     }
 
+    if live_status < 0 {
+        let st = live_status_of(author, item);
+        if st >= 0 && live_room_id > 0 { live_status = st; }
+    }
+    let labels = video.as_ref().map(|v| v.labels.clone()).unwrap_or_default();
     let forward = if depth < 2 && item["orig"].is_object() {
         parse_dynamic_item(&item["orig"], depth + 1).map(Box::new)
     } else {
@@ -3213,6 +3302,8 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         images,
         video,
         live_room_id,
+        live_status,
+        labels,
         forward,
         forward_count: value_i64(&stat["forward"]["count"]),
         comment_count: value_i64(&stat["comment"]["count"]),
@@ -3246,7 +3337,14 @@ fn dynamic_comment_target(kind: &str, id_str: &str, video_aid: i64, article_id: 
 fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     let dynamics: Vec<DynamicItem> = json["data"]["items"]
         .as_array()
-        .map(|arr| arr.iter().filter_map(|item| parse_dynamic_item(item, 0)).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| parse_dynamic_item(item, 0))
+                // Ended live dynamics vanish on refresh, like the official
+                // feed. Unknown status (-1) is kept: never hide on a guess.
+                .filter(|d| !(d.live_room_id > 0 && d.live_status == 0))
+                .collect()
+        })
         .unwrap_or_default();
     let items: Vec<VideoCard> = dynamics.iter().filter_map(|d| d.video.clone()).collect();
     let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
@@ -3580,6 +3678,7 @@ fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
                             .unwrap_or_else(|| parse_count_text(v["play"].as_str().unwrap_or("0"))),
                         danmaku: v["video_review"].as_i64().unwrap_or(0),
                         pubdate: v["created"].as_i64().unwrap_or(0),
+                        labels: extract_video_labels(v),
                     })
                 })
                 .collect()
@@ -3610,6 +3709,7 @@ fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> 
                         view: v["stat"]["view"].as_i64().unwrap_or(0),
                         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
                         pubdate: v["pubdate"].as_i64().or_else(|| v["ctime"].as_i64()).unwrap_or(0),
+                        labels: extract_video_labels(v),
                     })
                 })
                 .collect()
@@ -3796,6 +3896,65 @@ mod tests {
         assert!(info.is_hls);
         assert_eq!(info.play_url, "https://d1.bilivideo.com/live-bvc/123/index.m3u8?expires=1");
         assert_eq!(info.backup_urls.len(), 1);
+    }
+
+
+    #[test]
+    fn ended_live_dynamic_is_filtered_live_and_unknown_kept() {
+        let mk = |status: Option<i64>, room: i64| {
+            let info = match status {
+                Some(st) => serde_json::json!({"room_id": room, "title": "t", "live_status": st}),
+                None => serde_json::json!({"room_id": room, "title": "t"}),
+            };
+            serde_json::json!({
+                "id_str": room.to_string(), "type": "DYNAMIC_TYPE_LIVE_RCMD",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"major": {"live_rcmd": {
+                        "content": serde_json::json!({"live_play_info": info}).to_string()
+                    }}}
+                }
+            })
+        };
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "",
+            "items": [mk(Some(0), 11), mk(Some(1), 22), mk(None, 33)]
+        }}));
+        let rooms: Vec<i64> = feed.dynamics.iter().map(|d| d.live_room_id).collect();
+        assert_eq!(rooms, vec![22, 33], "ended live filtered, live+unknown kept");
+        assert_eq!(feed.dynamics[0].live_status, 1);
+        assert_eq!(feed.dynamics[1].live_status, -1);
+    }
+
+    #[test]
+    fn video_labels_from_badge_rights_charge_season_replay() {
+        let v = serde_json::json!({
+            "badge": {"text": "充电专属"},
+            "rights": {"ugc_pay": 1},
+            "ugc_season": {"id": 9},
+            "is_live_replay": true
+        });
+        let labels = extract_video_labels(&v);
+        assert!(labels.contains(&"充电专属".to_string()));
+        assert!(labels.contains(&"付费稿件".to_string()));
+        assert!(labels.contains(&"合集".to_string()));
+        assert!(labels.contains(&"直播回放".to_string()));
+        assert!(extract_video_labels(&serde_json::json!({"title": "x"})).is_empty());
+        // dynamic archive carries labels through to the item
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "1", "type": "DYNAMIC_TYPE_AV",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"major": {"archive": {
+                        "bvid": "BV1xx411c7mD", "title": "t",
+                        "badge": {"text": "付费稿件"}
+                    }}}
+                }
+            }]
+        }}));
+        assert_eq!(feed.dynamics[0].labels, vec!["付费稿件".to_string()]);
+        assert_eq!(feed.items[0].labels, vec!["付费稿件".to_string()]);
     }
 
     #[tokio::test]
