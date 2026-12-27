@@ -1,6 +1,8 @@
 package org.bili.rust.ui;
 
 import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableString;
+import android.text.style.ClickableSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,9 +13,15 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
 
 public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder> {
     public interface OnReplyLikeListener {
@@ -35,12 +43,35 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private static final java.util.regex.Pattern TS_PATTERN =
             java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)");
     private static final int[] COLORS = {0xFFFB7299, 0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFD97706};
-    private final List<BiliModels.ReplyItem> items = new ArrayList<>();
-    private final java.util.Set<Long> likedRpids = new java.util.HashSet<>();
+
+    private static final class Row {
+        final BiliModels.ReplyItem item;
+        final boolean isSub;
+        final boolean isMore;
+        final long rootRpid;
+        final int nextPn;
+
+        Row(BiliModels.ReplyItem item, boolean isSub, boolean isMore, long rootRpid, int nextPn) {
+            this.item = item;
+            this.isSub = isSub;
+            this.isMore = isMore;
+            this.rootRpid = rootRpid;
+            this.nextPn = nextPn;
+        }
+    }
+
+    private final List<Row> rows = new ArrayList<>();
+    private final Set<Long> likedRpids = new HashSet<>();
+    private final Set<Long> expandedRoots = new HashSet<>();
+    private final Map<Long, List<BiliModels.ReplyItem>> subCache = new HashMap<>();
+    private final Map<Long, Boolean> subHasMore = new HashMap<>();
+    private final Map<Long, Integer> subNextPn = new HashMap<>();
     private OnReplyLikeListener likeListener;
     private OnTimestampClickListener timestampListener;
     private OnReplyActionListener replyActionListener;
     private OnSubReplyClickListener subReplyClickListener;
+    private BiliRepository subRepo;
+    private long subAid;
 
     public void setOnReplyLikeListener(OnReplyLikeListener l) {
         this.likeListener = l;
@@ -58,16 +89,28 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         this.subReplyClickListener = l;
     }
 
+    /** Enables inline (first-level) sub-reply expansion instead of a popup dialog. */
+    public void setInlineSubReplies(BiliRepository repo, long aid) {
+        this.subRepo = repo;
+        this.subAid = aid;
+    }
+
     public void setItems(List<BiliModels.ReplyItem> list) {
-        items.clear();
-        if (list != null) items.addAll(list);
+        rows.clear();
+        expandedRoots.clear();
+        subCache.clear();
+        subHasMore.clear();
+        subNextPn.clear();
+        if (list != null) {
+            for (BiliModels.ReplyItem item : list) rows.add(new Row(item, false, false, 0, 0));
+        }
         notifyDataSetChanged();
     }
 
     public void appendItems(List<BiliModels.ReplyItem> list) {
         if (list == null || list.isEmpty()) return;
-        int start = items.size();
-        items.addAll(list);
+        int start = rows.size();
+        for (BiliModels.ReplyItem item : list) rows.add(new Row(item, false, false, 0, 0));
         notifyItemRangeInserted(start, list.size());
     }
 
@@ -80,14 +123,38 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     @Override
     public void onBindViewHolder(@NonNull Holder h, int position) {
-        BiliModels.ReplyItem item = items.get(position);
+        Row row = rows.get(position);
+        float d = h.itemView.getResources().getDisplayMetrics().density;
+        if (row.isMore) {
+            h.itemView.setPadding((int) (30 * d), (int) (6 * d), (int) (14 * d), (int) (6 * d));
+            h.user.setText("");
+            h.msg.setText("加载更多回复...");
+            h.msg.setTextColor(ThemeHelper.brandPink(h.itemView.getContext()));
+            h.msg.setMovementMethod(null);
+            h.stats.setText("");
+            h.avatar.setVisibility(View.GONE);
+            if (h.ivAvatar != null) h.ivAvatar.setVisibility(View.GONE);
+            if (h.replyAction != null) h.replyAction.setVisibility(View.GONE);
+            h.itemView.setOnClickListener(v -> loadMoreSubReplies(row, h.getBindingAdapterPosition()));
+            h.itemView.setOnLongClickListener(null);
+            return;
+        }
+        BiliModels.ReplyItem item = row.item;
+        h.itemView.setPadding(row.isSub
+                ? (int) (30 * d) : (int) (14 * d),
+                row.isSub ? (int) (6 * d) : (int) (10 * d),
+                (int) (14 * d),
+                row.isSub ? (int) (6 * d) : (int) (10 * d));
+        h.avatar.setVisibility(View.VISIBLE);
+        if (h.ivAvatar != null) h.ivAvatar.setVisibility(View.VISIBLE);
+        if (h.replyAction != null) h.replyAction.setVisibility(View.VISIBLE);
         String uname = item.uname != null && !item.uname.isEmpty() ? item.uname : "用户";
-        h.user.setText(uname);
+        h.user.setText(row.isSub ? "↳ " + uname : uname);
         String rawMsg = item.message != null ? item.message : "";
+        SpannableString ss = new SpannableString(rawMsg);
+        boolean matched = false;
         if (timestampListener != null && rawMsg.contains(":")) {
-            android.text.SpannableString ss = new android.text.SpannableString(rawMsg);
-            java.util.regex.Matcher m = TS_PATTERN.matcher(rawMsg);
-            boolean matched = false;
+            Matcher m = TS_PATTERN.matcher(rawMsg);
             while (m.find()) {
                 String g1 = m.group(1);
                 String g2 = m.group(2);
@@ -101,7 +168,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
                 final long targetMs = sec * 1000L;
                 final String label = m.group(0);
                 matched = true;
-                ss.setSpan(new android.text.style.ClickableSpan() {
+                ss.setSpan(new ClickableSpan() {
                     @Override
                     public void onClick(@NonNull View widget) {
                         timestampListener.onTimestampClick(targetMs, label);
@@ -114,19 +181,13 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
                     }
                 }, m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            if (matched) {
-                h.msg.setText(ss);
-                h.msg.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            } else {
-                h.msg.setText(rawMsg);
-                h.msg.setMovementMethod(null);
-            }
-        } else {
-            h.msg.setText(rawMsg);
-            h.msg.setMovementMethod(null);
         }
+        EmoteManager.getInstance().applyEmoteSpans(h.msg, ss);
+        h.msg.setText(ss);
+        h.msg.setTextColor(ThemeHelper.textPrimary(h.itemView.getContext()));
+        h.msg.setMovementMethod(matched ? android.text.method.LinkMovementMethod.getInstance() : null);
         boolean isLiked = likedRpids.contains(item.rpid);
-        String subHint = item.rcount > 0 ? " · 查看 " + item.rcount + " 条回复 ›" : "";
+        String subHint = (!row.isSub && item.rcount > 0) ? " · " + item.rcount + " 条回复" : "";
         h.stats.setText((isLiked ? "已赞 " : "赞 ") + FormatUtils.formatCount(item.like) + subHint);
         h.stats.setTextColor(isLiked
                 ? ThemeHelper.brandPink(h.itemView.getContext())
@@ -147,18 +208,24 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             });
         });
         if (h.replyAction != null) {
-            h.replyAction.setText(item.rcount > 0 && subReplyClickListener != null
-                    ? "展开 " + item.rcount + " 回复" : "回复");
-            h.replyAction.setOnClickListener(v -> {
-                if (item.rcount > 0 && subReplyClickListener != null) {
-                    subReplyClickListener.onSubReplyClick(item);
-                } else if (replyActionListener != null) {
-                    replyActionListener.onReplyClick(item);
-                }
-            });
+            if (!row.isSub && item.rcount > 0 && subRepo != null && subAid > 0) {
+                h.replyAction.setText(expandedRoots.contains(item.rpid)
+                        ? "收起回复" : "展开 " + item.rcount + " 回复");
+                h.replyAction.setOnClickListener(v -> toggleSubReplies(item.rpid, h.getBindingAdapterPosition()));
+            } else if (!row.isSub && item.rcount > 0 && subReplyClickListener != null) {
+                h.replyAction.setText("展开 " + item.rcount + " 回复");
+                h.replyAction.setOnClickListener(v -> subReplyClickListener.onSubReplyClick(item));
+            } else {
+                h.replyAction.setText("回复");
+                h.replyAction.setOnClickListener(v -> {
+                    if (replyActionListener != null) replyActionListener.onReplyClick(item);
+                });
+            }
         }
         h.itemView.setOnClickListener(v -> {
-            if (item.rcount > 0 && subReplyClickListener != null) {
+            if (!row.isSub && item.rcount > 0 && subRepo != null && subAid > 0) {
+                toggleSubReplies(item.rpid, h.getBindingAdapterPosition());
+            } else if (!row.isSub && item.rcount > 0 && subReplyClickListener != null) {
                 subReplyClickListener.onSubReplyClick(item);
             }
         });
@@ -181,9 +248,104 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         }
     }
 
+    private void toggleSubReplies(long rootRpid, int rootPos) {
+        if (rootPos < 0 || rootPos >= rows.size()) return;
+        if (expandedRoots.remove(rootRpid)) {
+            int from = rootPos + 1;
+            int to = from;
+            while (to < rows.size() && (rows.get(to).isSub || rows.get(to).isMore)) to++;
+            if (to > from) {
+                rows.subList(from, to).clear();
+                notifyItemRangeRemoved(from, to - from);
+            }
+            notifyItemChanged(rootPos);
+            return;
+        }
+        expandedRoots.add(rootRpid);
+        List<BiliModels.ReplyItem> cached = subCache.get(rootRpid);
+        if (cached != null) {
+            insertSubRows(rootPos + 1, rootRpid, cached, Boolean.TRUE.equals(subHasMore.get(rootRpid)),
+                    subNextPn.getOrDefault(rootRpid, 2));
+            notifyItemChanged(rootPos);
+        } else {
+            notifyItemChanged(rootPos);
+            loadSubReplies(rootRpid, 1, rootPos + 1);
+        }
+    }
+
+    private void loadSubReplies(long rootRpid, int pn, int insertAt) {
+        subRepo.getSubReplies(subAid, rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+            @Override
+            public void onSuccess(BiliModels.ReplyPage page) {
+                List<BiliModels.ReplyItem> list = page != null && page.items != null
+                        ? page.items : java.util.Collections.emptyList();
+                subCache.put(rootRpid, new ArrayList<>(list));
+                boolean hasMore = page != null && !page.isEnd && !list.isEmpty();
+                subHasMore.put(rootRpid, hasMore);
+                subNextPn.put(rootRpid, pn + 1);
+                int pos = Math.min(Math.max(0, insertAt), rows.size());
+                insertSubRows(pos, rootRpid, list, hasMore, pn + 1);
+                notifyItemRangeInserted(pos, (hasMore ? list.size() + 1 : list.size()));
+            }
+            @Override
+            public void onError(String message) {}
+        });
+    }
+
+    private void loadMoreSubReplies(Row moreRow, int position) {
+        if (position < 0 || position >= rows.size() || subRepo == null) return;
+        int pn = moreRow.nextPn;
+        subRepo.getSubReplies(subAid, moreRow.rootRpid, pn, 20, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+            @Override
+            public void onSuccess(BiliModels.ReplyPage page) {
+                List<BiliModels.ReplyItem> list = page != null && page.items != null
+                        ? page.items : java.util.Collections.emptyList();
+                List<BiliModels.ReplyItem> cached = subCache.get(moreRow.rootRpid);
+                if (cached == null) cached = new ArrayList<>();
+                cached.addAll(list);
+                subCache.put(moreRow.rootRpid, cached);
+                boolean hasMore = page != null && !page.isEnd && !list.isEmpty();
+                subHasMore.put(moreRow.rootRpid, hasMore);
+                subNextPn.put(moreRow.rootRpid, pn + 1);
+                int pos = Math.min(Math.max(0, position), rows.size());
+                if (pos < rows.size() && rows.get(pos).isMore) {
+                    rows.remove(pos);
+                    notifyItemRemoved(pos);
+                }
+                insertSubRows(pos, moreRow.rootRpid, list, hasMore, pn + 1);
+                notifyItemRangeInserted(pos, (hasMore ? list.size() + 1 : list.size()));
+            }
+            @Override
+            public void onError(String message) {}
+        });
+    }
+
+    private void insertSubRows(int at, long rootRpid, List<BiliModels.ReplyItem> list,
+                               boolean hasMore, int nextPn) {
+        int pos = Math.min(Math.max(0, at), rows.size());
+        for (BiliModels.ReplyItem item : list) {
+            rows.add(pos++, new Row(item, true, false, rootRpid, 0));
+        }
+        if (hasMore) {
+            rows.add(pos, new Row(null, false, true, rootRpid, nextPn));
+        }
+    }
+
     @Override
     public int getItemCount() {
-        return items.size();
+        return rows.size();
+    }
+
+    public int getRootCount() {
+        int count = 0;
+        for (Row r : rows) if (!r.isSub && !r.isMore) count++;
+        return count;
+    }
+
+    public List<BiliModels.ReplyItem> getRootItems() {
+        List<BiliModels.ReplyItem> out = new ArrayList<>();
+        for (Row r : rows) if (!r.isSub && !r.isMore) out.add(r.item);
+        return out;
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

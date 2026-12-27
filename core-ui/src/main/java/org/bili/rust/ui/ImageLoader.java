@@ -39,14 +39,19 @@ public final class ImageLoader {
     private ImageLoader() {}
 
     public static void load(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false);
+        loadInternal(target, rawUrl, false, false);
     }
 
     public static void loadCircle(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, true);
+        loadInternal(target, rawUrl, true, false);
     }
 
-    private static void loadInternal(ImageView target, String rawUrl, boolean circle) {
+    /** Loads official emote PNG/GIF icons without cover-cropping the hdslb CDN suffix. */
+    public static void loadEmote(ImageView target, String rawUrl) {
+        loadInternal(target, rawUrl, false, true);
+    }
+
+    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote) {
         if (target == null) return;
         if (rawUrl == null || rawUrl.isEmpty()) {
             target.setTag(null);
@@ -54,7 +59,7 @@ public final class ImageLoader {
             return;
         }
         String url = rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl.replace("http://", "https://");
-        if (url.contains("hdslb.com") && !url.contains("@")) {
+        if (!emote && url.contains("hdslb.com") && !url.contains("@")) {
             if (circle) {
                 url = url + "@128w_128h_1c.webp";
             } else {
@@ -63,7 +68,7 @@ public final class ImageLoader {
                 url = url + (screenW >= 1600 ? "@1280w_720h_1c.webp" : "@960w_540h_1c.webp");
             }
         }
-        String cacheKey = (circle ? "c:" : "r:") + url;
+        String cacheKey = (emote ? "e:" : circle ? "c:" : "r:") + url;
         target.setTag(cacheKey);
 
         Bitmap cached = CACHE.get(cacheKey);
@@ -78,7 +83,7 @@ public final class ImageLoader {
         target.setAlpha(0f);
         final String fetchUrl = url;
         POOL.execute(() -> {
-            Bitmap bmp = fetchBitmap(fetchUrl, circle);
+            Bitmap bmp = fetchBitmap(fetchUrl, circle || emote);
             if (bmp != null) {
                 if (circle) {
                     Bitmap circ = cropCircle(bmp);
@@ -97,7 +102,7 @@ public final class ImageLoader {
         });
     }
 
-    private static Bitmap fetchBitmap(String urlStr, boolean circle) {
+    private static Bitmap fetchBitmap(String urlStr, boolean small) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -114,7 +119,7 @@ public final class ImageLoader {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
 
-                int maxDim = circle ? 256 : 1280;
+                int maxDim = small ? 256 : 1280;
                 int sample = 1;
                 while ((bounds.outWidth / sample) > maxDim || (bounds.outHeight / sample) > maxDim) {
                     sample *= 2;

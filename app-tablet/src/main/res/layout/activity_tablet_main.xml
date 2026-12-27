@@ -506,7 +506,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="媒体库"
+                        android:text="收藏夹"
                         android:textColor="@color/cinema_text_primary"
                         android:textSize="20sp"
                         android:textStyle="bold" />

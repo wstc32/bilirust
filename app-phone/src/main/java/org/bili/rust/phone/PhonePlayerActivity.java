@@ -13,7 +13,9 @@ import android.provider.Settings;
 import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -21,6 +23,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -41,6 +44,8 @@ import org.bili.rust.ui.ThemeHelper;
 import org.bili.rust.ui.AspectRatioFrameLayout;
 import org.bili.rust.ui.DeepLinkHelper;
 import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.EmoteManager;
+import org.bili.rust.ui.EmotePickerDialog;
 import org.bili.rust.ui.FormatUtils;
 import org.bili.rust.ui.QualitySheetDialog;
 import org.bili.rust.ui.ReplyAdapter;
@@ -59,9 +64,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private PlayerGestureOverlay gestureOverlay;
     private ReplyAdapter replyAdapter;
     private org.bili.rust.ui.VideoCardAdapter relatedAdapter;
-    private View commentsOverlaySheet;
+    private View commentSortRow;
     private LinearLayout previewRepliesContainer;
-    private TextView tvPreviewReplyCount, tvSheetCommentsTitle, btnSortHot, btnSortNew, tvUpName, btnFollowUp, tvLiveChatBadge;
+    private TextView tvPreviewReplyCount, btnExpandComments, btnSortHot, btnSortNew, tvUpName, btnFollowUp, tvLiveChatBadge;
+    private boolean commentsExpanded = false;
     private android.widget.ImageView ivUpAvatar;
     private RecyclerView rvRelated, rvLiveChat;
     private View liveChatPane, cardCommentPreviewView;
@@ -85,6 +91,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private int currentLiveQn = 10000;
     private String currentLiveUname = "";
     private BiliModels.LiveStreamInfo lastLiveStream;
+    private ViewTreeObserver.OnScrollChangedListener actionBarScrollListener;
 
     private String bvid = "";
     private long liveRoomId = 0;
@@ -96,6 +103,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private String replyNextOffset = "";
     private boolean replyIsEnd = true;
     private boolean loadingReplies = false;
+    private View commentComposer, btnReplyEmote, btnReplySend;
+    private android.widget.EditText etReplyInput;
+    private BiliModels.ReplyItem replyTarget;
+    private boolean replySending = false;
     private boolean isLiked = false;
     private BiliModels.PlayStreamInfo lastStream;
     private List<BiliModels.VideoPage> videoPages;
@@ -125,6 +136,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             safeRight = r;
             safeBottom = b;
             applyOrientationLayout();
+        });
+        // Edge-to-edge: lift the feed above the soft keyboard so the inline comment composer stays visible
+        ViewCompat.setOnApplyWindowInsetsListener(belowPlayerContainer, (v, insets) -> {
+            int ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), ime);
+            return insets;
         });
 
         repo = BiliRepository.get(this);
@@ -192,9 +209,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (controller != null) controller.applyControllerMode(liveRoomId > 0);
             View btnBack = findViewById(R.id.btn_back);
             View btnLock = findViewById(R.id.btn_lock);
+            View btnPlayerDanmaku = findViewById(R.id.btn_player_send_danmaku);
             boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
             if (btnBack != null) btnBack.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
             if (btnLock != null) btnLock.setVisibility(shown ? View.VISIBLE : View.GONE);
+            if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
@@ -294,15 +313,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
                 if (isFinishing() || isDestroyed()) return;
                 if (playerContainer != null && width > 0 && height > 0) {
-                    playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels * 0.56f));
+                    playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
+                            * (isPortrait ? (liveRoomId > 0 ? 0.60f : 0.82f) : 0.56f)));
                     playerContainer.setAspectRatio((float) width / (float) height);
                 }
                 if (liveRoomId > 0 && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
-                    portraitLiveFullScreen = isPortrait;
+                    portraitLiveFullScreen = false;
                     applyOrientationLayout();
                 } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
                     isPortraitVideo = isPortrait;
+                    portraitVideoFullScreen = isPortrait;
                     applyOrientationLayout();
                 }
             }
@@ -315,12 +336,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         updateDanmakuPill(dmEnabled);
 
         RecyclerView rvReplies = findViewById(R.id.rv_replies);
-        commentsOverlaySheet = findViewById(R.id.comments_overlay_sheet);
+        commentSortRow = findViewById(R.id.comment_sort_row);
         previewRepliesContainer = findViewById(R.id.preview_replies_container);
         tvPreviewReplyCount = findViewById(R.id.tv_preview_reply_count);
-        tvSheetCommentsTitle = findViewById(R.id.tv_sheet_comments_title);
+        btnExpandComments = findViewById(R.id.btn_expand_comments);
         btnSortHot = findViewById(R.id.btn_sort_hot);
         btnSortNew = findViewById(R.id.btn_sort_new);
+        EmoteManager.getInstance().load(rootView, ok -> {
+            if (!ok || isFinishing() || isDestroyed()) return;
+            if (replyAdapter != null) {
+                replyAdapter.notifyDataSetChanged();
+                renderFeaturedCommentsPreview(replyAdapter.getRootItems());
+            }
+        });
         tvUpName = findViewById(R.id.tv_up_name);
         btnFollowUp = findViewById(R.id.btn_follow_up);
         ivUpAvatar = findViewById(R.id.iv_up_avatar);
@@ -343,19 +371,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 rvLiveChat.setLayoutManager(lm);
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
-            View btnWriteLiveDm = findViewById(R.id.btn_write_live_dm);
-            if (btnWriteLiveDm != null) {
-                btnWriteLiveDm.setOnClickListener(v -> openSendLiveDanmakuDialog());
-            }
         }
 
-        View cardCommentPreview = findViewById(R.id.card_comment_preview);
-        if (cardCommentPreview != null) {
-            cardCommentPreview.setOnClickListener(v -> openCommentsSheet());
-        }
-        View btnCloseComments = findViewById(R.id.btn_close_comments);
-        if (btnCloseComments != null) {
-            btnCloseComments.setOnClickListener(v -> closeCommentsSheet());
+        View commentHeader = findViewById(R.id.comment_preview_header);
+        if (commentHeader != null) {
+            commentHeader.setOnClickListener(v -> toggleCommentsInline());
         }
         if (btnSortHot != null) {
             btnSortHot.setOnClickListener(v -> {
@@ -406,18 +426,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 Toast.makeText(PhonePlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
             }
         });
-        replyAdapter.setOnReplyActionListener(item -> openWriteReplyDialog(item));
-        replyAdapter.setOnSubReplyClickListener(item ->
-                org.bili.rust.ui.SubReplySheetDialog.show(this, currentAid, item, (targetMs, label) -> {
-                    if (controller != null && liveRoomId <= 0) {
-                        controller.seekTo(targetMs);
-                        Toast.makeText(PhonePlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
-                    }
-                }));
-        View btnWriteReply = findViewById(R.id.btn_write_reply);
-        if (btnWriteReply != null) {
-            btnWriteReply.setOnClickListener(v -> openWriteReplyDialog(null));
-        }
+        replyAdapter.setOnReplyActionListener(this::beginReplyTo);
+        setupReplyComposer();
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
         rvReplies.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -488,6 +498,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     }, 2200L);
                 } else {
                     if (btnBack != null && playerView.isControllerFullyVisible()) btnBack.setVisibility(View.VISIBLE);
+                    View btnPlayerDm = findViewById(R.id.btn_player_send_danmaku);
+                    if (btnPlayerDm != null && playerView.isControllerFullyVisible()) btnPlayerDm.setVisibility(View.VISIBLE);
                 }
                 Toast.makeText(this, next ? "已锁定屏幕防误触，再次点击解锁" : "已解锁屏幕手势", Toast.LENGTH_SHORT).show();
             });
@@ -704,10 +716,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             openSendDanmakuDialog();
             return true;
         });
-        View btnSendDm = findViewById(R.id.btn_send_danmaku);
+        View btnSendDm = findViewById(R.id.btn_player_send_danmaku);
         if (btnSendDm != null) {
             btnSendDm.setOnClickListener(v -> openSendDanmakuDialog());
         }
+        setupActionBarSwipeHint();
         View btnJump = findViewById(R.id.btn_jump_time);
         if (btnJump != null) {
             btnJump.setOnClickListener(v -> DeepLinkHelper.showQuickJumpDialog(
@@ -1298,9 +1311,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 lastLiveStream = stream;
                 currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
                 btnQuality.setText(liveQnLabel(currentLiveQn));
-                if (stream.isPortrait) {
+                if (stream.isPortrait && !isPortraitLive) {
                     isPortraitLive = true;
-                    portraitLiveFullScreen = true;
+                    portraitLiveFullScreen = false;
                     applyOrientationLayout();
                 }
                 controller.playLiveStream(stream);
@@ -1355,11 +1368,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     }
                     @Override public void onError(String message) {}
                 });
+                if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
                 loadReplies(detail.aid, "", false);
                 if (detail.reply > 0) {
                     String cntStr = FormatUtils.formatCount(detail.reply);
-                    if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText(cntStr);
-                    if (tvSheetCommentsTitle != null) tvSheetCommentsTitle.setText("评论 " + cntStr);
+                    if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText(cntStr + " 条评论");
                 }
                 repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                     @Override
@@ -1436,7 +1449,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 replyNextOffset = page.nextOffset != null ? page.nextOffset : "";
                 replyIsEnd = page.isEnd || replyNextOffset.isEmpty();
                 BiliModels.AccountSession cur = repo.getSavedSession();
-                if (cur == null || cur.mid <= 0) {
+                if (commentsExpanded && (cur == null || cur.mid <= 0)) {
                     btnLoadMoreReplies.setText("登录后查看完整评论");
                     btnLoadMoreReplies.setVisibility(View.VISIBLE);
                 } else {
@@ -1482,7 +1495,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             }
 
             TextView msg = new TextView(this);
-            msg.setText(item.message != null ? item.message.replace('\n', ' ') : "");
+            msg.setText(EmoteManager.getInstance().render(msg,
+                    item.message != null ? item.message.replace('\n', ' ') : ""));
             msg.setTextColor(ThemeHelper.textPrimary(this));
             msg.setTextSize(13f);
             msg.setMaxLines(2);
@@ -1493,22 +1507,24 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
     }
 
-    private void openCommentsSheet() {
-        if (commentsOverlaySheet == null) return;
-        commentsOverlaySheet.setVisibility(View.VISIBLE);
-        commentsOverlaySheet.setTranslationY(80f);
-        commentsOverlaySheet.setAlpha(0f);
-        commentsOverlaySheet.animate().translationY(0f).alpha(1f).setDuration(180).start();
-    }
-
-    private void closeCommentsSheet() {
-        if (commentsOverlaySheet == null || commentsOverlaySheet.getVisibility() != View.VISIBLE) return;
-        commentsOverlaySheet.animate().translationY(60f).alpha(0f).setDuration(150)
-                .withEndAction(() -> {
-                    commentsOverlaySheet.setVisibility(View.GONE);
-                    commentsOverlaySheet.setTranslationY(0f);
-                    commentsOverlaySheet.setAlpha(1f);
-                }).start();
+    private void toggleCommentsInline() {
+        commentsExpanded = !commentsExpanded;
+        int vis = commentsExpanded ? View.VISIBLE : View.GONE;
+        if (commentSortRow != null) commentSortRow.setVisibility(vis);
+        if (previewRepliesContainer != null) previewRepliesContainer.setVisibility(commentsExpanded ? View.GONE : View.VISIBLE);
+        View rvReplies = findViewById(R.id.rv_replies);
+        if (rvReplies != null) rvReplies.setVisibility(vis);
+        View btnLoadMore = findViewById(R.id.btn_load_more_replies);
+        if (btnLoadMore != null) {
+            BiliModels.AccountSession cur = repo != null ? repo.getSavedSession() : null;
+            btnLoadMore.setVisibility(commentsExpanded && (cur == null || cur.mid <= 0)
+                    ? View.VISIBLE : View.GONE);
+        }
+        if (btnExpandComments != null) btnExpandComments.setText(commentsExpanded ? "收起 ∧" : "展开全部 ›");
+        if (commentsExpanded && currentAid > 0 && replyAdapter != null
+                && replyAdapter.getRootCount() == 0 && !loadingReplies) {
+            loadReplies(currentAid, "", false);
+        }
     }
 
     private void updateReplySortPills() {
@@ -1525,7 +1541,49 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
     }
 
-    private void openWriteReplyDialog(BiliModels.ReplyItem target) {
+    /** Wires the inline composer docked at the bottom of the comment section. */
+    private void setupReplyComposer() {
+        commentComposer = findViewById(R.id.comment_composer);
+        etReplyInput = findViewById(R.id.et_reply_input);
+        btnReplyEmote = findViewById(R.id.btn_reply_emote);
+        btnReplySend = findViewById(R.id.btn_reply_send);
+        if (etReplyInput != null) {
+            etReplyInput.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    boolean hasText = s != null && s.toString().trim().length() > 0;
+                    if (btnReplySend != null) btnReplySend.setVisibility(hasText ? View.VISIBLE : View.GONE);
+                    if (replySending && btnReplySend != null) btnReplySend.setVisibility(View.GONE);
+                }
+            });
+            etReplyInput.setOnClickListener(v -> {
+                if (commentComposer != null) commentComposer.postDelayed(this::scrollComposerIntoView, 260L);
+            });
+        }
+        if (btnReplyEmote != null) {
+            btnReplyEmote.setOnClickListener(v -> {
+                if (etReplyInput == null) return;
+                EmotePickerDialog.show(btnReplyEmote, token -> {
+                    int rawStart = etReplyInput.getSelectionStart();
+                    int rawEnd = etReplyInput.getSelectionEnd();
+                    int start = Math.max(0, Math.min(rawStart, rawEnd));
+                    int end = Math.max(0, Math.max(rawStart, rawEnd));
+                    if (end > etReplyInput.getText().length()) end = etReplyInput.getText().length();
+                    if (start > end) start = end;
+                    etReplyInput.getText().replace(start, end, token);
+                    etReplyInput.requestFocus();
+                    etReplyInput.setSelection(Math.min(etReplyInput.getText().length(), start + token.length()));
+                });
+            });
+        }
+        if (btnReplySend != null) {
+            btnReplySend.setOnClickListener(v -> submitReplyFromComposer());
+        }
+    }
+
+    /** Focuses the inline composer, optionally as a reply to a specific comment. */
+    private void beginReplyTo(BiliModels.ReplyItem target) {
         if (liveRoomId > 0 || currentAid <= 0) {
             Toast.makeText(this, "当前视频加载完成后即可发表评论", Toast.LENGTH_SHORT).show();
             return;
@@ -1534,49 +1592,129 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
             org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
-                if (ns != null && ns.mid > 0) {
+                if (ns != null && ns.mid > 0 && currentAid > 0) {
                     loadReplies(currentAid, "", false);
-                    openWriteReplyDialog(target);
                 }
             });
             return;
         }
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding((int) (20 * d), (int) (14 * d), (int) (20 * d), (int) (6 * d));
-        android.widget.EditText input = new android.widget.EditText(this);
-        input.setHint(target != null ? "回复 @" + target.uname + " ..." : "发一条友善的评论...");
-        input.setMinLines(2);
-        input.setMaxLines(5);
-        box.addView(input);
+        replyTarget = target;
+        if (etReplyInput != null) {
+            etReplyInput.setHint(target != null ? "回复 @" + target.uname : "发一条友善的评论...");
+            etReplyInput.requestFocus();
+            showSoftKeyboard(etReplyInput);
+            if (commentComposer != null) commentComposer.postDelayed(this::scrollComposerIntoView, 260L);
+        }
+    }
 
+    private void submitReplyFromComposer() {
+        if (replySending || etReplyInput == null) return;
+        if (liveRoomId > 0 || currentAid <= 0) {
+            Toast.makeText(this, "当前视频加载完成后即可发表评论", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String text = etReplyInput.getText().toString().trim();
+        if (text.isEmpty()) return;
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        if (sess == null || sess.mid <= 0) {
+            Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0 && currentAid > 0) {
+                    loadReplies(currentAid, "", false);
+                    submitReplyFromComposer();
+                }
+            });
+            return;
+        }
+        final BiliModels.ReplyItem target = replyTarget;
         long root = target != null ? target.rpid : 0L;
         long parent = target != null ? target.rpid : 0L;
-        String title = target != null ? "回复 @" + target.uname : "发表评论";
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("发布", (di, w) -> {
-                    String text = input.getText().toString().trim();
-                    if (text.isEmpty()) return;
-                    repo.postReply(currentAid, text, root, parent, new BiliRepository.Callback<Boolean>() {
-                        @Override
-                        public void onSuccess(Boolean data) {
-                            if (isFinishing() || isDestroyed()) return;
-                            Toast.makeText(PhonePlayerActivity.this,
-                                    target != null ? "回复成功" : "评论发布成功", Toast.LENGTH_SHORT).show();
-                            loadReplies(currentAid, "", false);
-                        }
-                        @Override
-                        public void onError(String message) {
-                            if (isFinishing() || isDestroyed()) return;
-                            Toast.makeText(PhonePlayerActivity.this, "发布失败: " + message, Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                })
-                .show();
+        replySending = true;
+        if (btnReplySend != null) {
+            btnReplySend.setVisibility(View.GONE);
+            btnReplySend.setEnabled(false);
+        }
+        repo.postReply(currentAid, text, root, parent, new BiliRepository.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean data) {
+                if (isFinishing() || isDestroyed()) return;
+                replySending = false;
+                if (btnReplySend != null) btnReplySend.setEnabled(true);
+                Toast.makeText(PhonePlayerActivity.this,
+                        target != null ? "回复成功" : "评论发布成功", Toast.LENGTH_SHORT).show();
+                clearReplyComposer();
+                if (!commentsExpanded) toggleCommentsInline();
+                if (!loadingReplies) loadReplies(currentAid, "", false);
+            }
+            @Override
+            public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                replySending = false;
+                if (btnReplySend != null) {
+                    btnReplySend.setEnabled(true);
+                    btnReplySend.setVisibility(View.VISIBLE);
+                }
+                Toast.makeText(PhonePlayerActivity.this, "发布失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void clearReplyComposer() {
+        replyTarget = null;
+        if (etReplyInput != null) {
+            etReplyInput.setText("");
+            etReplyInput.setHint("发一条友善的评论...");
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(etReplyInput.getWindowToken(), 0);
+            etReplyInput.clearFocus();
+        }
+        if (btnReplySend != null) btnReplySend.setVisibility(View.GONE);
+    }
+
+    private void showSoftKeyboard(View target) {
+        if (target == null) return;
+        target.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                target.requestFocus();
+                imm.showSoftInput(target, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 120L);
+    }
+
+    /** Keeps the docked composer above the IME once the keyboard resize has been applied. */
+    private void scrollComposerIntoView() {
+        if (commentComposer == null) return;
+        View scroll = findViewById(R.id.watch_feed_scroll);
+        if (!(scroll instanceof androidx.core.widget.NestedScrollView)) return;
+        androidx.core.widget.NestedScrollView nsv = (androidx.core.widget.NestedScrollView) scroll;
+        if (isFinishing() || isDestroyed()) return;
+        int[] c = new int[2];
+        int[] s = new int[2];
+        commentComposer.getLocationInWindow(c);
+        nsv.getLocationInWindow(s);
+        float d = getResources().getDisplayMetrics().density;
+        int overflow = (c[1] + commentComposer.getHeight() + (int) (12 * d)) - (s[1] + nsv.getHeight());
+        if (overflow > 0) nsv.smoothScrollBy(0, overflow);
+    }
+
+    private void setupActionBarSwipeHint() {
+        final HorizontalScrollView scroll = findViewById(R.id.action_bar_scroll);
+        final TextView hint = findViewById(R.id.tv_action_swipe_hint);
+        if (scroll == null || hint == null) return;
+        scroll.post(() -> {
+            if (!isFinishing() && !isDestroyed() && scroll.canScrollHorizontally(1)) {
+                hint.setVisibility(View.VISIBLE);
+            }
+        });
+        actionBarScrollListener = () -> {
+            if (scroll.getScrollX() > 8) hint.setVisibility(View.GONE);
+        };
+        scroll.getViewTreeObserver().addOnScrollChangedListener(actionBarScrollListener);
+        hint.postDelayed(() -> hint.setVisibility(View.GONE), 8000L);
     }
 
     private void applyOrientationLayout() {
@@ -1660,16 +1798,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             applyOrientationLayout();
             return;
         }
-        if (commentsOverlaySheet != null && commentsOverlaySheet.getVisibility() == View.VISIBLE) {
-            closeCommentsSheet();
-            return;
-        }
         super.onBackPressed();
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (controller != null) {
             if (FloatingPlayerWindow.isShowing()) {
                 FloatingPlayerWindow.dismissActive();
@@ -1684,6 +1819,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onStop();
         if (controller == null) return;
         boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
@@ -1706,6 +1842,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (actionBarScrollListener != null) {
+            View actionScroll = findViewById(R.id.action_bar_scroll);
+            if (actionScroll != null) {
+                actionScroll.getViewTreeObserver().removeOnScrollChangedListener(actionBarScrollListener);
+            }
+            actionBarScrollListener = null;
+        }
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();
             liveDanmakuClient = null;

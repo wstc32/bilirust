@@ -99,6 +99,25 @@
                         android:src="@drawable/ic_action_unlock"
                         android:visibility="gone" />
 
+                    <!-- In-player danmaku compose entry, shown together with the player controls -->
+                    <TextView
+                        android:id="@+id/btn_player_send_danmaku"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_gravity="bottom|start"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginBottom="66dp"
+                        android:background="@drawable/bg_player_danmaku_input"
+                        android:drawableStart="@drawable/ic_action_danmaku"
+                        android:drawablePadding="6dp"
+                        android:gravity="center_vertical"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="14dp"
+                        android:text="发个友善的弹幕..."
+                        android:textColor="#E6FFFFFF"
+                        android:textSize="12.5sp"
+                        android:visibility="gone" />
+
                     <!-- Fullscreen & Gear (Quality) now live natively in PlayerView's YouTube-style bottom-right bar -->
                     <TextView
                         android:id="@+id/btn_tablet_fullscreen"
@@ -189,6 +208,7 @@
 
                     <!-- Single-Row Accessible Action Pill Bar -->
                     <HorizontalScrollView
+                        android:id="@+id/action_bar_scroll"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
@@ -287,21 +307,6 @@
                                 android:textSize="13sp" />
 
                             <TextView
-                                android:id="@+id/btn_send_danmaku"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="10dp"
-                                android:minHeight="44dp"
-                                android:background="@drawable/bg_ghost_pill_active"
-                                android:gravity="center"
-                                android:paddingStart="14dp"
-                                android:paddingEnd="14dp"
-                                android:text="发弹幕"
-                                android:textColor="@color/bili_pink"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-
-                            <TextView
                                 android:id="@+id/btn_jump_time"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -396,6 +401,17 @@
                                 android:textSize="13sp" />
                         </LinearLayout>
                     </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/tv_action_swipe_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:paddingBottom="8dp"
+                        android:text="← 左右滑动查看更多功能"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="11sp"
+                        android:visibility="gone" />
                 </LinearLayout>
             </FrameLayout>
         </LinearLayout>
@@ -521,18 +537,57 @@
                 android:textSize="12.5sp"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/btn_write_reply"
+            <!-- Inline comment composer docked at the bottom of the comment pane (no dialog) -->
+            <LinearLayout
+                android:id="@+id/comment_composer"
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
-                android:layout_margin="10dp"
-                android:background="@drawable/bg_search_pill"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="10dp"
+                android:layout_marginBottom="10dp"
                 android:gravity="center_vertical"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="发一条友善的评论..."
-                android:textColor="@color/cinema_text_secondary"
-                android:textSize="12.5sp" />
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/et_reply_input"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_search_pill"
+                    android:hint="发一条友善的评论..."
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:maxLines="4"
+                    android:minHeight="38dp"
+                    android:paddingStart="14dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="8dp"
+                    android:textColor="@color/cinema_text_primary"
+                    android:textColorHint="@color/cinema_text_secondary"
+                    android:textSize="12.5sp" />
+
+                <ImageView
+                    android:id="@+id/btn_reply_emote"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="表情"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_reply_emote" />
+
+                <ImageView
+                    android:id="@+id/btn_reply_send"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="发送"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_reply_send"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -584,19 +639,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="@color/cinema_divider" />
-
-            <TextView
-                android:id="@+id/btn_write_live_dm"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_margin="10dp"
-                android:background="@drawable/bg_search_pill"
-                android:gravity="center_vertical"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="发一条友善的直播弹幕..."
-                android:textColor="@color/cinema_text_secondary"
-                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

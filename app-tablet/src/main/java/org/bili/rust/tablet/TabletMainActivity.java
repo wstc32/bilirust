@@ -656,7 +656,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             minePanel.setVisibility(View.VISIBLE);
             swipeRefresh.setVisibility(View.GONE);
             if (tabletRegionStrip != null) tabletRegionStrip.setVisibility(View.GONE);
-            tvHeader.setText("我的与媒体库");
+            tvHeader.setText("我的与收藏夹");
             refreshTabletMineLibrary();
         } else {
             minePanel.setVisibility(View.GONE);

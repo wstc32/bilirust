@@ -36,7 +36,7 @@ public final class AspectRatioFrameLayout extends FrameLayout {
     }
 
     public void setAspectRatio(float ratio) {
-        float clamped = Math.max(0.5f, Math.min(2.5f, ratio));
+        float clamped = Math.max(0.4f, Math.min(2.5f, ratio));
         if (Math.abs(this.aspectRatio - clamped) > 0.01f) {
             this.aspectRatio = clamped;
             requestLayout();
@@ -58,7 +58,7 @@ public final class AspectRatioFrameLayout extends FrameLayout {
             return;
         }
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = Math.round(width / Math.max(0.5f, aspectRatio));
+        int height = Math.round(width / Math.max(0.4f, aspectRatio));
         if (maxHeightPx > 0 && height > maxHeightPx) {
             height = maxHeightPx;
         }

@@ -417,7 +417,12 @@ public final class BiliPlayerController {
 
     @OptIn(markerClass = UnstableApi.class)
     public void playLiveStream(BiliModels.LiveStreamInfo stream) {
-        if (released || stream == null || stream.playUrl == null || stream.playUrl.isEmpty()) return;
+        if (released || stream == null || stream.playUrl == null || stream.playUrl.isEmpty()) {
+            if (!released && listener != null) {
+                listener.onPlaybackError("直播流加载失败，请重试");
+            }
+            return;
+        }
         this.liveMode = true;
         this.currentLiveStream = stream;
         this.liveCandidateUrls.clear();
