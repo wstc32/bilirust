@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [产品主页](https://wstc32.github.io/bilirust/) · [Releases 下载](https://github.com/wstc32/bilirust/releases)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-FB7299.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-FB7299.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Tablet%20%7C%20TV-3DDC84.svg)](https://wstc32.github.io/bilirust/)
 
 </div>
@@ -78,4 +78,4 @@
 ## 合规与开源协议
 
 本项目严格遵守开源社区规范，所有视频清晰度与音轨权限均严格遵循当前登录账号自身合法权益，不包含任何绕过付费限制的功能。  
-基于 [MIT License](LICENSE) 开源，仅供个人学习与交流使用。
+基于 [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE) 开源。

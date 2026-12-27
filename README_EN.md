@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · [English](README_EN.md) · [Website](https://wstc32.github.io/bilirust/) · [Releases](https://github.com/wstc32/bilirust/releases)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-FB7299.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-FB7299.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Tablet%20%7C%20TV-3DDC84.svg)](https://wstc32.github.io/bilirust/)
 
 </div>
@@ -77,4 +77,4 @@ Focused on clean aesthetics, minimal memory and battery footprint, and smooth pl
 ## Compliance & License
 
 All playback qualities and audio tracks strictly follow the logged-in account's legitimate entitlements.  
-Released under the [MIT License](LICENSE) for personal study and non-commercial use.
+Released under the [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).
