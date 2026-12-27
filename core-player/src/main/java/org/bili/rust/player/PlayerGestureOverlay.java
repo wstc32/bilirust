@@ -49,6 +49,8 @@ public final class PlayerGestureOverlay extends FrameLayout {
          * page-scroll mode is enabled; horizontal seek is unaffected.
          */
         default void onPageScrollDrag(float dyPx) {}
+        /** Finger lifted after a page-scroll drag (host may snap). */
+        default void onPageScrollEnd() {}
     }
 
     private enum DragMode { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME, MULTI_TOUCH, PAGE_SCROLL }
@@ -65,6 +67,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
     private boolean locked = false;
     private boolean pageScrollEnabled = false;
     private float lastTouchY = 0f;
+    private long lastPageScrollEndMs = 0L;
 
     /**
      * Portrait sticky mode: vertical drags belong to the page scroll
@@ -181,6 +184,14 @@ public final class PlayerGestureOverlay extends FrameLayout {
             @Override
             public boolean onDoubleTap(MotionEvent e) {
                 if (callbacks == null) return false;
+                // Repeated pull/push gestures start near each other and were
+                // misread as a centre double-tap, pausing playback right
+                // after shrinking. A real double-tap does not immediately
+                // follow a page-scroll drag.
+                if (pageScrollEnabled
+                        && System.currentTimeMillis() - lastPageScrollEndMs < 500L) {
+                    return true;
+                }
                 float x = e.getX();
                 int w = Math.max(1, getWidth());
                 if (x < w * 0.33f) {
@@ -438,6 +449,9 @@ public final class PlayerGestureOverlay extends FrameLayout {
                     if (callbacks != null) callbacks.onTempSpeedEnd();
                 } else if (dragMode == DragMode.HORIZONTAL_SEEK && callbacks != null) {
                     callbacks.onSeekCommit(seekPendingTargetMs);
+                } else if (dragMode == DragMode.PAGE_SCROLL && callbacks != null) {
+                    lastPageScrollEndMs = System.currentTimeMillis();
+                    callbacks.onPageScrollEnd();
                 }
                 dragMode = DragMode.NONE;
                 return true;

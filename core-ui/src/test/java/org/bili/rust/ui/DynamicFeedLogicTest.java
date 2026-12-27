@@ -63,6 +63,43 @@ public final class DynamicFeedLogicTest {
     }
 
     @Test
+    public void bodyPlanTextAndImagesBothShown() {
+        DynamicFeedLogic.BodyPlan p = DynamicFeedLogic.planBody("标题", "正文文字", 3);
+        assertTrue(p.showTitle);
+        assertTrue(p.showBody);
+        assertTrue(p.showImages);
+        assertEquals("text_image", p.kind);
+    }
+
+    @Test
+    public void bodyPlanPureTextAndPureImage() {
+        DynamicFeedLogic.BodyPlan text = DynamicFeedLogic.planBody("", "只有文字", 0);
+        assertTrue(text.showBody);
+        assertFalse(text.showImages);
+        assertEquals("text_only", text.kind);
+        DynamicFeedLogic.BodyPlan img = DynamicFeedLogic.planBody("", "", 2);
+        assertFalse(img.showBody);
+        assertTrue(img.showImages);
+        assertEquals("image_only", img.kind);
+    }
+
+    @Test
+    public void bodyPlanSummaryDuplicateKeepsBodyDropsTitle() {
+        // 摘要/标题与正文完全相同：只去一，且保正文不保标题
+        DynamicFeedLogic.BodyPlan p = DynamicFeedLogic.planBody("同一段", "同一段", 1);
+        assertFalse(p.showTitle);
+        assertTrue(p.showBody);
+        assertTrue(p.showImages);
+        assertEquals("text_image", p.kind);
+        // 标题是正文第一行：正文完整保留
+        DynamicFeedLogic.BodyPlan firstLine =
+                DynamicFeedLogic.planBody("标题行", "标题行\n正文继续", 1);
+        assertFalse(firstLine.showTitle);
+        assertTrue(firstLine.showBody);
+        assertTrue(firstLine.showImages);
+    }
+
+    @Test
     public void topicKeywordStripsHashes() {
         assertEquals("日常", DynamicFeedLogic.topicKeyword("#日常#"));
         assertEquals("日常", DynamicFeedLogic.topicKeyword("日常"));

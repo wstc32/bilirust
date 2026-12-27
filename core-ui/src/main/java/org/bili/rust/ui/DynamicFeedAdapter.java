@@ -44,8 +44,9 @@ import java.util.Set;
  * aligned with the official follow page: 全部/视频 tabs, 最常访问 strip
  * (unread row + live row), author pendant/verify, action line, bottom-sheet
  * menu, rich topic/link nodes, forward quote card, cover info overlay.
- * Commerce is filtered: paid/charge hidden unless 设置「显示付费内容」is on,
- * ads always hidden, goods degrade to plain text, no VIP badge/pink name.
+ * Commerce is silently filtered: paid/charge hidden unless 设置「显示付费内容」
+ * is on, ads always hidden, goods degrade to plain text, no VIP badge/pink
+ * name, and no "filtered N items" banner is ever shown.
  */
 public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAdapter.Holder> {
 
@@ -77,7 +78,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private boolean upExpanded;
     private boolean videoOnlyTab;
     private long liveUpCount;
-    private int filteredCount;
 
     private final OnVideoClickListener videoListener;
     private final OnLiveClickListener liveListener;
@@ -111,20 +111,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         notifyDataSetChanged();
     }
 
-    private List<BiliModels.DynamicItem> visible(Context ctx, List<BiliModels.DynamicItem> raw,
-                                                  boolean resetCount) {
+    /** Silent commerce/block filtering; never surfaces a count or banner. */
+    private List<BiliModels.DynamicItem> visible(Context ctx, List<BiliModels.DynamicItem> raw) {
         List<BiliModels.DynamicItem> out = new ArrayList<>();
-        if (resetCount) filteredCount = 0;
         if (raw == null) return out;
         UiPrefs prefs = ctx != null ? UiPrefs.get(ctx) : null;
         boolean showPaid = prefs != null && prefs.isShowPaidContent();
         Set<Long> blocked = prefs != null ? prefs.getBlockedMids() : new HashSet<>();
         for (BiliModels.DynamicItem d : raw) {
-            if (DynamicFeedLogic.isVisible(d, showPaid, blocked)) {
-                out.add(d);
-            } else if (DynamicFeedLogic.isFiltered(d, showPaid)) {
-                filteredCount++;
-            }
+            if (DynamicFeedLogic.isVisible(d, showPaid, blocked)) out.add(d);
         }
         return out;
     }
@@ -133,7 +128,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     public void setItems(List<BiliModels.DynamicItem> list) {
         items.clear();
-        items.addAll(visible(lastContext, list, true));
+        items.addAll(visible(lastContext, list));
         notifyDataSetChanged();
     }
 
@@ -143,8 +138,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         for (BiliModels.DynamicItem d : items) {
             if (d.idStr != null && !d.idStr.isEmpty()) seen.add(d.idStr);
         }
-        int beforeFiltered = filteredCount;
-        List<BiliModels.DynamicItem> vis = visible(lastContext, list, false);
+        List<BiliModels.DynamicItem> vis = visible(lastContext, list);
         int start = items.size() + 1;
         int added = 0;
         for (BiliModels.DynamicItem d : vis) {
@@ -153,7 +147,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             added++;
         }
         if (added > 0) notifyItemRangeInserted(start, added);
-        if (filteredCount != beforeFiltered) notifyItemChanged(0);
         return added;
     }
 
@@ -163,8 +156,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         upList.removeIf(u -> u.mid == mid);
         if (items.size() != before) notifyDataSetChanged();
     }
-
-    public int getFilteredCount() { return filteredCount; }
 
     @Override
     public int getItemCount() { return items.size() + 1; }
@@ -217,7 +208,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         if (detailListener != null) detailListener.onDetailClick(item);
     }
 
-    // ---- header: tabs + filtered hint + 最常访问 strip ----
+    // ---- header: tabs + 最常访问 strip ----
 
     private void buildHeader(Context ctx, LinearLayout root) {
         root.setPadding(dp(ctx, 14), dp(ctx, 6), dp(ctx, 14), dp(ctx, 2));
@@ -228,15 +219,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         tabs.addView(buildTab(ctx, "视频", videoOnlyTab, true));
         root.addView(tabs);
 
-        if (filteredCount > 0) {
-            TextView hint = text(ctx, "已过滤付费/推广内容 " + filteredCount + " 条",
-                    11.5f, secondary(ctx), false);
-            hint.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams lp = wrapLp();
-            lp.topMargin = dp(ctx, 6);
-            hint.setLayoutParams(lp);
-            root.addView(hint);
-        }
         if (!upList.isEmpty()) buildUpStrip(ctx, root);
     }
 
@@ -653,7 +635,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             parent.addView(buildArticleCard(ctx, item));
             return;
         }
-        if (item.text != null && !item.text.trim().isEmpty()) {
+        DynamicFeedLogic.BodyPlan plan = DynamicFeedLogic.planBody(
+                item.title, item.text, item.images.size());
+        if (plan.showTitle && item.video == null && item.liveRoomId <= 0
+                && item.forward == null) {
+            TextView title = text(ctx, item.title.trim(), 15.5f, primary(ctx), true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams lp = wrapLp();
+            lp.topMargin = dp(ctx, 8);
+            title.setLayoutParams(lp);
+            parent.addView(title);
+        }
+        if (plan.showBody) {
             TextView body = text(ctx, "", 14.5f, primary(ctx), false);
             RichTextHelper.apply(body, item.segments, item.text.trim(),
                     seg -> onSegmentClick(ctx, seg));
@@ -671,16 +665,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 full.setOnClickListener(v -> openDetail(item));
                 parent.addView(full);
             }
-        }
-        if (item.title != null && !item.title.trim().isEmpty()
-                && item.video == null && item.liveRoomId <= 0 && item.forward == null) {
-            TextView title = text(ctx, item.title.trim(), 15.5f, primary(ctx), true);
-            title.setMaxLines(2);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams lp = wrapLp();
-            lp.topMargin = dp(ctx, 8);
-            title.setLayoutParams(lp);
-            parent.addView(title);
         }
         if (item.video != null) {
             parent.addView(embedded ? buildVideoSmallCard(ctx, item.video)

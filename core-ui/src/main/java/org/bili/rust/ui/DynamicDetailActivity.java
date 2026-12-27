@@ -202,7 +202,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         header.addView(nameCol);
         contentBox.addView(header, insertAt++);
 
-        if (d.title != null && !d.title.trim().isEmpty()) {
+        DynamicFeedLogic.BodyPlan plan = DynamicFeedLogic.planBody(
+                d.title, d.text, d.images.size());
+        if (plan.showTitle) {
             TextView title = text(d.title.trim(), 17f, ThemeHelper.textPrimary(this), true);
             RichTextHelper.makeSelectable(title);
             LinearLayout.LayoutParams lp = wrapLp();
@@ -210,7 +212,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             title.setLayoutParams(lp);
             contentBox.addView(title, insertAt++);
         }
-        if ((d.text != null && !d.text.trim().isEmpty()) || !d.segments.isEmpty()) {
+        if (plan.showBody || !d.segments.isEmpty()) {
             TextView body = text("", 15.5f, ThemeHelper.textPrimary(this), false);
             body.setLineSpacing(0, 1.3f);
             RichTextHelper.apply(body, d.segments, d.text);

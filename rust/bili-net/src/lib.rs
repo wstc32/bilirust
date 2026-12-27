@@ -3629,6 +3629,38 @@ fn dynamic_desc_text(desc: &Value) -> String {
         .join("")
 }
 
+fn segments_text(segs: &[RichSegment]) -> String {
+    segs.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("")
+}
+
+/// Merge the two body sources of a 图文/opus dynamic: module_dynamic.desc
+/// and major.opus.summary. Both carry real body text in the wild and the
+/// previous "summary only when desc is empty" rule silently dropped text.
+/// Only true duplicates collapse: identical -> one copy; one containing
+/// the other -> the fuller copy; otherwise both, desc first.
+fn merge_body_segments(desc: Vec<RichSegment>, summary: Vec<RichSegment>) -> Vec<RichSegment> {
+    let desc_text = segments_text(&desc);
+    let summary_text = segments_text(&summary);
+    let (d, s) = (desc_text.trim(), summary_text.trim());
+    if d.is_empty() {
+        return summary;
+    }
+    if s.is_empty() || d == s || d.contains(s) {
+        return desc;
+    }
+    if s.contains(d) {
+        return summary;
+    }
+    let mut out = desc;
+    out.push(RichSegment {
+        kind: "text".into(),
+        text: "\n".into(),
+        ..Default::default()
+    });
+    out.extend(summary);
+    out
+}
+
 /// Parse one dynamic entry tolerantly: unknown/missing modules degrade to
 /// empty fields instead of dropping the whole entry. `depth` caps forwarding.
 fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
@@ -3680,18 +3712,16 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if title.is_empty() {
             title = opus["title"].as_str().unwrap_or("").to_string();
         }
-        if segments.is_empty() {
-            segments = rich_segments_from_nodes(&opus["summary"]["rich_text_nodes"]);
-            if segments.is_empty() {
+        {
+            let mut summary_segments =
+                rich_segments_from_nodes(&opus["summary"]["rich_text_nodes"]);
+            if summary_segments.is_empty() {
                 if let Some(t) = opus["summary"]["text"].as_str().filter(|t| !t.trim().is_empty()) {
-                    segments = segmentize_reply_message(t, &Value::Null);
+                    summary_segments = segmentize_reply_message(t, &Value::Null);
                 }
             }
-            text = segments
-                .iter()
-                .map(|seg| seg.text.as_str())
-                .collect::<Vec<_>>()
-                .join("");
+            segments = merge_body_segments(segments, summary_segments);
+            text = segments_text(&segments);
         }
         if let Some(pics) = opus["pics"].as_array() {
             for pic in pics {
@@ -3814,10 +3844,14 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             value_i64(&article["id"]),
         )
     };
-    // 图文双端去重: title repeated as body (or vice versa) renders once.
-    if !title.trim().is_empty() && text.trim() == title.trim() {
-        text = String::new();
-        segments = Vec::new();
+    // 图文去重只去真重复: when the title is the body (or its first line),
+    // keep the full body and drop the title — never drop the body, which
+    // is what hid 图文 text behind a 2-line truncated title before.
+    if !title.trim().is_empty() && !text.trim().is_empty() {
+        let (tt, bt) = (title.trim(), text.trim());
+        if bt == tt || bt.strip_prefix(tt).is_some_and(|rest| rest.starts_with('\n')) {
+            title = String::new();
+        }
     }
     let body_kind = if article.is_object() {
         "article"
@@ -4990,12 +5024,57 @@ mod tests {
             {"url": "//p1.jpg", "width": 100, "height": 100}]))]);
         assert_eq!(d[0].body_kind, "image_only");
         assert!(d[0].text.is_empty());
-        // body == title renders once (title kept, body cleared)
-        let d = one(vec![mk("标题", serde_json::json!([]))]);
-        assert_eq!(d[0].title, "标题");
-        assert!(d[0].text.is_empty());
+        // body == title: full body kept, duplicate title dropped
+        let d = one(vec![mk("标题", serde_json::json!([
+            {"url": "//p1.jpg", "width": 100, "height": 100}]))]);
+        assert!(d[0].title.is_empty());
+        assert_eq!(d[0].text, "标题");
+        assert_eq!(d[0].body_kind, "text_image");
+        assert_eq!(d[0].images.len(), 1);
     }
 
+
+    #[test]
+    fn opus_desc_and_summary_both_kept_unless_true_duplicate() {
+        let mk = |desc: &str, summary: &str, title: &str| serde_json::json!({
+            "id_str": "10", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": desc},
+                    "major": {"opus": {
+                        "title": title,
+                        "summary": {"text": summary},
+                        "pics": [{"url": "//p1.jpg", "width": 100, "height": 100}]
+                    }}
+                }
+            }
+        });
+        let one = |v: serde_json::Value| {
+            parse_dynamic_feed_page(&serde_json::json!({"data": {
+                "has_more": false, "offset": "", "items": [v]}})).dynamics
+        };
+        // 图+文: desc and summary differ -> both shown, image kept
+        let d = one(mk("第一段", "第二段", "我的标题"));
+        assert_eq!(d[0].text, "第一段\n第二段");
+        assert_eq!(d[0].title, "我的标题");
+        assert_eq!(d[0].body_kind, "text_image");
+        assert_eq!(d[0].images.len(), 1);
+        // summary is the fuller body containing desc -> summary once
+        let d = one(mk("正文", "正文全文在这里", ""));
+        assert_eq!(d[0].text, "正文全文在这里");
+        // desc fuller than summary -> desc once
+        let d = one(mk("正文全文在这里", "正文", ""));
+        assert_eq!(d[0].text, "正文全文在这里");
+        // summary == desc (true duplicate) -> one copy, image still shown
+        let d = one(mk("同一段文字", "同一段文字", ""));
+        assert_eq!(d[0].text, "同一段文字");
+        assert_eq!(d[0].images.len(), 1);
+        // title is body's first line -> body kept whole, title dropped
+        let d = one(mk("标题行\n正文继续", "", "标题行"));
+        assert!(d[0].title.is_empty());
+        assert_eq!(d[0].text, "标题行\n正文继续");
+    }
 
     #[test]
     fn article_dynamic_distinguished_and_detail_nodes_parse() {

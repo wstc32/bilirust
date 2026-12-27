@@ -115,7 +115,7 @@
     </org.bili.rust.ui.AspectRatioFrameLayout>
 
     <!-- Below Player: YouTube-Style Watch Feed + Docked Expandable Comment Sheet -->
-    <FrameLayout
+    <org.bili.rust.ui.StickyCollapseLayout
         android:id="@+id/below_player_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -205,7 +205,7 @@
                         android:gravity="center"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
-                        android:text="+ 关注"
+                        android:text="关注"
                         android:textColor="@color/bili_cta_text"
                         android:textSize="12.5sp"
                         android:textStyle="bold"
@@ -646,5 +646,5 @@
                 </LinearLayout>
             </LinearLayout>
 
-    </FrameLayout>
+    </org.bili.rust.ui.StickyCollapseLayout>
 </LinearLayout>

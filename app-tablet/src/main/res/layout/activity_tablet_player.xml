@@ -199,7 +199,7 @@
                             android:gravity="center"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp"
-                            android:text="+ 关注"
+                            android:text="关注"
                             android:textColor="@color/bili_cta_text"
                             android:textSize="12.5sp"
                             android:textStyle="bold"

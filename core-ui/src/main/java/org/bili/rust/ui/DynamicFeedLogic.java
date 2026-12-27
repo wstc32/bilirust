@@ -56,6 +56,39 @@ public final class DynamicFeedLogic {
         return Math.max(minH, Math.min(maxH, h));
     }
 
+    /** What a 图文 body renders: title / body text / images, in that order. */
+    public static final class BodyPlan {
+        public final boolean showTitle;
+        public final boolean showBody;
+        public final boolean showImages;
+        /** text_image | text_only | image_only | empty */
+        public final String kind;
+
+        BodyPlan(boolean showTitle, boolean showBody, boolean showImages, String kind) {
+            this.showTitle = showTitle;
+            this.showBody = showBody;
+            this.showImages = showImages;
+            this.kind = kind;
+        }
+    }
+
+    /**
+     * 图文展示计划：正文与图片同时完整展示，只去真重复——标题与正文完全
+     * 相同（或标题是正文第一行）时保正文、去标题，绝不因去重把正文屏蔽掉。
+     */
+    public static BodyPlan planBody(String title, String body, int imageCount) {
+        String tt = title == null ? "" : title.trim();
+        String bt = body == null ? "" : body.trim();
+        boolean showBody = !bt.isEmpty();
+        boolean showTitle = !tt.isEmpty()
+                && !(showBody && (bt.equals(tt) || bt.startsWith(tt + "\n")));
+        boolean showImages = imageCount > 0;
+        String kind = showBody && showImages ? "text_image"
+                : showBody ? "text_only"
+                : showImages ? "image_only" : "empty";
+        return new BodyPlan(showTitle, showBody, showImages, kind);
+    }
+
     /** Topic segment text without the surrounding # for search. */
     public static String topicKeyword(String text) {
         if (text == null) return "";
