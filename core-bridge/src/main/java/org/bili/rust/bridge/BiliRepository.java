@@ -197,6 +197,32 @@ public final class BiliRepository {
     public void getDanmaku(long aid, long cid, long segmentIndex, Callback<List<BiliModels.DanmakuItem>> cb) {
         runAsync(() -> parseDanmaku((JSONArray) unwrapData(BiliNative.nativeGetDanmaku(aid, cid, segmentIndex, "{}"))), cb);
     }
+    public void getDmMask(String bvid, long cid, Callback<BiliModels.DmMaskInfo> cb) {
+        runAsync(() -> {
+            Object data = unwrapData(BiliNative.nativeGetDmMask(bvid, cid));
+            if (!(data instanceof JSONObject)) return null;
+            JSONObject o = (JSONObject) data;
+            BiliModels.DmMaskInfo info = new BiliModels.DmMaskInfo();
+            info.maskUrl = o.optString("mask_url", "");
+            info.fps = o.optInt("fps", 30);
+            return info.maskUrl.isEmpty() ? null : info;
+        }, cb);
+    }
+    public void getDmMaskSegment(String maskUrl, long segmentIndex, Callback<java.util.List<BiliModels.DmMaskFrame>> cb) {
+        runAsync(() -> {
+            JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeGetDmMaskSegment(maskUrl, segmentIndex));
+            java.util.List<BiliModels.DmMaskFrame> out = new java.util.ArrayList<>();
+            if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                BiliModels.DmMaskFrame f = new BiliModels.DmMaskFrame();
+                f.timeMs = o.optLong("time_ms", 0);
+                f.path = o.optString("path", "");
+                out.add(f);
+            }
+            return out;
+        }, cb);
+    }
 
     public void getReplies(long aid, String nextOffset, Callback<BiliModels.ReplyPage> cb) {
         getReplies(aid, nextOffset, 3, cb);

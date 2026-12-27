@@ -228,6 +228,7 @@ public final class SettingsCenterDialog {
                 }
                 break;
             case 2: // 弹幕设置
+                addSwitchRow(ctx, host, "智能防挡弹幕", "有人像遮罩的视频弹幕自动绕开人物，无遮罩自动降级普通弹幕", prefs.isDmMaskEnabled(), prefs::setDmMaskEnabled, d);
                 addSwitchRow(ctx, host, "默认开启弹幕", "Rust 离岸去重合并 + 峰值削峰 + 无重叠轨道",
                         repo.isDanmakuEnabled(), repo::setDanmakuEnabled, d);
                 addChoiceRow(ctx, host, "弹幕字号", String.format(java.util.Locale.US, "%.2fx", prefs.getDanmakuScale()),

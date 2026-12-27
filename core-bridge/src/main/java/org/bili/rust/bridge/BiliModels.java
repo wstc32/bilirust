@@ -95,6 +95,14 @@ public final class BiliModels {
         public int repeatCount = 1;
     }
 
+    public static final class DmMaskInfo {
+        public String maskUrl = "";
+        public int fps = 30;
+    }
+    public static final class DmMaskFrame {
+        public long timeMs;
+        public String path = "";
+    }
     /** Rich text segment from Rust: kind=text|emoji, url set for emoji. */
     public static final class RichSegment {
         public String kind = "text";

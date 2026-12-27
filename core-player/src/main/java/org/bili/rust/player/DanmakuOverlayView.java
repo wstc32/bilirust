@@ -14,6 +14,7 @@ import android.view.View;
 import androidx.annotation.Nullable;
 
 import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.bridge.BiliRepository;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -59,6 +60,86 @@ public final class DanmakuOverlayView extends View {
     private float speedFactor = 1.0f;
     private float safeZoneRatio = 0.72f;
     private int danmakuAlpha = 225;
+    // Smart anti-occlusion mask (webmask): person silhouette punched out
+    // of the danmaku layer. Null info = plain danmaku (graceful degrade).
+    private BiliRepository maskRepo;
+    private BiliModels.DmMaskInfo maskInfo;
+    private boolean maskEnabled = true;
+    private List<BiliModels.DmMaskFrame> maskFrames = Collections.emptyList();
+    private long maskSegmentLoaded = -1;
+    private long maskSegmentLoading = -1;
+    private final Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix maskMatrix = new android.graphics.Matrix();
+    private String cachedMaskPathData;
+    private android.graphics.Path cachedMaskPath;
+    private int cachedMaskW = -1;
+    private int cachedMaskH = -1;
+
+    public void setMaskSource(BiliRepository repo, BiliModels.DmMaskInfo info, boolean enabledPref) {
+        this.maskRepo = repo;
+        this.maskInfo = info;
+        this.maskEnabled = enabledPref;
+        this.maskFrames = Collections.emptyList();
+        this.maskSegmentLoaded = -1;
+        this.maskSegmentLoading = -1;
+        this.cachedMaskPathData = null;
+        postInvalidateOnAnimation();
+    }
+
+    private void ensureMaskSegment(long curPosMs) {
+        if (maskRepo == null || maskInfo == null || !maskEnabled) return;
+        long seg = Math.max(0, curPosMs / 10000L);
+        if (seg == maskSegmentLoaded || seg == maskSegmentLoading) return;
+        maskSegmentLoading = seg;
+        final long requestSeg = seg;
+        maskRepo.getDmMaskSegment(maskInfo.maskUrl, seg,
+                new BiliRepository.Callback<List<BiliModels.DmMaskFrame>>() {
+                    @Override public void onSuccess(List<BiliModels.DmMaskFrame> data) {
+                        post(() -> {
+                            if (requestSeg == maskSegmentLoading) {
+                                maskFrames = data != null ? data : Collections.emptyList();
+                                maskSegmentLoaded = requestSeg;
+                                maskSegmentLoading = -1;
+                                cachedMaskPathData = null;
+                                invalidate();
+                            }
+                        });
+                    }
+                    @Override public void onError(String message) {
+                        post(() -> { if (requestSeg == maskSegmentLoading) maskSegmentLoading = -1; });
+                    }
+                });
+    }
+
+    private android.graphics.Path currentMaskPath(long curPosMs, int width, int height) {
+        if (maskInfo == null || !maskEnabled || maskFrames.isEmpty()) return null;
+        BiliModels.DmMaskFrame best = null;
+        for (BiliModels.DmMaskFrame f : maskFrames) {
+            if (f.timeMs <= curPosMs) best = f; else break;
+        }
+        if (best == null || best.path == null || best.path.isEmpty()) return null;
+        if (best.path.equals(cachedMaskPathData) && width == cachedMaskW && height == cachedMaskH) {
+            return cachedMaskPath;
+        }
+        try {
+            android.graphics.Path raw = androidx.core.graphics.PathParser.createPathFromPathData(best.path);
+            if (raw == null) return null;
+            // Mask viewBox 320x180, transform translate(0,180) scale(0.1,-0.1)
+            maskMatrix.reset();
+            maskMatrix.postScale(0.1f, -0.1f);
+            maskMatrix.postTranslate(0f, 180f);
+            maskMatrix.postScale(width / 320f, height / 180f);
+            android.graphics.Path scaled = new android.graphics.Path();
+            raw.transform(maskMatrix, scaled);
+            cachedMaskPathData = best.path;
+            cachedMaskPath = scaled;
+            cachedMaskW = width;
+            cachedMaskH = height;
+            return scaled;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     public DanmakuOverlayView(Context context) {
         super(context);
@@ -255,6 +336,12 @@ public final class DanmakuOverlayView extends View {
         }
         float minGap = textPaint.getTextSize() * 1.8f;
 
+        ensureMaskSegment(curPosMs);
+        android.graphics.Path maskPath = currentMaskPath(curPosMs, width, height);
+        int layerSave = -1;
+        if (maskPath != null) {
+            layerSave = canvas.saveLayer(0, 0, width, height, null);
+        }
         int startIdx = findFirstIndex(items, windowStart);
         for (int i = startIdx; i < items.size(); i++) {
             BiliModels.DanmakuItem d = items.get(i);
@@ -314,6 +401,14 @@ public final class DanmakuOverlayView extends View {
             }
         }
 
+        if (maskPath != null && layerSave >= 0) {
+            maskPaint.setXfermode(new android.graphics.PorterDuffXfermode(
+                    android.graphics.PorterDuff.Mode.DST_OUT));
+            maskPaint.setColor(Color.BLACK);
+            canvas.drawPath(maskPath, maskPaint);
+            maskPaint.setXfermode(null);
+            canvas.restoreToCount(layerSave);
+        }
         // Keep driving smooth 60/120fps animation while playing
         if (playing) {
             postInvalidateOnAnimation();

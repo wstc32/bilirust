@@ -240,6 +240,38 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDanmaku(
     }
 }
 
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDmMask(
+    mut env: JNIEnv,
+    _class: JClass,
+    bvid: JString,
+    cid: jlong,
+) -> jstring {
+    let bvid = jstr_to_string(&mut env, bvid);
+    match state().rt.block_on(state().client.get_dm_mask(&bvid, cid)) {
+        Ok(info) => ok_json(&mut env, &info),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDmMaskSegment(
+    mut env: JNIEnv,
+    _class: JClass,
+    mask_url: JString,
+    segment_index: jlong,
+) -> jstring {
+    let mask_url = jstr_to_string(&mut env, mask_url);
+    match state()
+        .rt
+        .block_on(state().client.get_dm_mask_segment(&mask_url, segment_index))
+    {
+        Ok(frames) => ok_json(&mut env, &frames),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetReplies(
     mut env: JNIEnv,

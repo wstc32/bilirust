@@ -1057,6 +1057,32 @@ impl BiliClient {
     }
 
     /// Fetch danmaku segment via official HTTP/2 gRPC DmSegMobile, with web seg.so protobuf fallback.
+
+    /// Smart anti-occlusion danmaku mask (webmask) info from the web player
+    /// resource endpoint. Returns None when the video has no mask data;
+    /// callers degrade to plain danmaku.
+    pub async fn get_dm_mask(&self, bvid: &str, cid: i64) -> Result<Option<DmMaskInfo>, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("bvid".to_string(), bvid.to_string());
+        params.insert("cid".to_string(), cid.to_string());
+        let json = self
+            .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/v2", params)
+            .await?;
+        Ok(parse_dm_mask(&json))
+    }
+
+    /// Download a .webmask file and parse one 10s segment into SVG path
+    /// frames for the Java renderer to punch out of the danmaku layer.
+    pub async fn get_dm_mask_segment(
+        &self,
+        mask_url: &str,
+        segment_index: i64,
+    ) -> Result<Vec<DmMaskFrame>, NetError> {
+        let bytes = self.http.get(mask_url).send().await?.bytes().await?;
+        parse_webmask_segment(&bytes, segment_index)
+            .map_err(|e| NetError::Invalid(e))
+    }
+
     pub async fn get_danmaku_segment(
         &self,
         aid: i64,
@@ -4256,3 +4282,100 @@ mod tests {
         assert_eq!(stream_dimension(&[], 80), (0, 0));
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DmMaskInfo {
+    pub mask_url: String,
+    pub fps: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DmMaskFrame {
+    pub time_ms: i64,
+    /// SVG path data in a 320x180 viewBox with transform
+    /// translate(0,180) scale(0.1,-0.1), as produced by the mask service.
+    pub path: String,
+}
+
+pub fn parse_dm_mask(json: &Value) -> Option<DmMaskInfo> {
+    let mask = json.get("data")?.get("dm_mask")?;
+    let url = mask.get("mask_url")?.as_str()?.trim().to_string();
+    if url.is_empty() {
+        return None;
+    }
+    Some(DmMaskInfo {
+        mask_url: if url.starts_with("//") { format!("https:{}", url) } else { url },
+        fps: mask.get("fps").and_then(|v| v.as_i64()).unwrap_or(30),
+    })
+}
+
+/// Parse one segment of a .webmask binary: "MASK" header, big-endian
+/// segment table (time_ms, offset), gzip blocks of concatenated
+/// data:image/svg+xml;base64 frames.
+pub fn parse_webmask_segment(buf: &[u8], segment_index: i64) -> Result<Vec<DmMaskFrame>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Read;
+    if buf.len() < 16 || &buf[0..4] != b"MASK" {
+        return Err("not a webmask file".into());
+    }
+    let be_i32 = |o: usize| -> i64 {
+        i32::from_be_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]) as i64
+    };
+    let be_i64 = |o: usize| -> i64 {
+        i64::from_be_bytes(buf[o..o + 8].try_into().unwrap())
+    };
+    let segments = be_i32(12);
+    if segment_index < 0 || segment_index >= segments {
+        return Ok(Vec::new());
+    }
+    let idx = segment_index as usize;
+    let seg_time = be_i64(16 + idx * 16);
+    let start = be_i64(24 + idx * 16) as usize;
+    let end = if idx + 1 < segments as usize {
+        be_i64(24 + (idx + 1) * 16) as usize
+    } else {
+        buf.len()
+    };
+    if start >= buf.len() || end > buf.len() || end <= start {
+        return Err("webmask segment out of range".into());
+    }
+    let mut raw = Vec::new();
+    flate2::read::GzDecoder::new(&buf[start..end])
+        .read_to_end(&mut raw)
+        .map_err(|e| e.to_string())?;
+    let marker = b"data:image/svg+xml;base64,";
+    let mut frames = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = raw[pos..]
+        .windows(marker.len())
+        .position(|w| w == marker)
+    {
+        let b64_start = pos + rel + marker.len();
+        let b64_end = raw[b64_start..]
+            .iter()
+            .position(|b| !(b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/' || *b == b'='))
+            .map(|o| b64_start + o)
+            .unwrap_or(raw.len());
+        pos = b64_end;
+        let Ok(svg_bytes) = STANDARD.decode(&raw[b64_start..b64_end]) else { continue };
+        let svg = String::from_utf8_lossy(&svg_bytes);
+        if let Some(d_start) = svg.find("d=\"") {
+            let rest = &svg[d_start + 3..];
+            if let Some(d_end) = rest.find('"') {
+                frames.push(DmMaskFrame {
+                    time_ms: seg_time,
+                    path: rest[..d_end].to_string(),
+                });
+            }
+        }
+    }
+    // Frames inside a segment are evenly spaced across its 10s span.
+    if !frames.is_empty() {
+        let step = 10_000i64 / frames.len() as i64;
+        for (i, f) in frames.iter_mut().enumerate() {
+            f.time_ms = seg_time + step * i as i64;
+        }
+    }
+    Ok(frames)
+}
+

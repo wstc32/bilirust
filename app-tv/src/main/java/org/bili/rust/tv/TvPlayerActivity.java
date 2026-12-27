@@ -378,6 +378,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 controller.resetDanmakuSegments();
                 controller.setSpeed(currentSpeed);
                 fetchPlayUrl(targetCid, effectiveSeekMs);
+                loadDmMask(targetCid);
                 repo.getDanmaku(detail.aid, targetCid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
                     @Override
                     public void onSuccess(List<BiliModels.DanmakuItem> data) {
@@ -1092,5 +1093,16 @@ public final class TvPlayerActivity extends AppCompatActivity {
         handler.removeCallbacksAndMessages(null);
         if (controller != null) controller.release();
         super.onDestroy();
+    }
+
+    private void loadDmMask(long cid) {
+        if (danmakuView == null || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        repo.getDmMask(bvid, cid, new BiliRepository.Callback<BiliModels.DmMaskInfo>() {
+            @Override public void onSuccess(BiliModels.DmMaskInfo info) {
+                if (isFinishing() || isDestroyed()) return;
+                danmakuView.setMaskSource(repo, info, prefs.isDmMaskEnabled());
+            }
+            @Override public void onError(String message) {}
+        });
     }
 }

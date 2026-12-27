@@ -92,8 +92,10 @@ dependencies = [
 name = "bili-net"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bili-danmaku",
  "bili-proto",
+ "flate2",
  "md5",
  "prost",
  "reqwest",

@@ -1439,6 +1439,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     Toast.makeText(PhonePlayerActivity.this, "已续播定位进度", Toast.LENGTH_SHORT).show();
                 }
 
+                loadDmMask(detail.cid);
                 repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
                     @Override
                     public void onSuccess(List<BiliModels.DanmakuItem> data) {
@@ -2193,5 +2194,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         AudioKeepAliveService.stop(this);
         if (controller != null) controller.release();
         super.onDestroy();
+    }
+
+    private void loadDmMask(long cid) {
+        if (danmakuView == null || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        repo.getDmMask(bvid, cid, new BiliRepository.Callback<BiliModels.DmMaskInfo>() {
+            @Override public void onSuccess(BiliModels.DmMaskInfo info) {
+                if (isFinishing() || isDestroyed()) return;
+                danmakuView.setMaskSource(repo, info, prefs.isDmMaskEnabled());
+            }
+            @Override public void onError(String message) {}
+        });
     }
 }
