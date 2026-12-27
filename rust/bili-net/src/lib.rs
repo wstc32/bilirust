@@ -1008,7 +1008,9 @@ impl BiliClient {
         params.insert("type".into(), "1".into());
         params.insert("mode".into(), sort_mode.to_string());
         params.insert("plat".into(), "1".into());
-        params.insert("ps".into(), "20".into());
+        // 30 is the server-side maximum for the WBI main endpoint (larger values are clamped),
+        // which cuts the number of round-trips for full comment streaming by a third.
+        params.insert("ps".into(), "30".into());
         params.insert("web_location".into(), "1315875".into());
         params.insert(
             "pagination_str".into(),

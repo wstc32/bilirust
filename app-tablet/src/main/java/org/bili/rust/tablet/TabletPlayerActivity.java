@@ -93,6 +93,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private String replyNextOffset = "";
     private boolean replyIsEnd = true;
     private boolean loadingReplies = false;
+    private boolean replyLoadFailed = false;
+    private org.bili.rust.ui.ReplyPager replyPager;
+    private int replyTotalHint = 0;
     private View commentComposer, btnReplyEmote, btnReplySend;
     private android.widget.EditText etReplyInput;
     private BiliModels.ReplyItem replyTarget;
@@ -341,20 +344,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         setupReplyComposer();
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
-        rvReplies.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loadingReplies || replyIsEnd || currentAid <= 0) return;
-                RecyclerView.LayoutManager lm = rv.getLayoutManager();
-                if (lm instanceof LinearLayoutManager) {
-                    int total = lm.getItemCount();
-                    int last = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
-                    if (total > 0 && last >= total - 4) {
-                        loadReplies(currentAid, replyNextOffset, true);
-                    }
-                }
-            }
-        });
+        rvReplies.setItemAnimator(null);
 
         relatedAdapter = new org.bili.rust.ui.VideoCardAdapter(card -> {
             Intent ni = new Intent(this, TabletPlayerActivity.class);
@@ -385,16 +375,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         showRightTab(0);
 
-        btnLoadMoreReplies.setOnClickListener(v -> {
-            BiliModels.AccountSession s = repo.getSavedSession();
-            if (s == null || s.mid <= 0) {
-                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
-                    if (currentAid > 0) loadReplies(currentAid, "", false);
-                });
-                return;
-            }
-            if (!loadingReplies && !replyIsEnd && currentAid > 0) loadReplies(currentAid, replyNextOffset, true);
-        });
+        btnLoadMoreReplies.setOnClickListener(v -> onLoadMoreRepliesClicked());
 
         setupActions();
 
@@ -1378,6 +1359,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {}
                 });
                 if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
+                replyTotalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, detail.reply));
                 loadReplies(detail.aid, "", false);
                 if (tabReplies != null && detail.reply > 0) {
                     tabReplies.setText("评论 · " + FormatUtils.formatCount(detail.reply));
@@ -1456,27 +1438,134 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private void cancelReplyPager() {
+        if (replyPager != null) {
+            replyPager.cancel();
+            replyPager = null;
+        }
+    }
+
+    private boolean isLoggedInForComments() {
+        BiliModels.AccountSession cur = repo != null ? repo.getSavedSession() : null;
+        return cur != null && cur.mid > 0;
+    }
+
     private void loadReplies(long aid, String offset, boolean append) {
         loadingReplies = true;
+        replyLoadFailed = false;
+        if (!append) cancelReplyPager();
         repo.getReplies(aid, offset, replySortMode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 if (isFinishing() || isDestroyed()) return;
                 loadingReplies = false;
-                if (append) replyAdapter.appendItems(page.items);
-                else replyAdapter.setItems(page.items);
-                replyNextOffset = page.nextOffset != null ? page.nextOffset : "";
-                replyIsEnd = page.isEnd || replyNextOffset.isEmpty();
-                BiliModels.AccountSession cur = repo.getSavedSession();
-                if (cur == null || cur.mid <= 0) {
-                    btnLoadMoreReplies.setText("登录后查看完整评论");
-                    btnLoadMoreReplies.setVisibility(View.VISIBLE);
+                replyLoadFailed = false;
+                List<BiliModels.ReplyItem> items = page != null && page.items != null
+                        ? page.items : java.util.Collections.emptyList();
+                if (append) {
+                    replyAdapter.appendItems(items);
                 } else {
-                    btnLoadMoreReplies.setVisibility(View.GONE);
+                    replyAdapter.setItems(items);
                 }
+                replyNextOffset = page != null && page.nextOffset != null ? page.nextOffset : "";
+                replyIsEnd = page == null || page.isEnd || replyNextOffset.isEmpty();
+                if (!append) {
+                    replyPager = new org.bili.rust.ui.ReplyPager(repo, replyAdapter, aid, replySortMode,
+                            replyTotalHint, replyNextOffset, TabletPlayerActivity.this::onReplyPagerState);
+                }
+                updateCommentsFooter();
+                if (!replyIsEnd) startReplyPagerIfNeeded();
             }
-            @Override public void onError(String message) { loadingReplies = false; }
+            @Override public void onError(String message) {
+                loadingReplies = false;
+                if (isFinishing() || isDestroyed()) return;
+                replyLoadFailed = true;
+                if (!append) {
+                    replyIsEnd = true;
+                    replyNextOffset = "";
+                    replyAdapter.setItems(java.util.Collections.emptyList());
+                }
+                updateCommentsFooter();
+            }
         });
+    }
+
+    /** Auto-streams every remaining comment page (expanding a video's comments means all of them). */
+    private void startReplyPagerIfNeeded() {
+        if (liveRoomId > 0 || currentAid <= 0 || loadingReplies || replyIsEnd) return;
+        if (!isLoggedInForComments()) {
+            updateCommentsFooter();
+            return;
+        }
+        if (replyPager == null) {
+            replyPager = new org.bili.rust.ui.ReplyPager(repo, replyAdapter, currentAid, replySortMode,
+                    replyTotalHint, replyNextOffset, this::onReplyPagerState);
+            if (replyPager.isDone()) {
+                replyIsEnd = true;
+                updateCommentsFooter();
+                return;
+            }
+        }
+        replyPager.resume();
+        updateCommentsFooter();
+    }
+
+    private void onReplyPagerState(int loaded, int totalHint, boolean done, boolean paused, boolean error) {
+        if (isFinishing() || isDestroyed()) return;
+        if (done) replyIsEnd = true;
+        updateCommentsFooter();
+    }
+
+    private void updateCommentsFooter() {
+        if (btnLoadMoreReplies == null) return;
+        if (!isLoggedInForComments()) {
+            btnLoadMoreReplies.setText("登录后查看完整评论");
+            btnLoadMoreReplies.setVisibility(View.VISIBLE);
+            return;
+        }
+        int loaded = replyAdapter != null ? replyAdapter.getRootCount() : 0;
+        if (replyLoadFailed && loaded == 0) {
+            btnLoadMoreReplies.setText("评论加载失败 · 点击重试");
+            btnLoadMoreReplies.setVisibility(View.VISIBLE);
+            return;
+        }
+        String loadedStr = FormatUtils.formatCount(loaded);
+        String totalStr = replyTotalHint > 0 ? FormatUtils.formatCount(replyTotalHint) : null;
+        boolean done = replyIsEnd || (replyPager != null && replyPager.isDone());
+        boolean error = replyPager != null && replyPager.isError();
+        boolean paused = replyPager != null && replyPager.isPaused();
+        String text;
+        if (error) {
+            text = "评论载入中断（已载入 " + loadedStr + " 条）· 点击重试";
+        } else if (done) {
+            text = loaded <= 0 ? "暂无评论" : "已载入全部 " + loadedStr + " 条评论";
+        } else if (paused) {
+            text = "已载入 " + loadedStr + (totalStr != null ? " / " + totalStr : "") + " 条 · 点击继续载入";
+        } else {
+            text = "正在载入全部评论 · " + loadedStr + (totalStr != null ? " / " + totalStr : "") + " 条";
+        }
+        btnLoadMoreReplies.setText(text);
+        btnLoadMoreReplies.setVisibility(View.VISIBLE);
+    }
+
+    private void onLoadMoreRepliesClicked() {
+        if (liveRoomId > 0 || currentAid <= 0) return;
+        if (replyLoadFailed) {
+            loadReplies(currentAid, "", false);
+            return;
+        }
+        if (!isLoggedInForComments()) {
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0 && currentAid > 0) loadReplies(currentAid, "", false);
+            });
+            return;
+        }
+        if (replyPager != null && (replyPager.isPaused() || replyPager.isError())) {
+            replyPager.resume();
+            updateCommentsFooter();
+            return;
+        }
+        startReplyPagerIfNeeded();
     }
 
     /** Wires the inline composer docked at the bottom of the comment pane. */
@@ -1738,6 +1827,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cancelReplyPager();
         if (actionBarScrollListener != null) {
             View actionScroll = findViewById(R.id.action_bar_scroll);
             if (actionScroll != null) {

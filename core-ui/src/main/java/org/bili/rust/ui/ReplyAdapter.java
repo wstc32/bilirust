@@ -61,6 +61,8 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     }
 
     private final List<Row> rows = new ArrayList<>();
+    private final Set<Long> rootIds = new HashSet<>();
+    private int rootCount = 0;
     private final Set<Long> likedRpids = new HashSet<>();
     private final Set<Long> expandedRoots = new HashSet<>();
     private final Map<Long, List<BiliModels.ReplyItem>> subCache = new HashMap<>();
@@ -97,21 +99,42 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     public void setItems(List<BiliModels.ReplyItem> list) {
         rows.clear();
+        rootIds.clear();
+        rootCount = 0;
         expandedRoots.clear();
         subCache.clear();
         subHasMore.clear();
         subNextPn.clear();
         if (list != null) {
-            for (BiliModels.ReplyItem item : list) rows.add(new Row(item, false, false, 0, 0));
+            for (BiliModels.ReplyItem item : list) {
+                if (item == null) continue;
+                if (item.rpid != 0 && !rootIds.add(item.rpid)) continue;
+                rows.add(new Row(item, false, false, 0, 0));
+                rootCount++;
+            }
         }
         notifyDataSetChanged();
     }
 
-    public void appendItems(List<BiliModels.ReplyItem> list) {
-        if (list == null || list.isEmpty()) return;
+    /**
+     * Appends root replies, skipping ones already present (hot pagination can overlap between
+     * API cursors). Returns how many new roots were inserted.
+     */
+    public int appendItems(List<BiliModels.ReplyItem> list) {
+        if (list == null || list.isEmpty()) return 0;
         int start = rows.size();
-        for (BiliModels.ReplyItem item : list) rows.add(new Row(item, false, false, 0, 0));
-        notifyItemRangeInserted(start, list.size());
+        int inserted = 0;
+        for (BiliModels.ReplyItem item : list) {
+            if (item == null) continue;
+            if (item.rpid != 0 && !rootIds.add(item.rpid)) continue;
+            rows.add(new Row(item, false, false, 0, 0));
+            inserted++;
+        }
+        if (inserted > 0) {
+            rootCount += inserted;
+            notifyItemRangeInserted(start, inserted);
+        }
+        return inserted;
     }
 
     @NonNull
@@ -337,14 +360,24 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     }
 
     public int getRootCount() {
-        int count = 0;
-        for (Row r : rows) if (!r.isSub && !r.isMore) count++;
-        return count;
+        return rootCount;
     }
 
     public List<BiliModels.ReplyItem> getRootItems() {
-        List<BiliModels.ReplyItem> out = new ArrayList<>();
+        List<BiliModels.ReplyItem> out = new ArrayList<>(rootCount);
         for (Row r : rows) if (!r.isSub && !r.isMore) out.add(r.item);
+        return out;
+    }
+
+    /** First {@code max} root replies without scanning the whole (possibly huge) list. */
+    public List<BiliModels.ReplyItem> getFirstRootItems(int max) {
+        List<BiliModels.ReplyItem> out = new ArrayList<>();
+        if (max <= 0) return out;
+        for (Row r : rows) {
+            if (r.isSub || r.isMore) continue;
+            out.add(r.item);
+            if (out.size() >= max) break;
+        }
         return out;
     }
 

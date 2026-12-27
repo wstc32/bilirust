@@ -65,6 +65,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
     private boolean pollingCast = true;
+    private org.bili.rust.ui.ReplyPager tvReplyPager;
+    private android.app.AlertDialog tvCommentsDialog;
+    private long currentReplyTotal = 0;
 
     private final Runnable hideOsdRunnable = () -> {
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
@@ -172,6 +175,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
         heatmapView.setVisibility(View.GONE);
+        // Let the activity's own D-Pad / remote handler receive key events instead of the
+        // Media3 controller swallowing them (touch gestures still work normally).
+        playerView.setFocusable(false);
+        playerView.setFocusableInTouchMode(false);
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
             if (controller != null) controller.applyControllerMode(liveRoomId > 0);
@@ -349,6 +356,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             public void onSuccess(BiliModels.VideoDetail detail) {
                 if (isFinishing() || isDestroyed()) return;
                 currentAid = detail.aid;
+                currentReplyTotal = Math.max(0, detail.reply);
                 currentOwnerMid = detail.ownerMid;
                 currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
                 syncOwnerFollowState(currentOwnerMid);
@@ -735,29 +743,122 @@ public final class TvPlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void cancelTvReplyPager() {
+        if (tvReplyPager != null) {
+            tvReplyPager.cancel();
+            tvReplyPager = null;
+        }
+    }
+
+    /**
+     * Full comment browser for the TV player: streams every page of the selected sort order into
+     * a D-Pad scrollable list, with a pause / resume button and a live loaded/total title.
+     */
     private void showTvCommentsDialog(final int mode) {
         if (currentAid <= 0) return;
-        repo.getReplies(currentAid, "", mode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
+        cancelTvReplyPager();
+        if (tvCommentsDialog != null && tvCommentsDialog.isShowing()) tvCommentsDialog.dismiss();
+        final long aid = currentAid;
+        final int totalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, currentReplyTotal));
+        repo.getReplies(aid, "", mode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override public void onSuccess(BiliModels.ReplyPage page) {
                 if (isFinishing() || isDestroyed()) return;
-                List<BiliModels.ReplyItem> items = page != null ? page.items : null;
-                if (items == null || items.isEmpty()) {
+                List<BiliModels.ReplyItem> first = page != null && page.items != null
+                        ? page.items : java.util.Collections.<BiliModels.ReplyItem>emptyList();
+                if (first.isEmpty()) {
                     Toast.makeText(TvPlayerActivity.this, "暂无评论", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                int limit = Math.min(items.size(), 20);
-                String[] lines = new String[limit];
-                for (int i = 0; i < limit; i++) {
-                    BiliModels.ReplyItem r = items.get(i);
-                    lines[i] = r.uname + " (赞 " + FormatUtils.formatCount(r.like) + ")：\n" + r.message;
-                }
-                String title = (mode == 2 ? "最新评论" : "热门评论") + " (" + items.size() + ")";
-                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
-                        .setTitle(title)
-                        .setItems(lines, null)
-                        .setNeutralButton(mode == 2 ? "切到最热" : "切到最新", (d, w) -> showTvCommentsDialog(mode == 2 ? 3 : 2))
+                final String label = mode == 2 ? "最新评论" : "最热评论";
+                final java.util.ArrayList<BiliModels.ReplyItem> rows = new java.util.ArrayList<>(first);
+                final java.util.HashSet<Long> seen = new java.util.HashSet<>();
+                for (BiliModels.ReplyItem it : first) seen.add(it.rpid);
+                final android.widget.BaseAdapter listAdapter = new android.widget.BaseAdapter() {
+                    @Override public int getCount() { return rows.size(); }
+                    @Override public Object getItem(int position) { return rows.get(position); }
+                    @Override public long getItemId(int position) { return position; }
+                    @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                        TextView tv;
+                        if (convertView instanceof TextView) {
+                            tv = (TextView) convertView;
+                        } else {
+                            tv = new TextView(TvPlayerActivity.this);
+                            tv.setTextColor(0xFFEEEEEE);
+                            tv.setTextSize(15f);
+                            tv.setLineSpacing(0f, 1.15f);
+                            int padH = (int) (18 * getResources().getDisplayMetrics().density);
+                            int padV = (int) (10 * getResources().getDisplayMetrics().density);
+                            tv.setPadding(padH, padV, padH, padV);
+                        }
+                        BiliModels.ReplyItem r = rows.get(position);
+                        String msg = r.message != null ? r.message.replace('\n', ' ') : "";
+                        tv.setText(r.uname + " · 赞 " + FormatUtils.formatCount(r.like) + "\n" + msg);
+                        return tv;
+                    }
+                };
+                final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                        .setTitle(label + " · " + FormatUtils.formatCount(rows.size())
+                                + (totalHint > 0 ? " / " + FormatUtils.formatCount(totalHint) : "") + " 条")
+                        .setAdapter(listAdapter, null)
+                        .setPositiveButton("暂停", null)
+                        .setNeutralButton(mode == 2 ? "切到最热" : "切到最新",
+                                (d, w) -> showTvCommentsDialog(mode == 2 ? 3 : 2))
                         .setNegativeButton("关闭", null)
-                        .show();
+                        .create();
+                tvCommentsDialog = dialog;
+                dialog.setOnDismissListener(d -> {
+                    if (tvCommentsDialog == dialog) {
+                        cancelTvReplyPager();
+                        tvCommentsDialog = null;
+                    }
+                });
+                String nextOffset = page.nextOffset != null ? page.nextOffset : "";
+                if (page.isEnd || nextOffset.isEmpty()) {
+                    dialog.show();
+                    android.widget.Button pos = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                    if (pos != null) pos.setVisibility(View.GONE);
+                    return;
+                }
+                final org.bili.rust.ui.ReplyPager pager = new org.bili.rust.ui.ReplyPager(
+                        repo, new org.bili.rust.ui.ReplyPager.Sink() {
+                            @Override public int size() { return rows.size(); }
+                            @Override public int append(List<BiliModels.ReplyItem> items) {
+                                int added = 0;
+                                for (BiliModels.ReplyItem it : items) {
+                                    if (it != null && seen.add(it.rpid)) {
+                                        rows.add(it);
+                                        added++;
+                                    }
+                                }
+                                return added;
+                            }
+                        }, aid, mode, totalHint, nextOffset, (loaded, hint, done, paused, error) -> {
+                            listAdapter.notifyDataSetChanged();
+                            if (tvCommentsDialog != dialog || !dialog.isShowing()) return;
+                            dialog.setTitle(label + " · " + FormatUtils.formatCount(loaded)
+                                    + (totalHint > 0 ? " / " + FormatUtils.formatCount(totalHint) : "") + " 条"
+                                    + (done ? " · 已全部载入" : (error ? " · 载入中断" : (paused ? " · 已暂停" : ""))));
+                            android.widget.Button pos = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                            if (pos != null) {
+                                if (done) {
+                                    pos.setVisibility(View.GONE);
+                                } else {
+                                    pos.setVisibility(View.VISIBLE);
+                                    pos.setText(error ? "重试" : (paused ? "继续载入" : "暂停"));
+                                }
+                            }
+                        });
+                tvReplyPager = pager;
+                dialog.setOnShowListener(d -> {
+                    android.widget.Button pos = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                    if (pos != null) pos.setOnClickListener(v -> {
+                        if (pager.isDone()) return;
+                        if (pager.isPaused() || pager.isError()) pager.resume();
+                        else pager.pause();
+                    });
+                });
+                dialog.show();
+                pager.resume();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
@@ -915,6 +1016,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         pollingCast = false;
+        cancelTvReplyPager();
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();
             liveDanmakuClient = null;

@@ -68,6 +68,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private LinearLayout previewRepliesContainer;
     private TextView tvPreviewReplyCount, btnExpandComments, btnSortHot, btnSortNew, tvUpName, btnFollowUp, tvLiveChatBadge;
     private boolean commentsExpanded = false;
+    private RecyclerView rvReplies;
+    private View commentPreviewHeader, watchFeedScroll;
+    private org.bili.rust.ui.ReplyPager replyPager;
+    private int replyTotalHint = 0;
     private android.widget.ImageView ivUpAvatar;
     private RecyclerView rvRelated, rvLiveChat;
     private View liveChatPane, cardCommentPreviewView;
@@ -83,11 +87,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private TextView tvTitle, tvStats, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies;
     private boolean bgAudioEnabled = false;
     private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
+    /** True while the user is in fullscreen (vertical content fills the screen in portrait). */
+    private boolean fullscreenActive = false;
+    /** True when the landscape fullscreen layout is currently shown. */
     private boolean isLandscapeFullscreen = false;
     private boolean isPortraitLive = false;
-    private boolean portraitLiveFullScreen = false;
     private boolean isPortraitVideo = false;
-    private boolean portraitVideoFullScreen = false;
+    /** Last orientation requested from the system, to avoid redundant requests. */
+    private int requestedOrientation = Integer.MIN_VALUE;
     private int currentLiveQn = 10000;
     private String currentLiveUname = "";
     private BiliModels.LiveStreamInfo lastLiveStream;
@@ -103,6 +110,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private String replyNextOffset = "";
     private boolean replyIsEnd = true;
     private boolean loadingReplies = false;
+    private boolean replyLoadFailed = false;
     private View commentComposer, btnReplyEmote, btnReplySend;
     private android.widget.EditText etReplyInput;
     private BiliModels.ReplyItem replyTarget;
@@ -141,6 +149,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(belowPlayerContainer, (v, insets) -> {
             int ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
             v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), ime);
+            if (commentsExpanded && cardCommentPreviewView != null) {
+                cardCommentPreviewView.postDelayed(() -> layoutExpandedComments(true), 60L);
+            }
             return insets;
         });
 
@@ -182,23 +193,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
         heatmapView.setVisibility(View.GONE);
         // YouTube-style native bottom-right bar: Gear (Quality/Audio) + adjacent Fullscreen button
-        playerView.setFullscreenButtonClickListener(isFull -> {
-            if (liveRoomId > 0 && isPortraitLive) {
-                portraitLiveFullScreen = !portraitLiveFullScreen;
-                applyOrientationLayout();
-                return;
-            }
-            if (liveRoomId <= 0 && isPortraitVideo && !isLandscapeFullscreen) {
-                portraitVideoFullScreen = !portraitVideoFullScreen;
-                applyOrientationLayout();
-                return;
-            }
-            if (isLandscapeFullscreen) {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            } else {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            }
-        });
+        playerView.setFullscreenButtonClickListener(isFull -> togglePhoneFullscreen());
         View exoSettings = playerView.findViewById(androidx.media3.ui.R.id.exo_settings);
         if (exoSettings != null) {
             exoSettings.setVisibility(View.VISIBLE);
@@ -237,14 +232,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 Toast.makeText(this, "屏幕已锁定，请先点击右上角锁图标解锁", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen) {
-                portraitLiveFullScreen = false;
-                applyOrientationLayout();
-            } else if (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen) {
-                portraitVideoFullScreen = false;
-                applyOrientationLayout();
-            } else if (isLandscapeFullscreen) {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            if (fullscreenActive || isLandscapeFullscreen) {
+                exitPhoneFullscreen();
             } else {
                 finish();
             }
@@ -262,19 +251,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             btnQuality.setText("原画");
             if (btnBgAudio != null) btnBgAudio.setText(bgAudioEnabled ? "听直播: 开" : "听直播");
         }
-        btnFullscreen.setOnClickListener(v -> {
-            if (liveRoomId > 0 && isPortraitLive) {
-                portraitLiveFullScreen = !portraitLiveFullScreen;
-                applyOrientationLayout();
-            } else if (liveRoomId <= 0 && isPortraitVideo && !isLandscapeFullscreen) {
-                portraitVideoFullScreen = !portraitVideoFullScreen;
-                applyOrientationLayout();
-            } else if (isLandscapeFullscreen) {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            } else {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            }
-        });
+        btnFullscreen.setOnClickListener(v -> togglePhoneFullscreen());
         applyOrientationLayout();
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
@@ -319,13 +296,18 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
                 if (liveRoomId > 0 && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
-                    portraitLiveFullScreen = false;
+                    if (isPortrait) requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                     applyOrientationLayout();
                 } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
                     isPortraitVideo = isPortrait;
-                    // Keep the watch page (title/comments) visible; the fullscreen button toggles
-                    // immersive vertical playback on demand.
-                    portraitVideoFullScreen = false;
+                    if (isPortrait) {
+                        // Vertical videos always stay upright (watch page and fullscreen); never
+                        // rotate into a landscape frame with huge side bars.
+                        requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    } else if (!fullscreenActive && !isLandscapeFullscreen
+                            && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                        requestOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    }
                     applyOrientationLayout();
                 }
             }
@@ -337,18 +319,20 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         danmakuView.setDanmakuEnabled(dmEnabled);
         updateDanmakuPill(dmEnabled);
 
-        RecyclerView rvReplies = findViewById(R.id.rv_replies);
+        rvReplies = findViewById(R.id.rv_replies);
         commentSortRow = findViewById(R.id.comment_sort_row);
         previewRepliesContainer = findViewById(R.id.preview_replies_container);
         tvPreviewReplyCount = findViewById(R.id.tv_preview_reply_count);
         btnExpandComments = findViewById(R.id.btn_expand_comments);
+        commentPreviewHeader = findViewById(R.id.comment_preview_header);
+        watchFeedScroll = findViewById(R.id.watch_feed_scroll);
         btnSortHot = findViewById(R.id.btn_sort_hot);
         btnSortNew = findViewById(R.id.btn_sort_new);
         EmoteManager.getInstance().load(rootView, ok -> {
             if (!ok || isFinishing() || isDestroyed()) return;
             if (replyAdapter != null) {
                 replyAdapter.notifyDataSetChanged();
-                renderFeaturedCommentsPreview(replyAdapter.getRootItems());
+                renderFeaturedCommentsPreview(replyAdapter.getFirstRootItems(3));
             }
         });
         tvUpName = findViewById(R.id.tv_up_name);
@@ -385,6 +369,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 replySortMode = 3;
                 updateReplySortPills();
                 if (currentAid > 0) loadReplies(currentAid, "", false);
+                layoutExpandedComments(true);
             });
         }
         if (btnSortNew != null) {
@@ -393,6 +378,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 replySortMode = 2;
                 updateReplySortPills();
                 if (currentAid > 0) loadReplies(currentAid, "", false);
+                layoutExpandedComments(true);
             });
         }
         updateReplySortPills();
@@ -432,33 +418,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         setupReplyComposer();
         rvReplies.setLayoutManager(new LinearLayoutManager(this));
         rvReplies.setAdapter(replyAdapter);
-        rvReplies.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loadingReplies || replyIsEnd || currentAid <= 0) return;
-                RecyclerView.LayoutManager lm = rv.getLayoutManager();
-                if (lm instanceof LinearLayoutManager) {
-                    int total = lm.getItemCount();
-                    int last = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
-                    if (total > 0 && last >= total - 4) {
-                        loadReplies(currentAid, replyNextOffset, true);
-                    }
-                }
-            }
-        });
-
-        btnLoadMoreReplies.setOnClickListener(v -> {
-            BiliModels.AccountSession s = repo.getSavedSession();
-            if (s == null || s.mid <= 0) {
-                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
-                    if (currentAid > 0) loadReplies(currentAid, "", false);
-                });
-                return;
-            }
-            if (!loadingReplies && !replyIsEnd && currentAid > 0) {
-                loadReplies(currentAid, replyNextOffset, true);
-            }
-        });
+        rvReplies.setItemAnimator(null);
+        btnLoadMoreReplies.setOnClickListener(v -> onLoadMoreRepliesClicked());
 
         setupActionBar();
 
@@ -1315,7 +1276,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 btnQuality.setText(liveQnLabel(currentLiveQn));
                 if (stream.isPortrait && !isPortraitLive) {
                     isPortraitLive = true;
-                    portraitLiveFullScreen = false;
+                    requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                     applyOrientationLayout();
                 }
                 controller.playLiveStream(stream);
@@ -1371,6 +1332,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {}
                 });
                 if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
+                replyTotalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, detail.reply));
                 loadReplies(detail.aid, "", false);
                 if (detail.reply > 0) {
                     String cntStr = FormatUtils.formatCount(detail.reply);
@@ -1436,30 +1398,144 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void cancelReplyPager() {
+        if (replyPager != null) {
+            replyPager.cancel();
+            replyPager = null;
+        }
+    }
+
+    private boolean isLoggedInForComments() {
+        BiliModels.AccountSession cur = repo != null ? repo.getSavedSession() : null;
+        return cur != null && cur.mid > 0;
+    }
+
     private void loadReplies(long aid, String offset, boolean append) {
         loadingReplies = true;
+        replyLoadFailed = false;
+        if (!append) cancelReplyPager();
         repo.getReplies(aid, offset, replySortMode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
                 if (isFinishing() || isDestroyed()) return;
                 loadingReplies = false;
-                if (append) replyAdapter.appendItems(page.items);
-                else {
-                    replyAdapter.setItems(page.items);
-                    renderFeaturedCommentsPreview(page.items);
-                }
-                replyNextOffset = page.nextOffset != null ? page.nextOffset : "";
-                replyIsEnd = page.isEnd || replyNextOffset.isEmpty();
-                BiliModels.AccountSession cur = repo.getSavedSession();
-                if (commentsExpanded && (cur == null || cur.mid <= 0)) {
-                    btnLoadMoreReplies.setText("登录后查看完整评论");
-                    btnLoadMoreReplies.setVisibility(View.VISIBLE);
+                replyLoadFailed = false;
+                List<BiliModels.ReplyItem> items = page != null && page.items != null
+                        ? page.items : java.util.Collections.emptyList();
+                if (append) {
+                    replyAdapter.appendItems(items);
                 } else {
-                    btnLoadMoreReplies.setVisibility(View.GONE);
+                    replyAdapter.setItems(items);
+                    renderFeaturedCommentsPreview(items);
                 }
+                replyNextOffset = page != null && page.nextOffset != null ? page.nextOffset : "";
+                replyIsEnd = page == null || page.isEnd || replyNextOffset.isEmpty();
+                if (!append) {
+                    replyPager = new org.bili.rust.ui.ReplyPager(repo, replyAdapter, aid, replySortMode,
+                            replyTotalHint, replyNextOffset, PhonePlayerActivity.this::onReplyPagerState);
+                    if (!replyIsEnd && commentsExpanded) replyPager.resume();
+                }
+                updateCommentsFooter();
+                if (commentsExpanded) layoutExpandedComments(false);
+                if (commentsExpanded && !replyIsEnd) startReplyPagerIfNeeded();
             }
-            @Override public void onError(String message) { loadingReplies = false; }
+            @Override public void onError(String message) {
+                loadingReplies = false;
+                if (isFinishing() || isDestroyed()) return;
+                replyLoadFailed = true;
+                if (!append) {
+                    replyIsEnd = true;
+                    replyNextOffset = "";
+                    replyAdapter.setItems(java.util.Collections.emptyList());
+                }
+                updateCommentsFooter();
+            }
         });
+    }
+
+    /** Starts (or resumes) streaming every remaining comment page for the current sort order. */
+    private void startReplyPagerIfNeeded() {
+        if (!commentsExpanded || liveRoomId > 0 || currentAid <= 0) return;
+        if (loadingReplies || replyIsEnd) return;
+        if (!isLoggedInForComments()) {
+            updateCommentsFooter();
+            return;
+        }
+        if (replyPager == null) {
+            replyPager = new org.bili.rust.ui.ReplyPager(repo, replyAdapter, currentAid, replySortMode,
+                    replyTotalHint, replyNextOffset, this::onReplyPagerState);
+            if (replyPager.isDone()) {
+                replyIsEnd = true;
+                updateCommentsFooter();
+                return;
+            }
+        }
+        replyPager.resume();
+        updateCommentsFooter();
+    }
+
+    private void onReplyPagerState(int loaded, int totalHint, boolean done, boolean paused, boolean error) {
+        if (isFinishing() || isDestroyed()) return;
+        if (done) replyIsEnd = true;
+        updateCommentsFooter();
+    }
+
+    private void updateCommentsFooter() {
+        if (btnLoadMoreReplies == null) return;
+        if (!commentsExpanded || liveRoomId > 0) {
+            btnLoadMoreReplies.setVisibility(View.GONE);
+            return;
+        }
+        if (!isLoggedInForComments()) {
+            btnLoadMoreReplies.setText("登录后查看完整评论");
+            btnLoadMoreReplies.setVisibility(View.VISIBLE);
+            return;
+        }
+        int loaded = replyAdapter != null ? replyAdapter.getRootCount() : 0;
+        if (replyLoadFailed && loaded == 0) {
+            btnLoadMoreReplies.setText("评论加载失败 · 点击重试");
+            btnLoadMoreReplies.setVisibility(View.VISIBLE);
+            return;
+        }
+        String loadedStr = FormatUtils.formatCount(loaded);
+        String totalStr = replyTotalHint > 0 ? FormatUtils.formatCount(replyTotalHint) : null;
+        boolean done = replyIsEnd || (replyPager != null && replyPager.isDone());
+        boolean error = replyPager != null && replyPager.isError();
+        boolean paused = replyPager != null && replyPager.isPaused();
+        String text;
+        if (error) {
+            text = "评论载入中断（已载入 " + loadedStr + " 条）· 点击重试";
+        } else if (done) {
+            text = loaded <= 0 ? "暂无评论" : "已载入全部 " + loadedStr + " 条评论";
+        } else if (paused) {
+            text = "已载入 " + loadedStr + (totalStr != null ? " / " + totalStr : "") + " 条 · 点击继续载入";
+        } else if (loadingReplies && loaded == 0) {
+            text = "正在加载评论…";
+        } else {
+            text = "正在载入全部评论 · " + loadedStr + (totalStr != null ? " / " + totalStr : "") + " 条";
+        }
+        btnLoadMoreReplies.setText(text);
+        btnLoadMoreReplies.setVisibility(View.VISIBLE);
+    }
+
+    private void onLoadMoreRepliesClicked() {
+        if (liveRoomId > 0 || currentAid <= 0) return;
+        if (replyLoadFailed) {
+            loadReplies(currentAid, "", false);
+            return;
+        }
+        if (!isLoggedInForComments()) {
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0 && currentAid > 0) loadReplies(currentAid, "", false);
+            });
+            return;
+        }
+        if (replyPager != null && (replyPager.isPaused() || replyPager.isError())) {
+            replyPager.resume();
+            updateCommentsFooter();
+            return;
+        }
+        startReplyPagerIfNeeded();
     }
 
     private void renderFeaturedCommentsPreview(List<BiliModels.ReplyItem> items) {
@@ -1514,19 +1590,78 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         int vis = commentsExpanded ? View.VISIBLE : View.GONE;
         if (commentSortRow != null) commentSortRow.setVisibility(vis);
         if (previewRepliesContainer != null) previewRepliesContainer.setVisibility(commentsExpanded ? View.GONE : View.VISIBLE);
-        View rvReplies = findViewById(R.id.rv_replies);
-        if (rvReplies != null) rvReplies.setVisibility(vis);
-        View btnLoadMore = findViewById(R.id.btn_load_more_replies);
-        if (btnLoadMore != null) {
-            BiliModels.AccountSession cur = repo != null ? repo.getSavedSession() : null;
-            btnLoadMore.setVisibility(commentsExpanded && (cur == null || cur.mid <= 0)
-                    ? View.VISIBLE : View.GONE);
+        if (rvReplies != null) {
+            rvReplies.setVisibility(vis);
+            rvReplies.setNestedScrollingEnabled(commentsExpanded);
+            if (!commentsExpanded) {
+                ViewGroup.LayoutParams lp = rvReplies.getLayoutParams();
+                if (lp != null) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    rvReplies.setLayoutParams(lp);
+                }
+            }
         }
         if (btnExpandComments != null) btnExpandComments.setText(commentsExpanded ? "收起 ∧" : "展开全部 ›");
-        if (commentsExpanded && currentAid > 0 && replyAdapter != null
-                && replyAdapter.getRootCount() == 0 && !loadingReplies) {
-            loadReplies(currentAid, "", false);
+        if (commentsExpanded) {
+            updateCommentsFooter();
+            if (currentAid > 0 && replyAdapter != null
+                    && replyAdapter.getRootCount() == 0 && !loadingReplies) {
+                loadReplies(currentAid, "", false);
+            } else {
+                startReplyPagerIfNeeded();
+            }
+            if (cardCommentPreviewView != null) {
+                cardCommentPreviewView.postDelayed(() -> layoutExpandedComments(true), 60L);
+            }
+        } else {
+            if (replyPager != null && !replyPager.isDone()) replyPager.pause();
+            updateCommentsFooter();
         }
+    }
+
+    /**
+     * Sizes the expanded comment list to the remaining viewport so thousands of comments stay
+     * recycled by the RecyclerView instead of being inflated inside the NestedScrollView.
+     */
+    private void layoutExpandedComments(boolean alignToCard) {
+        if (!commentsExpanded || rvReplies == null || cardCommentPreviewView == null
+                || belowPlayerContainer == null) return;
+        if (isFinishing() || isDestroyed()) return;
+        float d = getResources().getDisplayMetrics().density;
+        int avail = belowPlayerContainer.getHeight() - belowPlayerContainer.getPaddingBottom();
+        if (avail <= 0) return;
+        int chrome = cardCommentPreviewView.getPaddingTop() + cardCommentPreviewView.getPaddingBottom();
+        if (commentPreviewHeader != null && commentPreviewHeader.getVisibility() == View.VISIBLE) {
+            chrome += commentPreviewHeader.getHeight();
+        }
+        if (commentSortRow != null && commentSortRow.getVisibility() == View.VISIBLE) {
+            chrome += commentSortRow.getHeight() + topMarginOf(commentSortRow);
+        }
+        if (btnLoadMoreReplies != null && btnLoadMoreReplies.getVisibility() == View.VISIBLE) {
+            chrome += btnLoadMoreReplies.getHeight() + topMarginOf(btnLoadMoreReplies);
+        }
+        if (commentComposer != null && commentComposer.getVisibility() == View.VISIBLE) {
+            chrome += commentComposer.getHeight() + topMarginOf(commentComposer);
+        }
+        int height = Math.max((int) (160 * d), avail - chrome - (int) (26 * d));
+        ViewGroup.LayoutParams lp = rvReplies.getLayoutParams();
+        if (lp != null && lp.height != height) {
+            lp.height = height;
+            rvReplies.setLayoutParams(lp);
+        }
+        if (alignToCard && watchFeedScroll instanceof androidx.core.widget.NestedScrollView) {
+            androidx.core.widget.NestedScrollView nsv = (androidx.core.widget.NestedScrollView) watchFeedScroll;
+            nsv.post(() -> {
+                if (isFinishing() || isDestroyed() || !commentsExpanded) return;
+                nsv.smoothScrollTo(0, Math.max(0, cardCommentPreviewView.getTop()));
+            });
+        }
+    }
+
+    private static int topMarginOf(View v) {
+        ViewGroup.LayoutParams lp = v != null ? v.getLayoutParams() : null;
+        if (lp instanceof ViewGroup.MarginLayoutParams) return ((ViewGroup.MarginLayoutParams) lp).topMargin;
+        return 0;
     }
 
     private void updateReplySortPills() {
@@ -1719,26 +1854,69 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         hint.postDelayed(() -> hint.setVisibility(View.GONE), 8000L);
     }
 
+    private boolean isPortraitContent() {
+        return liveRoomId > 0 ? isPortraitLive : isPortraitVideo;
+    }
+
+    private void requestOrientation(int orientation) {
+        if (requestedOrientation == orientation) return;
+        requestedOrientation = orientation;
+        try {
+            setRequestedOrientation(orientation);
+        } catch (Throwable ignored) {}
+    }
+
+    private void togglePhoneFullscreen() {
+        if (fullscreenActive || isLandscapeFullscreen) {
+            exitPhoneFullscreen();
+            return;
+        }
+        fullscreenActive = true;
+        if (isPortraitContent()) {
+            // Vertical videos: fullscreen means portrait edge-to-edge, not a sideways letterbox.
+            requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            applyOrientationLayout();
+        } else {
+            requestOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            applyOrientationLayout();
+        }
+    }
+
+    private void exitPhoneFullscreen() {
+        if (!fullscreenActive && !isLandscapeFullscreen) return;
+        fullscreenActive = false;
+        if (isPortraitContent()) {
+            applyOrientationLayout();
+        } else {
+            requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            applyOrientationLayout();
+        }
+    }
+
     private void applyOrientationLayout() {
         if (rootView == null || playerContainer == null || belowPlayerContainer == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
         boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
                 || (w > h && w > 0 && h > 0);
-        isLandscapeFullscreen = land;
+        boolean portraitContent = isPortraitContent();
+        // Vertical content stays upright and only goes fullscreen on explicit request.
+        // Horizontal content also enters fullscreen when the device is rotated to landscape.
+        boolean showFullscreen = portraitContent ? fullscreenActive : (fullscreenActive || land);
+        isLandscapeFullscreen = showFullscreen && land;
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        boolean fullPortrait = (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen)
-                || (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen);
-        if (land || fullPortrait) {
+        if (showFullscreen) {
             if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
             belowPlayerContainer.setVisibility(View.GONE);
             playerContainer.setFullBleed(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             playerContainer.setLayoutParams(lp);
-            playerView.setResizeMode((fullPortrait && !land)
-                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            // Portrait fullscreen fills the whole screen edge-to-edge (center-crop, aspect kept);
+            // landscape fullscreen letterboxes so the full frame stays visible.
+            playerView.setResizeMode(portraitContent
+                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(0, 0, 0, 0);
@@ -1786,18 +1964,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             Toast.makeText(this, "屏幕已锁定，请先点击右上角锁图标解锁", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (isLandscapeFullscreen) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            return;
-        }
-        if (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen) {
-            portraitLiveFullScreen = false;
-            applyOrientationLayout();
-            return;
-        }
-        if (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen) {
-            portraitVideoFullScreen = false;
-            applyOrientationLayout();
+        if (fullscreenActive || isLandscapeFullscreen) {
+            exitPhoneFullscreen();
             return;
         }
         super.onBackPressed();
@@ -1844,6 +2012,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cancelReplyPager();
         if (actionBarScrollListener != null) {
             View actionScroll = findViewById(R.id.action_bar_scroll);
             if (actionScroll != null) {

@@ -532,13 +532,50 @@ public final class BiliRepository {
     private <T> void runAsync(Task<T> task, Callback<T> cb) {
         executor.execute(() -> {
             try {
-                T res = task.run();
-                mainHandler.post(() -> cb.onSuccess(res));
+                T res = null;
+                int attempt = 0;
+                while (true) {
+                    try {
+                        res = task.run();
+                        break;
+                    } catch (Throwable t) {
+                        String msg = t.getMessage() != null ? t.getMessage() : t.toString();
+                        if (attempt < 2 && isTransientNetworkError(msg)) {
+                            attempt++;
+                            try {
+                                Thread.sleep(300L * attempt);
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                                throw t;
+                            }
+                            continue;
+                        }
+                        throw t;
+                    }
+                }
+                final T finalRes = res;
+                mainHandler.post(() -> cb.onSuccess(finalRes));
             } catch (Throwable t) {
                 String msg = t.getMessage() != null ? t.getMessage() : t.toString();
                 mainHandler.post(() -> cb.onError(msg));
             }
         });
+    }
+
+    /** Retries a couple of times on transient transport/body-decode hiccups before surfacing. */
+    private static boolean isTransientNetworkError(String message) {
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT);
+        return m.contains("error decoding response body")
+                || m.contains("error sending request")
+                || m.contains("timed out")
+                || m.contains("timeout")
+                || m.contains("connection")
+                || m.contains("unexpected eof")
+                || m.contains("broken pipe")
+                || m.contains("reset by peer")
+                || m.contains("temporarily")
+                || m.contains("empty native response");
     }
 
     private static Object unwrapData(String rawJson) throws Exception {
