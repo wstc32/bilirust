@@ -1,18 +1,41 @@
 package org.bili.rust.ui;
 
+import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
+import android.view.View;
 import android.widget.TextView;
+
+import androidx.annotation.NonNull;
 
 import org.bili.rust.bridge.BiliModels;
 
 import java.util.List;
 
-/** Renders Rust-parsed rich segments (text + inline emote images) into a TextView. */
+/**
+ * Renders Rust-parsed rich segments into a TextView: text, inline emotes,
+ * and clickable topic/@/web nodes (official blue). Goods nodes degrade to
+ * plain text (no shopping card / purchase entry).
+ */
 public final class RichTextHelper {
     private RichTextHelper() {}
 
+    public interface OnSegmentClickListener {
+        /** kind = topic|at|web */
+        void onSegmentClick(BiliModels.RichSegment segment);
+    }
+
+    private static final int LINK_BLUE = 0xFF00AEEC;
+
     public static void apply(TextView tv, List<BiliModels.RichSegment> segments, String fallbackText) {
+        apply(tv, segments, fallbackText, null);
+    }
+
+    public static void apply(TextView tv, List<BiliModels.RichSegment> segments,
+                             String fallbackText, OnSegmentClickListener listener) {
         if (tv == null) return;
         if (segments == null || segments.isEmpty()) {
             tv.setText(fallbackText != null ? fallbackText : "");
@@ -26,6 +49,7 @@ public final class RichTextHelper {
         }
         float density = tv.getResources().getDisplayMetrics().density;
         SpannableStringBuilder sb = new SpannableStringBuilder();
+        boolean hasLink = false;
         for (BiliModels.RichSegment seg : segments) {
             if (seg == null) continue;
             String text = seg.text != null ? seg.text : "";
@@ -38,11 +62,34 @@ public final class RichTextHelper {
                 float sizePx = (seg.size >= 2 ? 40f : 20f) * density;
                 sb.setSpan(new EmoteSpan(seg.url, text, sizePx, tv, true),
                         start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (("topic".equals(seg.kind) || "at".equals(seg.kind)
+                    || "web".equals(seg.kind)) && !text.isEmpty()) {
+                int start = sb.length();
+                sb.append(text);
+                hasLink = true;
+                final BiliModels.RichSegment target = seg;
+                sb.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NonNull View widget) {
+                        if (listener != null) listener.onSegmentClick(target);
+                    }
+
+                    @Override
+                    public void updateDrawState(@NonNull TextPaint ds) {
+                        ds.setColor(LINK_BLUE);
+                        ds.setUnderlineText(false);
+                    }
+                }, start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
+                // text and goods (plain-text degradation) render as-is.
                 sb.append(text);
             }
         }
         tv.setText(sb);
+        if (hasLink && listener != null) {
+            tv.setMovementMethod(LinkMovementMethod.getInstance());
+            tv.setHighlightColor(Color.TRANSPARENT);
+        }
     }
 
     /** Long-press selects text with system handles (partial + select-all copy). */

@@ -1,0 +1,70 @@
+package org.bili.rust.ui;
+
+import org.bili.rust.bridge.BiliModels;
+import org.junit.Test;
+
+import java.util.Collections;
+import java.util.HashSet;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public final class DynamicFeedLogicTest {
+
+    private static BiliModels.DynamicItem item(boolean paid, boolean ad, long mid) {
+        BiliModels.DynamicItem d = new BiliModels.DynamicItem();
+        d.isPaid = paid;
+        d.isAd = ad;
+        d.authorMid = mid;
+        return d;
+    }
+
+    @Test
+    public void paidHiddenByDefaultShownWhenOptedIn_adAlwaysHidden() {
+        assertTrue(DynamicFeedLogic.isFiltered(item(true, false, 1), false));
+        assertFalse(DynamicFeedLogic.isFiltered(item(true, false, 1), true));
+        assertTrue(DynamicFeedLogic.isFiltered(item(false, true, 1), true));
+        assertFalse(DynamicFeedLogic.isFiltered(item(false, false, 1), false));
+    }
+
+    @Test
+    public void blockedMidHidden() {
+        assertFalse(DynamicFeedLogic.isVisible(item(false, false, 9), false,
+                new HashSet<>(Collections.singletonList(9L))));
+        assertTrue(DynamicFeedLogic.isVisible(item(false, false, 8), false,
+                new HashSet<>(Collections.singletonList(9L))));
+    }
+
+    @Test
+    public void statLabelCountOrPlain() {
+        assertEquals("转发", DynamicFeedLogic.statLabel("转发", 0));
+        assertEquals("点赞 1.2万", DynamicFeedLogic.statLabel("点赞", 12000));
+    }
+
+    @Test
+    public void fullTextThreshold() {
+        assertFalse(DynamicFeedLogic.needsFullText("短动态"));
+        assertTrue(DynamicFeedLogic.needsFullText("长".repeat(141)));
+        assertTrue(DynamicFeedLogic.needsFullText("a\nb\nc\nd\ne"));
+    }
+
+    @Test
+    public void singleImageAspectPortraitCapped() {
+        // Landscape 16:9 in a 340dp card.
+        assertEquals(191, DynamicFeedLogic.singleImageHeightDp(340, 1600, 900));
+        // Portrait 3:4 shown fully.
+        assertEquals(453, DynamicFeedLogic.singleImageHeightDp(340, 900, 1200));
+        // Taller than 3:4 capped at 4:3 height (FIT_CENTER inside).
+        assertEquals(453, DynamicFeedLogic.singleImageHeightDp(340, 800, 1600));
+        // Long image fixed crop.
+        assertEquals(320, DynamicFeedLogic.singleImageHeightDp(340, 800, 2400));
+        assertEquals(230, DynamicFeedLogic.singleImageHeightDp(340, 0, 0));
+    }
+
+    @Test
+    public void topicKeywordStripsHashes() {
+        assertEquals("日常", DynamicFeedLogic.topicKeyword("#日常#"));
+        assertEquals("日常", DynamicFeedLogic.topicKeyword("日常"));
+    }
+}

@@ -365,6 +365,9 @@ public final class BiliRepository {
             seg.text = o.optString("text", "");
             seg.url = o.optString("url", "");
             seg.size = o.optInt("size", 1);
+            seg.rid = o.optLong("rid");
+            seg.jumpUrl = o.optString("jump_url", "");
+            seg.price = o.optString("price", "");
             out.add(seg);
         }
     }
@@ -749,6 +752,7 @@ public final class BiliRepository {
             c.view = o.optLong("view");
             c.danmaku = o.optLong("danmaku");
             c.pubdate = o.optLong("pubdate");
+            c.isPaid = o.optBoolean("is_paid", false);
             JSONArray labels = o.optJSONArray("labels");
             if (labels != null) {
                 for (int j = 0; j < labels.length(); j++) {
@@ -926,6 +930,7 @@ public final class BiliRepository {
         BiliModels.DynamicFeedPage page = new BiliModels.DynamicFeedPage();
         page.offset = o.optString("offset", "");
         page.hasMore = o.optBoolean("has_more", false);
+        page.liveUpCount = o.optLong("live_up_count");
         JSONArray arr = o.optJSONArray("items");
         if (arr != null) {
             page.items.addAll(parseVideoCards(arr));
@@ -942,6 +947,10 @@ public final class BiliRepository {
                 up.hasUpdate = u.optBoolean("has_update", false);
                 up.liveStatus = u.optInt("live_status", -1);
                 up.liveRoomId = u.optLong("live_room_id");
+                up.pendant = u.optString("pendant", "");
+                up.officialType = u.optInt("official_type", -1);
+                up.vipType = u.optInt("vip_type");
+                up.vipStatus = u.optInt("vip_status");
                 if (up.mid > 0) page.upList.add(up);
             }
         }
@@ -1015,6 +1024,17 @@ public final class BiliRepository {
         d.forwardCount = o.optLong("forward_count");
         d.commentCount = o.optLong("comment_count");
         d.likeCount = o.optLong("like_count");
+        d.actionText = o.optString("action_text", "");
+        d.authorPendant = o.optString("author_pendant", "");
+        d.authorOfficialType = o.optInt("author_official_type", -1);
+        d.authorOfficialDesc = o.optString("author_official_desc", "");
+        d.authorVipType = o.optInt("author_vip_type");
+        d.authorVipStatus = o.optInt("author_vip_status");
+        d.decorationUrl = o.optString("decoration_url", "");
+        d.liveOnline = o.optLong("live_online");
+        d.goodsTitle = o.optString("goods_title", "");
+        d.isPaid = o.optBoolean("is_paid", false);
+        d.isAd = o.optBoolean("is_ad", false);
         return d;
     }
 

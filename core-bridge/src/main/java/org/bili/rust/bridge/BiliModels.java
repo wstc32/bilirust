@@ -21,6 +21,8 @@ public final class BiliModels {
         public long pubdate;
         /** Manuscript labels from Rust （付费/充电专属/直播回放/合集...); empty = none. */
         public final java.util.List<String> labels = new ArrayList<>();
+        /** Paid/charge-exclusive (Rust explicit fields); hidden by default. */
+        public boolean isPaid;
     }
 
     public static final class VideoPage {
@@ -105,12 +107,16 @@ public final class BiliModels {
         public long timeMs;
         public String path = "";
     }
-    /** Rich text segment from Rust: kind=text|emoji, url set for emoji. */
+    /** Rich segment from Rust: kind=text|emoji|topic|web|at|goods. */
     public static final class RichSegment {
         public String kind = "text";
         public String text = "";
         public String url = "";
         public int size = 1;
+        /** Target mid/topic id for at/topic segments. */
+        public long rid;
+        public String jumpUrl = "";
+        public String price = "";
     }
 
     public static final class ReplyPicture {
@@ -190,6 +196,21 @@ public final class BiliModels {
         public String articleSummary = "";
         public String articleCover = "";
         public long articleView;
+        /** 投稿了视频/投稿了文章/直播了... (Rust pub_action or derived). */
+        public String actionText = "";
+        public String authorPendant = "";
+        /** -1 none, 0 personal, 1 institution. */
+        public int authorOfficialType = -1;
+        public String authorOfficialDesc = "";
+        /** Parsed for filtering decisions only; never rendered (no VIP badge). */
+        public int authorVipType;
+        public int authorVipStatus;
+        public String decorationUrl = "";
+        public long liveOnline;
+        /** Goods attachment: text-only degradation, no shopping card. */
+        public String goodsTitle = "";
+        public boolean isPaid;
+        public boolean isAd;
     }
 
     public static final class ArticleNode {
@@ -229,6 +250,10 @@ public final class BiliModels {
         public boolean hasUpdate;
         public int liveStatus = -1;
         public long liveRoomId;
+        public String pendant = "";
+        public int officialType = -1;
+        public int vipType;
+        public int vipStatus;
     }
 
     public static final class DynamicFeedPage {
@@ -237,6 +262,7 @@ public final class BiliModels {
         /** Full mixed entries (Phone/Tablet / type=all feed). */
         public final List<DynamicItem> dynamics = new ArrayList<>();
         public final List<DynamicUp> upList = new ArrayList<>();
+        public long liveUpCount;
         public String offset = "";
         public boolean hasMore;
     }

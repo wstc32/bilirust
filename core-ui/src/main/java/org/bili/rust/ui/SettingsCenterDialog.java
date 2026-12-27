@@ -318,6 +318,11 @@ public final class SettingsCenterDialog {
                                 if (onAccountChanged != null) onAccountChanged.run();
                             });
                         });
+                addSwitchRow(ctx, host, "显示付费内容", "默认过滤付费/充电专属视频与动态，开启后才在信息流展示",
+                        prefs.isShowPaidContent(), v -> {
+                            prefs.setShowPaidContent(v);
+                            if (onAccountChanged != null) onAccountChanged.run();
+                        }, d);
                 addSwitchRow(ctx, host, "屏蔽带货卡片与推广内容", "自动过滤商业推广卡片",
                         prefs.isFilterCommerceEnabled(), v -> {
                             prefs.setFilterCommerceEnabled(v);

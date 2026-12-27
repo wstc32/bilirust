@@ -58,6 +58,30 @@ public final class BiliRepositoryParseTest {
     }
 
     @Test
+    public void parseDynamicFeedPage_parsesDecorPaidAndLiveCount() throws Exception {
+        String raw = "{\"offset\":\"\",\"has_more\":false,\"live_up_count\":2,"
+                + "\"up_list\":[{\"mid\":5,\"name\":\"直播UP\",\"has_update\":true,"
+                + "\"live_status\":1,\"live_room_id\":66,\"official_type\":0}],"
+                + "\"dynamics\":[{\"id_str\":\"1\",\"kind\":\"av\",\"author_name\":\"UP\","
+                + "\"action_text\":\"投稿了视频\",\"author_pendant\":\"https://i/p.png\","
+                + "\"author_official_type\":1,\"decoration_url\":\"https://i/c.png\","
+                + "\"live_online\":123,\"is_paid\":true,"
+                + "\"segments\":[{\"kind\":\"topic\",\"text\":\"#日常#\",\"rid\":55},"
+                + "{\"kind\":\"web\",\"text\":\"链接\",\"jump_url\":\"https://e.com\"}]}]}";
+        BiliModels.DynamicFeedPage page =
+                BiliRepository.parseDynamicFeedPage(new org.json.JSONObject(raw));
+        assertEquals(2, page.liveUpCount);
+        assertEquals(0, page.upList.get(0).officialType);
+        BiliModels.DynamicItem d = page.dynamics.get(0);
+        assertEquals("投稿了视频", d.actionText);
+        assertEquals(1, d.authorOfficialType);
+        assertTrue(d.isPaid);
+        assertEquals("topic", d.segments.get(0).kind);
+        assertEquals(55, d.segments.get(0).rid);
+        assertEquals("https://e.com", d.segments.get(1).jumpUrl);
+    }
+
+    @Test
     public void parseDashArray_handlesNullSafely() throws Exception {
         List<BiliModels.DashTrack> out = new ArrayList<>();
         BiliRepository.parseDashArray(null, out);

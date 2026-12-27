@@ -108,6 +108,10 @@ public final class UiPrefs {
     public boolean isFilterCommerceEnabled() { return sp.getBoolean("filter_commerce", true); }
     public void setFilterCommerceEnabled(boolean v) { sp.edit().putBoolean("filter_commerce", v).apply(); }
 
+    /** Show paid/charge-exclusive content in feeds. Default off (filtered). */
+    public boolean isShowPaidContent() { return sp.getBoolean("show_paid_content", false); }
+    public void setShowPaidContent(boolean v) { sp.edit().putBoolean("show_paid_content", v).apply(); }
+
     // Theme & Background Audio
     public int getThemeMode() { return sp.getInt("theme_mode", 0); } // 0=daylight(pink), 1=night, 2=system
     public void setThemeMode(int mode) { sp.edit().putInt("theme_mode", mode).apply(); }
