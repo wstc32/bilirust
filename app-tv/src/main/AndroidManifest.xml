@@ -32,6 +32,12 @@
         </activity>
 
         <activity
+            android:name=".TvSearchActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".TvPlayerActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"

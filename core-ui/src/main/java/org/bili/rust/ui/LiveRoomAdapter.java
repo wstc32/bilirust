@@ -32,11 +32,17 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
     private final List<BiliModels.LiveRoomCard> items = new ArrayList<>();
     private final OnLiveClickListener clickListener;
     private final boolean tvFocusMode;
+    private boolean gridMode;
     private OnLiveFocusListener focusListener;
 
     public LiveRoomAdapter(OnLiveClickListener listener, boolean tvFocusMode) {
         this.clickListener = listener;
         this.tvFocusMode = tvFocusMode;
+    }
+
+    /** Grid waterfall: cards fill their column instead of the swimlane width. */
+    public void setGridMode(boolean gridMode) {
+        this.gridMode = gridMode;
     }
 
     public void setOnLiveFocusListener(OnLiveFocusListener listener) {
@@ -71,6 +77,14 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         int layoutId = tvFocusMode ? R.layout.item_video_tv : R.layout.item_video_tablet;
         View v = LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false);
+        if (gridMode) {
+            float d = parent.getResources().getDisplayMetrics().density;
+            ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(Math.round(12 * d));
+            lp.bottomMargin = Math.round(12 * d);
+            v.setLayoutParams(lp);
+        }
         return new Holder(v);
     }
 

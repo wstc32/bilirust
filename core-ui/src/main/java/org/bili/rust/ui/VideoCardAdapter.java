@@ -26,7 +26,8 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     public enum CardStyle {
         PHONE_FULL_BLEED,
         TABLET_BORDERLESS,
-        TV_SWIMLANE
+        TV_SWIMLANE,
+        TV_GRID
     }
 
     public interface OnVideoClickListener {
@@ -132,12 +133,21 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         int layoutId;
         if (style == CardStyle.PHONE_FULL_BLEED) {
             layoutId = R.layout.item_video_phone;
-        } else if (style == CardStyle.TV_SWIMLANE) {
+        } else if (style == CardStyle.TV_SWIMLANE || style == CardStyle.TV_GRID) {
             layoutId = R.layout.item_video_tv;
         } else {
             layoutId = R.layout.item_video_tablet;
         }
         View v = LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false);
+        if (style == CardStyle.TV_GRID) {
+            // Grid cell: fill the column instead of the fixed swimlane width.
+            float d = parent.getResources().getDisplayMetrics().density;
+            ViewGroup.MarginLayoutParams lp = new ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(Math.round(12 * d));
+            lp.bottomMargin = Math.round(12 * d);
+            v.setLayoutParams(lp);
+        }
         return new Holder(v);
     }
 
@@ -183,7 +193,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             return false;
         });
 
-        if (style == CardStyle.TV_SWIMLANE) {
+        if (style == CardStyle.TV_SWIMLANE || style == CardStyle.TV_GRID) {
             h.itemView.setFocusable(true);
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
                 float scale = hasFocus ? 1.07f : 1.0f;
