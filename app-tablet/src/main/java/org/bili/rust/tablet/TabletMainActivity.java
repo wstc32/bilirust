@@ -515,6 +515,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         return t.contains("【广告】") || t.contains("[广告]") || t.contains("领券立减") || t.contains("限时特惠");
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        refreshUnreadBadge();
+    }
+
     private void refreshUnreadBadge() {
         View v = findViewById(R.id.tv_tablet_messages_label);
         if (!(v instanceof TextView)) return;
@@ -539,6 +544,10 @@ public final class TabletMainActivity extends AppCompatActivity {
                     }
                 } else {
                     ((TextView) v).setText("消息中心");
+                    for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
+                        View b = findViewById(badgeId);
+                        if (b != null) b.setVisibility(View.GONE);
+                    }
                 }
             }
             @Override public void onError(String message) {}
