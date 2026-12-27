@@ -1797,9 +1797,22 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     private void toggleCommentsInline() {
         commentsExpanded = !commentsExpanded;
-        int vis = commentsExpanded ? View.VISIBLE : View.GONE;
+        boolean live = liveRoomId > 0;
+        int vis = org.bili.rust.ui.WatchPageLogic.commentListVisible(commentsExpanded, live)
+                ? View.VISIBLE : View.GONE;
         if (commentSortRow != null) commentSortRow.setVisibility(vis);
-        if (previewRepliesContainer != null) previewRepliesContainer.setVisibility(commentsExpanded ? View.GONE : View.VISIBLE);
+        if (previewRepliesContainer != null) {
+            previewRepliesContainer.setVisibility(
+                    org.bili.rust.ui.WatchPageLogic.commentPreviewVisible(commentsExpanded, live)
+                            ? View.VISIBLE : View.GONE);
+        }
+        // 推荐与评论互斥：展开评论时隐藏推荐列表（它紧挨底部输入框，
+        // 上滑评论易误触），收起恢复；输入框贴底安全区不变。
+        if (rvRelated != null) {
+            rvRelated.setVisibility(
+                    org.bili.rust.ui.WatchPageLogic.relatedVisible(commentsExpanded, live)
+                            ? View.VISIBLE : View.GONE);
+        }
         if (rvReplies != null) {
             rvReplies.setVisibility(vis);
             rvReplies.setNestedScrollingEnabled(commentsExpanded);
