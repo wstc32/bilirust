@@ -102,6 +102,10 @@ pub struct VideoCard {
     /// Empty = no label, UI must not reserve space.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// Paid / charge-exclusive manuscript (explicit API fields only).
+    /// UI hides these by default (设置「显示付费内容」default off).
+    #[serde(default)]
+    pub is_paid: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,8 +353,8 @@ pub struct DynamicItem {
     /// Live viewers （人看过） from live_play_info; 0 = unknown, hide.
     #[serde(default)]
     pub live_online: i64,
-    /// Goods （商品/Toy) small card from module_dynamic.additional
-    /// (ADDITIONAL_TYPE_GOODS) or a goods rich node; empty title = none.
+    /// Goods （商品/Toy) attachment detected in Rust; UI degrades it to
+    /// plain text only (no shopping card, no purchase entry).
     #[serde(default)]
     pub goods_title: String,
     #[serde(default)]
@@ -359,6 +363,14 @@ pub struct DynamicItem {
     pub goods_price: String,
     #[serde(default)]
     pub goods_jump_url: String,
+    /// Paid / charge-exclusive dynamic (own or forwarded original).
+    /// Hidden by default; see VideoCard::is_paid.
+    #[serde(default)]
+    pub is_paid: bool,
+    /// Explicit ad/promotion dynamic (is_ad / ad payload / 广告 badge).
+    /// Always hidden in feeds; counted with filtered commerce.
+    #[serde(default)]
+    pub is_ad: bool,
 }
 
 fn default_official_type() -> i32 { -1 }
@@ -2849,6 +2861,7 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
     })
 }
 
@@ -2920,6 +2933,7 @@ fn parse_archive_card(v: &Value) -> Option<VideoCard> {
         danmaku,
         pubdate: value_i64(&v["pubdate"]),
         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
     })
 }
 
@@ -2942,6 +2956,7 @@ fn parse_search_card(v: &Value) -> Option<VideoCard> {
         danmaku: v["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
     })
 }
 
@@ -3097,6 +3112,7 @@ fn parse_history_card(v: &Value) -> Option<VideoCard> {
         danmaku: 0,
         pubdate: v["view_at"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
     })
 }
 
@@ -3119,6 +3135,7 @@ fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
         danmaku: v["cnt_info"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubtime"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
     })
 }
 
@@ -3197,6 +3214,37 @@ fn extract_video_labels(v: &Value) -> Vec<String> {
     out
 }
 
+/// Paid/charge detection from explicit fields only (never title guessing):
+/// rights.ugc_pay/pay, is_ugc_pay, charge.is_charge, is_charge_exclusive,
+/// rights.charge_exclusive, or a 付费/充电 badge/label text.
+fn is_paid_payload(v: &Value) -> bool {
+    let truthy = |x: &Value| x.as_bool().unwrap_or(false) || value_i64(x) > 0;
+    let rights = &v["rights"];
+    if truthy(&rights["ugc_pay"]) || truthy(&rights["pay"]) || truthy(&v["is_ugc_pay"])
+        || truthy(&v["charge"]["is_charge"]) || truthy(&v["is_charge_exclusive"])
+        || truthy(&rights["charge_exclusive"]) || truthy(&v["is_charge"])
+        || truthy(&v["charge_exclusive"]) || truthy(&v["is_paid"])
+    {
+        return true;
+    }
+    extract_video_labels(v)
+        .iter()
+        .any(|l| l.contains("付费") || l.contains("充电"))
+}
+
+/// Ad/promotion detection from explicit fields only.
+fn is_ad_payload(item: &Value, modules: &Value, kind: &str) -> bool {
+    let truthy = |x: &Value| x.as_bool().unwrap_or(false) || value_i64(x) > 0;
+    if kind == "ad" || truthy(&item["is_ad"]) || truthy(&modules["module_dynamic"]["is_ad"]) {
+        return true;
+    }
+    if item["ad_info"].is_object() || modules["module_dynamic"]["major"]["ad"].is_object() {
+        return true;
+    }
+    let badge = modules["module_author"]["badge_text"].as_str().unwrap_or("");
+    badge.contains("广告") || badge.contains("推广")
+}
+
 /// Live status from a live_rcmd payload: 1=live, 0=ended, -1=unknown.
 fn live_status_of(info: &Value, root: &Value) -> i32 {
     for cand in [&info["live_status"], &info["status"], &root["live_status"], &root["status"]] {
@@ -3229,6 +3277,7 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
         danmaku: parse_count_text(archive["stat"]["danmaku"].as_str().unwrap_or("0")),
         pubdate: value_i64(&author["pub_ts"]),
         labels: extract_video_labels(archive),
+        is_paid: is_paid_payload(archive),
     })
 }
 
@@ -3657,6 +3706,14 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     }
     .to_string();
     let is_article = article.is_object() || kind == "article";
+    let is_paid = is_paid_payload(&major["archive"])
+        || is_paid_payload(item)
+        || is_paid_payload(dynamic)
+        || is_paid_payload(author)
+        || labels.iter().any(|l| l.contains("付费") || l.contains("充电"))
+        || forward.as_ref().map(|f| f.is_paid).unwrap_or(false);
+    let is_ad = is_ad_payload(item, modules, &kind)
+        || forward.as_ref().map(|f| f.is_ad).unwrap_or(false);
     let decor = parse_author_decor(author);
     let action_text = dynamic_action_text(author, &kind, &labels, is_article, live_room_id);
     let (mut goods_title, mut goods_cover, mut goods_price, mut goods_jump_url) =
@@ -3713,6 +3770,8 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         goods_cover,
         goods_price,
         goods_jump_url,
+        is_paid,
+        is_ad,
     };
     let has_content = entry.is_article
         || !entry.text.is_empty()
@@ -3898,7 +3957,15 @@ fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
                 .collect()
         })
         .unwrap_or_default();
-    let items: Vec<VideoCard> = dynamics.iter().filter_map(|d| d.video.clone()).collect();
+    // TV grid has no paid-content toggle: its projection drops paid/ad
+    // outright. Phone/Tablet dynamics keep the flags so the settings
+    // toggle can reveal them and the UI can count what was filtered.
+    let items: Vec<VideoCard> = dynamics
+        .iter()
+        .filter(|d| !d.is_paid && !d.is_ad)
+        .filter_map(|d| d.video.clone())
+        .filter(|v| !v.is_paid)
+        .collect();
     let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
     let has_more = json["data"]["has_more"].as_bool().unwrap_or(false) && !offset.is_empty();
     let up_list = parse_dynamic_up_list(json);
@@ -4249,6 +4316,7 @@ fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
                         danmaku: v["video_review"].as_i64().unwrap_or(0),
                         pubdate: v["created"].as_i64().unwrap_or(0),
                         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
                     })
                 })
                 .collect()
@@ -4280,6 +4348,7 @@ fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> 
                         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
                         pubdate: v["pubdate"].as_i64().or_else(|| v["ctime"].as_i64()).unwrap_or(0),
                         labels: extract_video_labels(v),
+        is_paid: is_paid_payload(v),
                     })
                 })
                 .collect()
@@ -4524,7 +4593,9 @@ mod tests {
             }]
         }}));
         assert_eq!(feed.dynamics[0].labels, vec!["付费稿件".to_string()]);
-        assert_eq!(feed.items[0].labels, vec!["付费稿件".to_string()]);
+        // Paid flag set for the UI toggle/count; TV projection drops it.
+        assert!(feed.dynamics[0].is_paid);
+        assert!(feed.items.is_empty());
     }
 
 
@@ -4902,6 +4973,46 @@ mod tests {
         assert_eq!(live.live_online, 12345);
         assert_eq!(live.author_official_type, -1);
         assert!(live.author_pendant.is_empty());
+    }
+
+    #[test]
+    fn paid_charge_and_ad_dynamics_flagged_not_title_guessed() {
+        let mk = |id: &str, archive: serde_json::Value, extra: serde_json::Value| {
+            let mut item = serde_json::json!({
+                "id_str": id, "type": "DYNAMIC_TYPE_AV",
+                "modules": {
+                    "module_author": {"mid": 1, "name": "UP", "face": ""},
+                    "module_dynamic": {"major": {"archive": archive}},
+                    "module_stat": {}
+                }
+            });
+            if let (Some(o), Some(e)) = (item.as_object_mut(), extra.as_object()) {
+                for (k, v) in e { o.insert(k.clone(), v.clone()); }
+            }
+            item
+        };
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [
+                mk("1", serde_json::json!({"bvid": "BVpaid", "title": "付费标题也算",
+                    "rights": {"ugc_pay": 1}}), serde_json::json!({})),
+                mk("2", serde_json::json!({"bvid": "BVcharge", "title": "t",
+                    "charge": {"is_charge": true}}), serde_json::json!({})),
+                mk("3", serde_json::json!({"bvid": "BVfree", "title": "聊聊付费与充电"}),
+                   serde_json::json!({})),
+                mk("4", serde_json::json!({"bvid": "BVad", "title": "t"}),
+                   serde_json::json!({"is_ad": true})),
+                mk("5", serde_json::json!({"bvid": "BVreplay", "title": "t",
+                    "badge": {"text": "直播回放"}}), serde_json::json!({}))
+            ]
+        }}));
+        let flags: Vec<(bool, bool)> =
+            feed.dynamics.iter().map(|d| (d.is_paid, d.is_ad)).collect();
+        assert_eq!(flags, vec![(true, false), (true, false), (false, false),
+                               (false, true), (false, false)]);
+        // TV projection keeps only free, non-ad videos （直播回放保留）.
+        let bvids: Vec<&str> = feed.items.iter().map(|v| v.bvid.as_str()).collect();
+        assert_eq!(bvids, vec!["BVfree", "BVreplay"]);
+        assert_eq!(feed.dynamics[4].action_text, "投稿了直播回放");
     }
 
     #[test]
