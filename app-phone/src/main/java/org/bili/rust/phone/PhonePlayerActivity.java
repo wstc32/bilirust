@@ -414,6 +414,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         rvLiveChat = findViewById(R.id.rv_live_chat);
         tvLiveChatBadge = findViewById(R.id.tv_live_chat_badge);
         cardCommentPreviewView = findViewById(R.id.card_comment_preview);
+        if (cardCommentPreviewView != null) {
+            // 整框可点展开，不必精细点小按钮；展开后整框点击不收起
+            // （避免评论区误触），收起走头部「收起」。
+            cardCommentPreviewView.setClickable(true);
+            cardCommentPreviewView.setContentDescription("点击展开评论");
+            cardCommentPreviewView.setOnClickListener(v -> {
+                if (!commentsExpanded && liveRoomId <= 0) toggleCommentsInline();
+            });
+        }
         if (btnFollowUp != null) {
             btnFollowUp.setOnClickListener(v -> toggleFollowUp());
         }
@@ -1841,7 +1850,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             cardCommentPreviewView.setLayoutParams(mlp);
         }
         if (btnExpandComments != null) {
-            btnExpandComments.setText(commentsExpanded ? "收起" : "展开全部");
+            btnExpandComments.setText(commentsExpanded ? "收起" : "点击展开评论");
             org.bili.rust.ui.IconHelper.compoundEnd(btnExpandComments,
                     commentsExpanded ? org.bili.rust.ui.R.drawable.ic_line_chevron_up
                             : org.bili.rust.ui.R.drawable.ic_line_chevron_right,
