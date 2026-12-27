@@ -106,6 +106,14 @@ pub struct VideoPage {
     pub page: i32,
     pub part: String,
     pub duration: i64,
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+    #[serde(default)]
+    pub rotate: i32,
+    #[serde(default)]
+    pub is_portrait: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +135,12 @@ pub struct VideoDetail {
     pub coin: i64,
     pub like: i64,
     pub pages: Vec<VideoPage>,
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+    #[serde(default)]
+    pub is_portrait: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,6 +171,12 @@ pub struct PlayStreamInfo {
     pub durl_fallback: String,
     pub referer: String,
     pub user_agent: String,
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+    #[serde(default)]
+    pub is_portrait: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -745,19 +765,36 @@ impl BiliClient {
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         let d = &json["data"];
-        let pages = d["pages"]
+        let pages: Vec<VideoPage> = d["pages"]
             .as_array()
             .map(|arr| {
                 arr.iter()
-                    .map(|p| VideoPage {
-                        cid: p["cid"].as_i64().unwrap_or(0),
-                        page: p["page"].as_i64().unwrap_or(1) as i32,
-                        part: p["part"].as_str().unwrap_or("").to_string(),
-                        duration: p["duration"].as_i64().unwrap_or(0),
+                    .map(|p| {
+                        let (width, height, rotate) = parse_dimension(p);
+                        VideoPage {
+                            cid: p["cid"].as_i64().unwrap_or(0),
+                            page: p["page"].as_i64().unwrap_or(1) as i32,
+                            part: p["part"].as_str().unwrap_or("").to_string(),
+                            duration: p["duration"].as_i64().unwrap_or(0),
+                            width,
+                            height,
+                            rotate,
+                            is_portrait: is_portrait_dimension(width, height, rotate),
+                        }
                     })
                     .collect()
             })
             .unwrap_or_default();
+        // Top-level dimension wins; otherwise fall back to the first page so
+        // portrait layout can be decided before playback starts.
+        let (mut width, mut height, mut rotate) = parse_dimension(d);
+        if width <= 0 || height <= 0 {
+            if let Some(first) = pages.first() {
+                width = first.width;
+                height = first.height;
+                rotate = first.rotate;
+            }
+        }
 
         Ok(VideoDetail {
             bvid: d["bvid"].as_str().unwrap_or(bvid).to_string(),
@@ -777,11 +814,66 @@ impl BiliClient {
             coin: d["stat"]["coin"].as_i64().unwrap_or(0),
             like: d["stat"]["like"].as_i64().unwrap_or(0),
             pages,
+            width,
+            height,
+            is_portrait: is_portrait_dimension(width, height, rotate),
         })
     }
 
     /// Fetch DASH/MP4 playback streams strictly according to current account entitlements.
+    ///
+    /// Portrait/vertical videos intermittently came back unparseable (empty
+    /// DASH, no durl) on a single attempt, so retry with stepped-down quality
+    /// and finally degrade to the progressive MP4 (fnval=1) durl instead of
+    /// failing outright. Backup URLs on each track are preserved for the
+    /// player's own failover.
     pub async fn get_play_url(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
+        let requested = qn.max(16);
+        let mut attempts: Vec<i32> = vec![requested];
+        for fallback_qn in [64, 32, 16] {
+            if fallback_qn < requested && !attempts.contains(&fallback_qn) {
+                attempts.push(fallback_qn);
+            }
+        }
+        let mut last_err: Option<NetError> = None;
+        for attempt_qn in &attempts {
+            match self.get_play_url_once(bvid, cid, *attempt_qn).await {
+                Ok(info) if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() => {
+                    return Ok(info);
+                }
+                Ok(_) => {
+                    last_err = Some(NetError::Invalid(format!(
+                        "播放地址解析为空（qn={} 无可用视频流），正在降级重试",
+                        attempt_qn
+                    )));
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        // Last resort: progressive MP4 durl (also covers vertical videos whose
+        // DASH manifest is missing but a durl exists).
+        if let Ok(durl) = self.get_play_url_mp4(bvid, cid, requested).await {
+            if !durl.is_empty() {
+                return Ok(PlayStreamInfo {
+                    quality: requested.min(80),
+                    accept_qualities: Vec::new(),
+                    dash_videos: Vec::new(),
+                    dash_audios: Vec::new(),
+                    durl_fallback: durl,
+                    referer: DEFAULT_REFERER.to_string(),
+                    user_agent: DEFAULT_UA.to_string(),
+                    width: 0,
+                    height: 0,
+                    is_portrait: false,
+                });
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            NetError::Invalid("播放地址解析失败：多次重试与降级后仍无可用视频流".to_string())
+        }))
+    }
+
+    async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.trim().to_string());
         params.insert("cid".into(), cid.to_string());
@@ -812,7 +904,7 @@ impl BiliClient {
             }
         }
 
-        let dash_videos = d["dash"]["video"]
+        let dash_videos: Vec<DashMediaTrack> = d["dash"]["video"]
             .as_array()
             .map(|arr| arr.iter().filter_map(parse_dash_track).collect())
             .unwrap_or_default();
@@ -849,14 +941,24 @@ impl BiliClient {
             .unwrap_or("")
             .to_string();
 
+        let quality = d["quality"].as_i64().unwrap_or(qn as i64) as i32;
+        let (mut width, mut height, rotate) = parse_dimension(d);
+        if width <= 0 || height <= 0 {
+            let (tw, th) = stream_dimension(&dash_videos, quality);
+            width = tw;
+            height = th;
+        }
         Ok(PlayStreamInfo {
-            quality: d["quality"].as_i64().unwrap_or(qn as i64) as i32,
+            quality,
             accept_qualities,
             dash_videos,
             dash_audios,
             durl_fallback,
             referer: DEFAULT_REFERER.to_string(),
             user_agent: DEFAULT_UA.to_string(),
+            width,
+            height,
+            is_portrait: is_portrait_dimension(width, height, rotate),
         })
     }
 
@@ -2638,6 +2740,44 @@ fn parse_live_stream_info(room_id: i64, req_qn: i32, json: &Value) -> Result<Liv
     })
 }
 
+/// Effective (display) portrait test honoring rotation metadata: a 1920x1080
+/// stream with rotate=90 is displayed as 1080x1920 portrait.
+pub fn is_portrait_dimension(width: i32, height: i32, rotate: i32) -> bool {
+    if width <= 0 || height <= 0 {
+        return false;
+    }
+    let swapped = matches!(rotate.rem_euclid(360), 90 | 270);
+    let (w, h) = if swapped { (height, width) } else { (width, height) };
+    h > w
+}
+
+/// Parse a Bilibili `dimension` object ({width,height,rotate}) or flat
+/// width/height fields. Returns (width, height, rotate), zeros when absent.
+pub fn parse_dimension(v: &Value) -> (i32, i32, i32) {
+    let dim = if v["dimension"].is_object() { &v["dimension"] } else { v };
+    let width = dim["width"].as_i64().unwrap_or(0) as i32;
+    let height = dim["height"].as_i64().unwrap_or(0) as i32;
+    let rotate = dim["rotate"].as_i64().unwrap_or(0) as i32;
+    (width, height, rotate)
+}
+
+/// Pick the display size for a play stream: prefer the track matching the
+/// served quality, else the largest-area video track with known dimensions.
+pub fn stream_dimension(videos: &[DashMediaTrack], quality: i32) -> (i32, i32) {
+    let sized: Vec<&DashMediaTrack> = videos
+        .iter()
+        .filter(|t| t.width > 0 && t.height > 0)
+        .collect();
+    if let Some(t) = sized.iter().find(|t| t.id == quality) {
+        return (t.width, t.height);
+    }
+    sized
+        .iter()
+        .max_by_key(|t| (t.width as i64) * (t.height as i64))
+        .map(|t| (t.width, t.height))
+        .unwrap_or((0, 0))
+}
+
 fn parse_dash_track(v: &Value) -> Option<DashMediaTrack> {
     let base_url = v["baseUrl"]
         .as_str()
@@ -3211,5 +3351,54 @@ mod tests {
         assert!(card.is_ok());
         assert!(vids.is_ok() && !vids.unwrap().is_empty());
         assert!(search.is_ok() && !search.unwrap().is_empty());
+    }
+
+    #[test]
+    fn dimension_parsing_and_portrait_detection() {
+        // Vertical (portrait) page dimension as returned for 竖屏 videos.
+        let page = serde_json::json!({
+            "cid": 1, "page": 1,
+            "dimension": { "width": 1080, "height": 1920, "rotate": 0 }
+        });
+        let (w, h, r) = parse_dimension(&page);
+        assert_eq!((w, h, r), (1080, 1920, 0));
+        assert!(is_portrait_dimension(w, h, r));
+
+        // Landscape stays landscape; rotate=90 flips it to portrait display.
+        assert!(!is_portrait_dimension(1920, 1080, 0));
+        assert!(is_portrait_dimension(1920, 1080, 90));
+        assert!(is_portrait_dimension(1920, 1080, 270));
+        assert!(!is_portrait_dimension(1920, 1080, 180));
+        assert!(!is_portrait_dimension(1080, 1080, 0)); // square is not portrait
+
+        // Missing / zero dimensions must not be guessed as portrait.
+        let empty = serde_json::json!({ "cid": 2 });
+        assert_eq!(parse_dimension(&empty), (0, 0, 0));
+        assert!(!is_portrait_dimension(0, 0, 0));
+
+        // Flat width/height fields also parse.
+        let flat = serde_json::json!({ "width": 720, "height": 1280 });
+        assert_eq!(parse_dimension(&flat), (720, 1280, 0));
+    }
+
+    #[test]
+    fn stream_dimension_prefers_served_quality_track() {
+        let track = |id: i32, width: i32, height: i32| DashMediaTrack {
+            id,
+            base_url: "https://example.invalid/v.m4s".to_string(),
+            backup_urls: vec!["https://example.invalid/backup.m4s".to_string()],
+            bandwidth: 1_000_000,
+            mime_type: "video/mp4".to_string(),
+            codecs: "avc1".to_string(),
+            width,
+            height,
+            frame_rate: "30".to_string(),
+        };
+        let videos = vec![track(80, 1080, 1920), track(64, 720, 1280), track(32, 0, 0)];
+        assert_eq!(stream_dimension(&videos, 64), (720, 1280));
+        // Unknown quality falls back to the largest sized track.
+        assert_eq!(stream_dimension(&videos, 16), (1080, 1920));
+        assert!(is_portrait_dimension(1080, 1920, 0));
+        assert_eq!(stream_dimension(&[], 80), (0, 0));
     }
 }

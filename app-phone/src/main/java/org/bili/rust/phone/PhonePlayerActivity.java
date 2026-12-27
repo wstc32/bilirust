@@ -885,6 +885,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 .setSingleChoiceItems(names, checked, (dialog, which) -> {
                     BiliModels.VideoPage chosen = videoPages.get(which);
                     currentCid = chosen.cid;
+                    applyKnownVideoDimension(chosen.width, chosen.height, chosen.isPortrait);
                     controller.resetDanmakuSegments();
                     fetchPlayUrl(chosen.cid, 0L);
                     if (currentAid > 0) {
@@ -1314,6 +1315,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     }
                 }
                 if (detail.ownerMid > 0) syncFollowState(detail.ownerMid);
+                applyKnownVideoDimension(detail.width, detail.height, detail.isPortrait);
                 controller.resetDanmakuSegments();
                 long savedPos = initialSeekMs > 0 ? initialSeekMs : prefs.getVideoProgress(bvid);
                 initialSeekMs = 0L;
@@ -1371,12 +1373,42 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         return false;
     }
 
+    /**
+     * Apply a known video dimension (from detail/page/stream metadata) so
+     * portrait layout is decided up front instead of waiting for the
+     * player's onVideoSizeChanged callback, whose timing raced and left
+     * vertical videos mis-laid-out or unparseable-looking.
+     */
+    private void applyKnownVideoDimension(int width, int height, boolean portrait) {
+        if (liveRoomId > 0 || width <= 0 || height <= 0) return;
+        if (playerContainer != null) {
+            playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
+                    * (portrait ? 0.82f : 0.56f)));
+            playerContainer.setAspectRatio((float) width / (float) height);
+        }
+        if (portrait != isPortraitVideo) {
+            isPortraitVideo = portrait;
+            if (portrait) {
+                requestOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            } else if (!fullscreenActive && !isLandscapeFullscreen
+                    && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                requestOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+            applyOrientationLayout();
+        }
+    }
+
     private void fetchPlayUrl(long cid, long seekMs) {
+        fetchPlayUrl(cid, seekMs, 0);
+    }
+
+    private void fetchPlayUrl(long cid, long seekMs, int attempt) {
         repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
                 if (isFinishing() || isDestroyed()) return;
                 lastStream = stream;
+                applyKnownVideoDimension(stream.width, stream.height, stream.isPortrait);
                 int effectiveQn = hasDashTrack(stream, currentQn) ? currentQn : (stream.quality > 0 ? stream.quality : currentQn);
                 currentQn = effectiveQn;
                 stream.quality = effectiveQn;
@@ -1393,7 +1425,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(PhonePlayerActivity.this, "播放地址失败: " + message, Toast.LENGTH_SHORT).show();
+                // Native layer already retries/step-downs; one last Java-side
+                // retry at a lower quality before surfacing a readable error.
+                if (attempt == 0 && currentQn > 32) {
+                    currentQn = currentQn > 64 ? 64 : 32;
+                    Toast.makeText(PhonePlayerActivity.this,
+                            "播放地址解析失败，正在降级重试…", Toast.LENGTH_SHORT).show();
+                    fetchPlayUrl(cid, seekMs, attempt + 1);
+                    return;
+                }
+                Toast.makeText(PhonePlayerActivity.this,
+                        "播放地址解析失败（已自动重试降级）: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }

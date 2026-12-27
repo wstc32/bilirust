@@ -26,6 +26,10 @@ public final class BiliModels {
         public int page;
         public String part = "";
         public long duration;
+        public int width;
+        public int height;
+        public int rotate;
+        public boolean isPortrait;
     }
 
     public static final class VideoDetail {
@@ -46,6 +50,9 @@ public final class BiliModels {
         public long coin;
         public long like;
         public final List<VideoPage> pages = new ArrayList<>();
+        public int width;
+        public int height;
+        public boolean isPortrait;
     }
 
     public static final class DashTrack {
@@ -73,6 +80,9 @@ public final class BiliModels {
         public String durlFallback = "";
         public String referer = "https://www.bilibili.com/";
         public String userAgent = "Mozilla/5.0";
+        public int width;
+        public int height;
+        public boolean isPortrait;
     }
 
     public static final class DanmakuItem {

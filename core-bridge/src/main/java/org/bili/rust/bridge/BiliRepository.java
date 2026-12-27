@@ -648,6 +648,9 @@ public final class BiliRepository {
         d.favorite = o.optLong("favorite");
         d.coin = o.optLong("coin");
         d.like = o.optLong("like");
+        d.width = o.optInt("width");
+        d.height = o.optInt("height");
+        d.isPortrait = o.optBoolean("is_portrait", d.width > 0 && d.height > d.width);
         JSONArray pages = o.optJSONArray("pages");
         if (pages != null) {
             for (int i = 0; i < pages.length(); i++) {
@@ -657,6 +660,11 @@ public final class BiliRepository {
                 vp.page = p.optInt("page");
                 vp.part = p.optString("part");
                 vp.duration = p.optLong("duration");
+                vp.width = p.optInt("width");
+                vp.height = p.optInt("height");
+                vp.rotate = p.optInt("rotate");
+                vp.isPortrait = p.optBoolean("is_portrait",
+                        vp.width > 0 && vp.height > vp.width);
                 d.pages.add(vp);
             }
         }
@@ -669,6 +677,10 @@ public final class BiliRepository {
         info.durlFallback = o.optString("durl_fallback", "");
         info.referer = o.optString("referer", "https://www.bilibili.com/");
         info.userAgent = o.optString("user_agent", "Mozilla/5.0");
+        info.width = o.optInt("width");
+        info.height = o.optInt("height");
+        info.isPortrait = o.optBoolean("is_portrait",
+                info.width > 0 && info.height > info.width);
 
         JSONArray qArr = o.optJSONArray("accept_qualities");
         if (qArr != null) {
