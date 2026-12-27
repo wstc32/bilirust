@@ -217,9 +217,20 @@ public final class SettingsCenterDialog {
                 addSwitchRow(ctx, host, "激活 HDR / 杜比视界 / 10-bit 硬件直通",
                         "点亮屏幕 HDR 高亮与广色域，自动旁路 SDR 滤镜并优先杜比全景声",
                         prefs.isHdrActivationEnabled(), prefs::setHdrActivationEnabled, d);
-                addSwitchRow(ctx, host, "CAS 锐化增强（720P 大屏）",
-                        "SDR 视频单遍 GPU 对比度自适应锐化，低清上大屏更清晰；HDR/杜比自动旁路直通",
-                        prefs.isCasSharpenEnabled(), prefs::setCasSharpenEnabled, d);
+                addChoiceRow(ctx, host, "画质增强档位", qualityFilterLabel(prefs.getQualityFilterMode()),
+                        "自动：识别 GPU 后从 CAS 起步实测升档（FSR1→NIS/SGSR1）并记住；"
+                                + "手动选档后不再覆盖。HDR/杜比自动旁路直通",
+                        d, tv -> {
+                            int[] modes = {-1, 0, 1, 2, 3, 4};
+                            int cur = prefs.getQualityFilterMode();
+                            int next = -1;
+                            for (int i = 0; i < modes.length; i++) {
+                                if (modes[i] == cur) { next = modes[(i + 1) % modes.length]; break; }
+                            }
+                            prefs.setQualityFilterMode(next);
+                            tv.setText(qualityFilterLabel(next));
+                        });
+                addInfoRow(ctx, host, "自动匹配结果", autoTierSummary(prefs), d);
                 addInfoRow(ctx, host, "本机影音硬件激活状态", probeDeviceAvSummary(ctx), d);
                 addInfoRow(ctx, host, "解码优化", "已自动适配高通 / 联发科 / 展锐 / 麒麟 / 猎户座及电视盒子芯片", d);
                 if (!isTv) {
@@ -368,6 +379,30 @@ public final class SettingsCenterDialog {
                 addInfoRow(ctx, host, "电视投屏", "支持手机与平板一键投屏到客厅电视端", d);
                 break;
         }
+    }
+
+    private static String qualityFilterLabel(int mode) {
+        switch (mode) {
+            case 0: return "关";
+            case 1: return "CAS 锐化";
+            case 2: return "FSR1 超分";
+            case 3: return "NIS 锐利";
+            case 4: return "SGSR1 超分";
+            default: return "自动";
+        }
+    }
+
+    private static String autoTierSummary(UiPrefs prefs) {
+        int tier = prefs.getAutoCalibratedTier();
+        String renderer = prefs.getGlRendererCached();
+        if (tier <= 0) {
+            return "尚未校准：首次播放将从 CAS 起步实测升档"
+                    + (renderer.isEmpty() ? "" : "（" + renderer + "）");
+        }
+        String reason = prefs.getAutoTierReason();
+        return "当前自动档：" + qualityFilterLabel(tier)
+                + (reason.isEmpty() ? "" : " · " + reason)
+                + (renderer.isEmpty() ? "" : " · " + renderer);
     }
 
     private static String qnLabel(int qn) {

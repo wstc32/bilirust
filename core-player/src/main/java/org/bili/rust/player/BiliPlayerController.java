@@ -52,7 +52,14 @@ public final class BiliPlayerController {
     private final Context appContext;
     private final ExoPlayer player;
     private final DefaultTrackSelector trackSelector;
-    private boolean casShaderActive = false;
+    private int activeFilterTier = 0; // 0=none 1=CAS 2=FSR1 3=NIS 4=SGSR1
+    // Auto-tier calibration climb state (mode -1 only).
+    private boolean autoCalibrating = false;
+    private int autoCeilingTier = 1;
+    private String autoReason = "";
+    private int lastSourceW = 0;
+    private int lastSourceH = 0;
+    private boolean lastIsHdr = false;
     private String activeMediaBadge = "";
     private final PlayerView playerView;
     private final DanmakuOverlayView danmakuView;
@@ -129,6 +136,7 @@ public final class BiliPlayerController {
             long pos = player.getCurrentPosition();
             long dur = Math.max(0, player.getDuration());
             boolean playing = player.isPlaying();
+            checkAutoTierClimb(playing);
             if (!liveMode && !audioOnlyMode) {
                 if (danmakuView != null) {
                     float spd = player.getPlaybackParameters().speed;
@@ -369,27 +377,15 @@ public final class BiliPlayerController {
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
 
-        // CAS sharpening restored for SDR (720p on large screens was blurry
-        // without it). It was dropped in 6aa0a5f because the Media3 1.4.1
-        // effect pipeline suppresses video-size reporting; portrait layout
-        // now also resolves size from the selected track format + tick
-        // polling (dispatchVideoSizeIfChanged) and Rust stream dimensions,
-        // so the effect no longer breaks vertical detection.
-        // HDR/Dolby/10-bit always bypasses to SurfaceView -> HWC untouched.
+        // Quality filter tiers for SDR: CAS sharpening (restored in 6de0ae4)
+        // and FSR1 spatial upscale (EASU+RCAS). The effect pipeline was
+        // dropped in 6aa0a5f because Media3 1.4.1 suppresses video-size
+        // reporting; portrait layout now also resolves size from the
+        // selected track format + tick polling (dispatchVideoSizeIfChanged)
+        // and Rust stream dimensions, so effects no longer break vertical
+        // detection. HDR/Dolby/10-bit always bypasses untouched.
         // Audio path is untouched: no loudness/compression processing.
-        try {
-            boolean casEnabled = appContext.getSharedPreferences(
-                    "bili_rust_ui_prefs", android.content.Context.MODE_PRIVATE)
-                    .getBoolean("cas_sharpen", true);
-            if (!isHdr10OrDv && casEnabled && !casShaderActive) {
-                player.setVideoEffects(java.util.Collections.singletonList(
-                        new CasSharpenGlEffect(0.45f)));
-                casShaderActive = true;
-            } else if ((isHdr10OrDv || !casEnabled) && casShaderActive) {
-                player.setVideoEffects(java.util.Collections.emptyList());
-                casShaderActive = false;
-            }
-        } catch (Throwable ignored) {}
+        applyQualityFilter(isHdr10OrDv, chosenVideo);
 
         this.activeMediaBadge = HdrDolbyEngine.describeTrackSpec(chosenVideo, chosenAudio, stream.quality);
         applyControllerMode(false);
@@ -408,6 +404,253 @@ public final class BiliPlayerController {
         } else if (listener != null) {
             listener.onPlaybackError("未找到可用的视频播放流");
         }
+    }
+
+    /**
+     * Quality filter tiers (SDR only; HDR/Dolby always bypasses):
+     * 0 off, 1 CAS, 2 FSR1 (EASU+RCAS), 3 NIS (sharp), 4 SGSR1.
+     * Manual mode (pref != -1) is remembered and never overridden.
+     * Auto mode (-1) identifies the GPU, then calibration-climbs from the
+     * safe CAS tier during stable playback: CAS -> FSR1 -> NIS/SGSR1,
+     * only while measured frame intervals show clear headroom, and
+     * remembers the highest stable tier for this device. Upscale tiers
+     * only engage when the source is below display size.
+     * NIS/SGSR1 are not vendor-locked (NIS SDK is cross-vendor GLSL;
+     * SGSR1 is generic GLSL tuned for Adreno), so vendor only picks the
+     * preferred top-tier flavour, never locks a tier out.
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    private void applyQualityFilter(boolean isHdr10OrDv, BiliModels.DashTrack chosenVideo) {
+        try {
+            lastIsHdr = isHdr10OrDv;
+            if (chosenVideo != null) {
+                lastSourceW = chosenVideo.width;
+                lastSourceH = chosenVideo.height;
+            }
+            android.content.SharedPreferences prefs = appContext.getSharedPreferences(
+                    "bili_rust_ui_prefs", android.content.Context.MODE_PRIVATE);
+            int mode = prefs.contains("quality_filter_mode")
+                    ? prefs.getInt("quality_filter_mode", -1)
+                    : (prefs.getBoolean("cas_sharpen", true) ? -1 : 0);
+            int tier;
+            autoCalibrating = false;
+            if (isHdr10OrDv || mode == 0) {
+                tier = 0;
+            } else if (mode >= 1 && mode <= 4) {
+                tier = mode;
+            } else {
+                int calibrated = prefs.getInt("auto_tier_calibrated", 0);
+                if (calibrated >= 1 && calibrated <= 4) {
+                    tier = calibrated;
+                } else {
+                    // First run: start safe at CAS, climb while playing.
+                    tier = 1;
+                    autoCalibrating = true;
+                    autoCeilingTier = gpuCeilingTier();
+                    autoReason = gpuClassReason();
+                }
+            }
+            tier = clampTierForSource(tier);
+            setFilterTier(tier);
+            QualityFilterStats.resetWindow();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Upscale tiers need source < display; otherwise gentle CAS. */
+    private int clampTierForSource(int tier) {
+        if (tier < 2) return tier;
+        int[] disp = displaySize();
+        if (disp[0] > 0 && lastSourceW >= disp[0] && lastSourceH >= disp[1]) {
+            return 1;
+        }
+        return tier;
+    }
+
+    private int[] displaySize() {
+        try {
+            android.util.DisplayMetrics dm =
+                    appContext.getResources().getDisplayMetrics();
+            return new int[]{
+                    Math.max(dm.widthPixels, dm.heightPixels),
+                    Math.min(dm.widthPixels, dm.heightPixels)};
+        } catch (Throwable ignored) {
+            return new int[]{0, 0};
+        }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void setFilterTier(int tier) {
+        if (tier == activeFilterTier) return;
+        try {
+            int[] disp = displaySize();
+            int targetW = disp[0] > 0 ? disp[0] : 1920;
+            int targetH = disp[1] > 0 ? disp[1] : 1080;
+            if (lastSourceH > lastSourceW) {
+                int tmp = targetW; targetW = targetH; targetH = tmp;
+            }
+            switch (tier) {
+                case 2:
+                    player.setVideoEffects(java.util.Arrays.asList(
+                            new Fsr1GlEffects.EasuEffect(targetW, targetH),
+                            new Fsr1GlEffects.RcasEffect(0.2f)));
+                    break;
+                case 3:
+                    player.setVideoEffects(java.util.Collections.singletonList(
+                            new NisGlEffect(targetW, targetH, 0.5f)));
+                    break;
+                case 4:
+                    player.setVideoEffects(java.util.Collections.singletonList(
+                            new Sgsr1GlEffect(targetW, targetH)));
+                    break;
+                case 1:
+                    player.setVideoEffects(java.util.Collections.singletonList(
+                            new CasSharpenGlEffect(0.45f)));
+                    break;
+                default:
+                    player.setVideoEffects(java.util.Collections.emptyList());
+                    break;
+            }
+            activeFilterTier = tier;
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * GPU class -> calibration ceiling tier. Identification uses the GL
+     * renderer string when captured, else SoC/board strings. This only
+     * caps how far calibration may climb; measured frame headroom decides
+     * the actual tier, and manual selection can pick any tier on any GPU.
+     */
+    private String gpuIdentity() {
+        String id = (QualityFilterStats.glRenderer + " " + QualityFilterStats.glVendor)
+                .toLowerCase(java.util.Locale.US);
+        if (id.trim().length() < 3) {
+            id = (android.os.Build.SOC_MODEL + " " + android.os.Build.HARDWARE + " "
+                    + android.os.Build.BOARD + " " + android.os.Build.DEVICE)
+                    .toLowerCase(java.util.Locale.US);
+        }
+        return id;
+    }
+
+    private boolean isTelevision() {
+        try {
+            android.app.UiModeManager uiMode = (android.app.UiModeManager)
+                    appContext.getSystemService(android.content.Context.UI_MODE_SERVICE);
+            return uiMode != null && uiMode.getCurrentModeType()
+                    == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private int gpuCeilingTier() {
+        String id = gpuIdentity();
+        // Preferred top flavour: Adreno -> SGSR1 (its tuning target),
+        // everything else -> NIS. Both run cross-vendor.
+        int top = id.contains("adreno") || id.contains("snapdragon")
+                || id.contains("qualcomm") || id.matches(".*\\bsm[0-9]{4}.*")
+                ? 4 : 3;
+        if (isTelevision()) {
+            // TV boxes: mostly weak Mali/PowerVR; only strong chips climb.
+            if (id.contains("adreno 7") || id.contains("mali-g7")
+                    || id.contains("mali-g710") || id.contains("mali-g715")) {
+                return top;
+            }
+            return 1;
+        }
+        // Low-end GPUs: stay at CAS.
+        if (id.matches(".*adreno \\(tm\\) [0-5][0-9]{2}.*")
+                || id.contains("adreno 5") || id.contains("adreno 6")
+                || id.contains("mali-g31") || id.contains("mali-g52")
+                || id.contains("mali-t") || id.contains("powervr")
+                || id.contains("helio g") || id.contains("unisoc")
+                || id.contains("amlogic") || id.contains("rockchip")) {
+            return id.contains("adreno 6") ? 2 : 1;
+        }
+        // Mid-range: FSR1 is the ceiling unless calibration proves more
+        // via the top flavour on strong parts below.
+        if (id.contains("adreno 7") || id.contains("mali-g7")
+                || id.contains("mali-g710") || id.contains("mali-g715")
+                || id.contains("mali-g720") || id.contains("xclipse")
+                || id.contains("immortalis") || id.contains("snapdragon 8")
+                || id.contains("dimensity 9") || id.contains("tensor")
+                || id.matches(".*\\bsm8[0-9]{3}.*")) {
+            return top;
+        }
+        return 2;
+    }
+
+    private String gpuClassReason() {
+        int ceiling = gpuCeilingTier();
+        String id = gpuIdentity();
+        String vendor = id.contains("adreno") ? "Adreno"
+                : id.contains("mali") ? "Mali"
+                : id.contains("powervr") ? "PowerVR"
+                : id.contains("xclipse") ? "Xclipse" : "GPU";
+        switch (ceiling) {
+            case 4: return vendor + " 高端，升档上限 SGSR1";
+            case 3: return vendor + " 高端，升档上限 NIS";
+            case 2: return vendor + " 中端，升档上限 FSR1";
+            default: return vendor + " 低端/TV盒子，CAS 保底";
+        }
+    }
+
+    /**
+     * Calibration climb, driven from the tick loop. Quietly trials the
+     * next tier only after stable playback with measured headroom;
+     * never starts high and drops. Remembers the highest stable tier.
+     */
+    private void checkAutoTierClimb(boolean playing) {
+        if (!autoCalibrating || !playing || lastIsHdr) return;
+        // Upscale calibration only makes sense below display size.
+        int[] disp = displaySize();
+        if (disp[0] > 0 && lastSourceW >= disp[0] && lastSourceH >= disp[1]) return;
+        long window = QualityFilterStats.windowMs();
+        int frames = QualityFilterStats.frames();
+        if (window < 4000 || frames < 100) return;
+        float slow = QualityFilterStats.slowRatio();
+        float load = QualityFilterStats.loadRatio();
+        int current = activeFilterTier;
+        if (slow > 0.35f || load > 1.45f) {
+            // Current tier already strains: settle one below (or CAS).
+            int settle = Math.max(1, current == 2 ? 1 : current);
+            if (current > 1 && settle < current) setFilterTier(settle);
+            finishCalibration(settle);
+            return;
+        }
+        boolean headroom = slow < 0.15f && load < 1.25f;
+        if (!headroom) {
+            if (window > 12000) finishCalibration(current);
+            return;
+        }
+        int next = nextClimbTier(current);
+        if (next <= current || next > autoCeilingTier) {
+            finishCalibration(current);
+            return;
+        }
+        setFilterTier(next);
+        QualityFilterStats.resetWindow();
+    }
+
+    private int nextClimbTier(int current) {
+        // CAS -> FSR1 -> preferred top flavour (SGSR1 Adreno / NIS else).
+        if (current <= 1) return 2;
+        if (current == 2) return autoCeilingTier >= 3 ? autoCeilingTier : 2;
+        return current;
+    }
+
+    private void finishCalibration(int tier) {
+        autoCalibrating = false;
+        try {
+            appContext.getSharedPreferences("bili_rust_ui_prefs",
+                            android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt("auto_tier_calibrated", tier)
+                    .putString("auto_tier_reason", autoReason)
+                    .putString("gl_renderer", QualityFilterStats.glRenderer)
+                    .apply();
+            android.util.Log.i("BiliRust",
+                    "Auto quality tier calibrated: " + tier + " (" + autoReason + ")");
+        } catch (Throwable ignored) {}
     }
 
     @OptIn(markerClass = UnstableApi.class)

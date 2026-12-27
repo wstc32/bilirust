@@ -103,6 +103,7 @@ public final class CasSharpenGlEffect implements GlEffect {
 
         @Override
         public void drawFrame(int inputTexId, long presentationTimeUs) throws VideoFrameProcessingException {
+            QualityFilterStats.recordFrame(presentationTimeUs);
             try {
                 glProgram.use();
                 glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0);

@@ -53,6 +53,27 @@ public final class UiPrefs {
     public void setDmMaskEnabled(boolean v) { sp.edit().putBoolean("dm_mask", v).apply(); }
     public boolean isCasSharpenEnabled() { return sp.getBoolean("cas_sharpen", true); }
     public void setCasSharpenEnabled(boolean v) { sp.edit().putBoolean("cas_sharpen", v).apply(); }
+    // Quality filter tier: -1=auto (calibration climb), 0=off, 1=CAS, 2=FSR1, 3=NIS, 4=SGSR1.
+    // Migrates the legacy cas_sharpen switch: explicitly off stays off.
+    public int getQualityFilterMode() {
+        if (!sp.contains("quality_filter_mode")) {
+            return sp.getBoolean("cas_sharpen", true) ? -1 : 0;
+        }
+        return sp.getInt("quality_filter_mode", -1);
+    }
+    public void setQualityFilterMode(int mode) {
+        sp.edit().putInt("quality_filter_mode", mode)
+                .putBoolean("cas_sharpen", mode != 0).apply();
+    }
+    // Auto-tier calibration result remembered per device (0 = not calibrated).
+    public int getAutoCalibratedTier() { return sp.getInt("auto_tier_calibrated", 0); }
+    public String getAutoTierReason() { return sp.getString("auto_tier_reason", ""); }
+    public String getGlRendererCached() { return sp.getString("gl_renderer", ""); }
+    public void setAutoCalibratedTier(int tier, String reason, String renderer) {
+        sp.edit().putInt("auto_tier_calibrated", tier)
+                .putString("auto_tier_reason", reason != null ? reason : "")
+                .putString("gl_renderer", renderer != null ? renderer : "").apply();
+    }
     public void setHdrActivationEnabled(boolean v) { sp.edit().putBoolean("hdr_activation", v).apply(); }
 
     // Danmaku
