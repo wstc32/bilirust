@@ -103,14 +103,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_dialog_card);
-        int pad = dp(ctx, 14);
-        card.setPadding(pad, pad, pad, dp(ctx, 10));
+        int pad = dp(ctx, 12);
+        card.setPadding(pad, dp(ctx, 12), pad, dp(ctx, 10));
         RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(dp(ctx, 12));
-        lp.setMarginEnd(dp(ctx, 12));
-        lp.topMargin = dp(ctx, 6);
-        lp.bottomMargin = dp(ctx, 6);
+        // Official follow feed is near edge-to-edge: <=8dp side margins
+        // (6dp phone / 8dp tablet-HD, which keeps its wider canvas).
+        float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+        int side = dp(ctx, widthDp >= 600f ? 8 : 6);
+        lp.setMarginStart(side);
+        lp.setMarginEnd(side);
+        lp.topMargin = dp(ctx, 4);
+        lp.bottomMargin = dp(ctx, 4);
         card.setLayoutParams(lp);
         return new Holder(card);
     }

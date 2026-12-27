@@ -78,7 +78,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                 if (uri != null) {
                     pendingImageUri = uri;
                     if (attachChip != null) {
-                        attachChip.setText("🖼 已选图片 ✕");
+                        attachChip.setText("已选图片 ✕");
                         attachChip.setVisibility(View.VISIBLE);
                     }
                 }
@@ -409,7 +409,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
     private View buildComposer() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(12), dp(6), dp(12), dp(8));
+        wrap.setPadding(dp(12), dp(6), dp(12), dp(4));
 
         attachChip = text("", 12.5f, ThemeHelper.brandPink(this), true);
         attachChip.setVisibility(View.GONE);
@@ -424,7 +424,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView btnImage = text("🖼", 18f, ThemeHelper.textPrimary(this), false);
+        ImageView btnImage = new ImageView(this);
+        btnImage.setImageResource(R.drawable.ic_reply_image);
+        btnImage.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         btnImage.setPadding(dp(8), dp(8), dp(8), dp(8));
         btnImage.setContentDescription("添加图片");
         btnImage.setOnClickListener(v -> pickImage.launch("image/*"));
@@ -442,8 +444,11 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         row.addView(etInput, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView btnEmote = text("☺", 20f, ThemeHelper.textPrimary(this), false);
+        ImageView btnEmote = new ImageView(this);
+        btnEmote.setImageResource(R.drawable.ic_reply_emote);
+        btnEmote.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         btnEmote.setPadding(dp(8), dp(8), dp(8), dp(8));
+        btnEmote.setContentDescription("表情");
         btnEmote.setOnClickListener(v -> EmotePickerDialog.show(btnEmote, token -> {
             int start = Math.max(0, etInput.getSelectionStart());
             int end = Math.max(start, etInput.getSelectionEnd());

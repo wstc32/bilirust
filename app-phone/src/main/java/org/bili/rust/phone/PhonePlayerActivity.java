@@ -409,6 +409,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (cardCommentPreviewView != null) cardCommentPreviewView.setVisibility(View.GONE);
             if (rvRelated != null) rvRelated.setVisibility(View.GONE);
             if (liveChatPane != null) liveChatPane.setVisibility(View.VISIBLE);
+            View dockedComposer = findViewById(R.id.comment_composer);
+            if (dockedComposer != null) dockedComposer.setVisibility(View.GONE);
             liveChatAdapter = new org.bili.rust.ui.LiveChatAdapter();
             if (rvLiveChat != null) {
                 LinearLayoutManager lm = new LinearLayoutManager(this);
