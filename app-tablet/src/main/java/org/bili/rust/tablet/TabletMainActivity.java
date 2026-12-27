@@ -178,15 +178,20 @@ public final class TabletMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
-        dynamicAdapter.setOnDetailClickListener(item ->
-                org.bili.rust.ui.DynamicDetailActivity.launch(this, item, this::openPlayer,
+        dynamicAdapter.setOnDetailClickListener(item -> {
+            if (item.isArticle) {
+                org.bili.rust.ui.ArticleReaderActivity.launch(this, item);
+                return;
+            }
+            org.bili.rust.ui.DynamicDetailActivity.launch(this, item, this::openPlayer,
                         (roomId, title, uname) -> {
                             BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
                             room.roomId = roomId;
                             room.title = title != null ? title : "";
                             room.uname = uname != null ? uname : "";
                             openLivePlayer(room);
-                        }));
+                        });
+        });
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
         rvVideos.setLayoutManager(gridLayoutManager);
         rvVideos.setAdapter(videoAdapter);

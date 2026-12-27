@@ -185,6 +185,33 @@ public final class BiliModels {
         public long forwardCount;
         public long commentCount;
         public long likeCount;
+        public boolean isArticle;
+        public long articleId;
+        public String articleSummary = "";
+        public String articleCover = "";
+        public long articleView;
+    }
+
+    public static final class ArticleNode {
+        /** paragraph|heading|image|quote */
+        public String kind = "paragraph";
+        public String text = "";
+        public String url = "";
+        public int level;
+    }
+
+    public static final class ArticleDetail {
+        public long id;
+        public String title = "";
+        public String summary = "";
+        public String cover = "";
+        public String authorName = "";
+        public long authorMid;
+        public String authorFace = "";
+        public long view;
+        public long reply;
+        public long like;
+        public final List<ArticleNode> nodes = new ArrayList<>();
     }
 
     public static final class DynamicImage {

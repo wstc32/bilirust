@@ -356,6 +356,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     private void buildBody(Context ctx, LinearLayout parent, BiliModels.DynamicItem item) {
+        if (item.isArticle) {
+            parent.addView(buildArticleCard(ctx, item));
+            return;
+        }
         if (item.text != null && !item.text.trim().isEmpty()) {
             TextView body = text(ctx, "", 14.5f, primary(ctx), false);
             RichTextHelper.apply(body, item.segments, item.text.trim());
@@ -401,6 +405,74 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             buildBody(ctx, box, item.forward);
             parent.addView(box);
         }
+    }
+
+
+    /** 专栏 card: cover + title + summary + 专栏 chip + 阅读量 (not 图文). */
+    private View buildArticleCard(Context ctx, BiliModels.DynamicItem item) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = wrapLp();
+        lp.topMargin = dp(ctx, 10);
+        box.setLayoutParams(lp);
+        String cover = item.articleCover != null && !item.articleCover.isEmpty()
+                ? item.articleCover
+                : (!item.images.isEmpty() ? item.images.get(0) : "");
+        if (!cover.isEmpty()) {
+            FrameLayout coverWrap = new FrameLayout(ctx);
+            coverWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 180)));
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            roundCorners(iv, dp(ctx, 12));
+            ImageLoader.load(iv, cover);
+            coverWrap.addView(iv);
+            TextView chip = text(ctx, "专栏", 11f, 0xFFFFFFFF, true);
+            GradientDrawable chipBg = new GradientDrawable();
+            chipBg.setShape(GradientDrawable.RECTANGLE);
+            chipBg.setColor(ThemeHelper.brandPink(ctx));
+            chipBg.setCornerRadius(dp(ctx, 4));
+            chip.setBackground(chipBg);
+            chip.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+            FrameLayout.LayoutParams chipLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipLp.gravity = Gravity.TOP | Gravity.START;
+            chipLp.setMarginStart(dp(ctx, 8));
+            chipLp.topMargin = dp(ctx, 8);
+            chip.setLayoutParams(chipLp);
+            coverWrap.addView(chip);
+            box.addView(coverWrap);
+        }
+        if (item.title != null && !item.title.trim().isEmpty()) {
+            TextView title = text(ctx, item.title.trim(), 16f, primary(ctx), true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams titleLp = wrapLp();
+            titleLp.topMargin = dp(ctx, 8);
+            title.setLayoutParams(titleLp);
+            box.addView(title);
+        }
+        if (item.articleSummary != null && !item.articleSummary.trim().isEmpty()) {
+            TextView summary = text(ctx, item.articleSummary.trim(), 13.5f, secondary(ctx), false);
+            summary.setMaxLines(3);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            summary.setLineSpacing(0, 1.3f);
+            LinearLayout.LayoutParams sumLp = wrapLp();
+            sumLp.topMargin = dp(ctx, 4);
+            summary.setLayoutParams(sumLp);
+            box.addView(summary);
+        }
+        if (item.articleView > 0) {
+            TextView view = text(ctx, FormatUtils.formatCount(item.articleView) + "阅读",
+                    12f, secondary(ctx), false);
+            LinearLayout.LayoutParams viewLp = wrapLp();
+            viewLp.topMargin = dp(ctx, 4);
+            view.setLayoutParams(viewLp);
+            box.addView(view);
+        }
+        return box;
     }
 
     private View buildVideoCard(Context ctx, BiliModels.VideoCard card) {

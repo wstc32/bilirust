@@ -298,6 +298,47 @@ pub struct DynamicItem {
     pub forward_count: i64,
     pub comment_count: i64,
     pub like_count: i64,
+    /// 专栏 (article) distinction: never render as 图文.
+    #[serde(default)]
+    pub is_article: bool,
+    #[serde(default)]
+    pub article_id: i64,
+    #[serde(default)]
+    pub article_summary: String,
+    #[serde(default)]
+    pub article_cover: String,
+    #[serde(default)]
+    pub article_view: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArticleNode {
+    /// paragraph | heading | image | quote
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub url: String,
+    /// Heading level 1..3, 0 otherwise.
+    #[serde(default)]
+    pub level: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArticleDetail {
+    pub id: i64,
+    pub title: String,
+    pub summary: String,
+    pub cover: String,
+    pub author_name: String,
+    pub author_mid: i64,
+    pub author_face: String,
+    pub view: i64,
+    pub reply: i64,
+    pub like: i64,
+    /// Parsed body nodes; empty = body unavailable (UI degrades honestly).
+    #[serde(default)]
+    pub nodes: Vec<ArticleNode>,
 }
 
 fn default_live_status() -> i32 { -1 }
@@ -1483,6 +1524,20 @@ impl BiliClient {
         check_api_code(&json)?;
         parse_dynamic_item(&json["data"]["item"], 0)
             .ok_or_else(|| NetError::Invalid("dynamic detail parse failed".into()))
+    }
+
+    /// Fetch a 专栏 article body (x/article/view). Body HTML is parsed in
+    /// Rust into nodes; Java only renders. Empty nodes = degrade to
+    /// summary+cover+comments in the UI, never fake a reader page.
+    pub async fn get_article_detail(&self, id: i64) -> Result<ArticleDetail, NetError> {
+        if id <= 0 {
+            return Err(NetError::Invalid("article id is empty".into()));
+        }
+        let url = format!("https://api.bilibili.com/x/article/view?id={}", id);
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_article_detail(&json, id))
     }
 
     /// Fetch popular live streaming rooms (WBI-signed getListByArea with get_user_recommend fallback).
@@ -3243,11 +3298,26 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         }
     }
     let article = &major["article"];
+    let mut article_id = 0i64;
+    let mut article_summary = String::new();
+    let mut article_cover = String::new();
+    let mut article_view = 0i64;
     if article.is_object() {
         title = article["title"].as_str().unwrap_or("").to_string();
-        if text.is_empty() {
-            text = article["desc"].as_str().unwrap_or("").to_string();
+        article_id = value_i64(&article["id"]);
+        article_summary = article["desc"].as_str().unwrap_or("").to_string();
+        article_view = {
+            let n = value_i64(&article["stat"]["view"]);
+            if n > 0 { n } else if let Some(t) = article["view"].as_str() {
+                parse_count_text(t)
+            } else { value_i64(&article["view"]) }
+        };
+        if let Some(c) = article["covers"].as_array().and_then(|a| a.first()).and_then(|c| c.as_str()) {
+            article_cover = normalize_url(c);
         }
+        // Article body text is the summary, kept separate from 图文 text.
+        text = String::new();
+        segments = Vec::new();
         if let Some(covers) = article["covers"].as_array() {
             for c in covers {
                 if let Some(src) = c.as_str().filter(|s| !s.is_empty()) {
@@ -3351,6 +3421,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         "text_only"
     }
     .to_string();
+    let is_article = article.is_object() || kind == "article";
     let entry = DynamicItem {
         id_str: item["id_str"].as_str().unwrap_or("").to_string(),
         kind,
@@ -3375,8 +3446,14 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         forward_count: value_i64(&stat["forward"]["count"]),
         comment_count: value_i64(&stat["comment"]["count"]),
         like_count: value_i64(&stat["like"]["count"]),
+        is_article,
+        article_id,
+        article_summary,
+        article_cover,
+        article_view,
     };
-    let has_content = !entry.text.is_empty()
+    let has_content = entry.is_article
+        || !entry.text.is_empty()
         || !entry.title.is_empty()
         || !entry.images.is_empty()
         || entry.video.is_some()
@@ -3399,6 +3476,115 @@ fn dynamic_comment_target(kind: &str, id_str: &str, video_aid: i64, article_id: 
     }
     let oid = id_str.trim().parse::<i64>().unwrap_or(0);
     (oid, 17)
+}
+
+
+fn html_unescape(s: &str) -> String {
+    s.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    html_unescape(&out).trim().to_string()
+}
+
+/// Parse article body HTML into paragraph/heading/image/quote nodes.
+fn parse_article_nodes(html: &str) -> Vec<ArticleNode> {
+    let mut nodes = Vec::new();
+    let lower = html.to_lowercase();
+    let mut pos = 0usize;
+    while pos < html.len() {
+        let Some(rel) = lower[pos..].find('<') else { break };
+        let start = pos + rel;
+        let Some(end_rel) = html[start..].find('>') else { break };
+        let tag = lower[start + 1..start + end_rel].trim().to_string();
+        let tag_name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let after = start + end_rel + 1;
+        if tag_name == "img" {
+            let raw = &html[start..after];
+            for attr in ["data-src=\"", "src=\""] {
+                if let Some(i) = raw.find(attr) {
+                    let rest = &raw[i + attr.len()..];
+                    if let Some(j) = rest.find('"') {
+                        let url = normalize_url(&rest[..j]);
+                        if !url.is_empty() {
+                            nodes.push(ArticleNode {
+                                kind: "image".into(), url, ..Default::default()
+                            });
+                        }
+                    }
+                    break;
+                }
+            }
+            pos = after;
+            continue;
+        }
+        let (kind, level) = match tag_name.as_str() {
+            "h1" => ("heading", 1),
+            "h2" => ("heading", 2),
+            "h3" | "h4" => ("heading", 3),
+            "blockquote" => ("quote", 0),
+            "p" | "li" => ("paragraph", 0),
+            _ => { pos = after; continue; }
+        };
+        if tag.starts_with('/') {
+            pos = after;
+            continue;
+        }
+        let close = format!("</{}>", tag_name);
+        let inner_end = lower[after..].find(&close).map(|i| after + i).unwrap_or(html.len());
+        let inner = &html[after..inner_end];
+        // Images nested inside a paragraph still become image nodes.
+        if inner.to_lowercase().contains("<img") {
+            nodes.extend(parse_article_nodes(inner));
+        }
+        let text = strip_tags(inner);
+        if !text.is_empty() {
+            nodes.push(ArticleNode {
+                kind: kind.into(), text, level, ..Default::default()
+            });
+        }
+        pos = if inner_end < html.len() { inner_end + close.len() } else { html.len() };
+    }
+    nodes
+}
+
+fn parse_article_detail(json: &Value, fallback_id: i64) -> ArticleDetail {
+    let d = &json["data"];
+    let cover = d["banner_url"].as_str().filter(|s| !s.is_empty())
+        .or_else(|| d["image_urls"].as_array()
+            .and_then(|a| a.first()).and_then(|c| c.as_str()))
+        .unwrap_or("");
+    ArticleDetail {
+        id: {
+            let n = value_i64(&d["id"]);
+            if n > 0 { n } else { fallback_id }
+        },
+        title: d["title"].as_str().unwrap_or("").to_string(),
+        summary: d["summary"].as_str().unwrap_or("").to_string(),
+        cover: normalize_url(cover),
+        author_name: d["author"]["name"].as_str().unwrap_or("").to_string(),
+        author_mid: value_i64(&d["author"]["mid"]),
+        author_face: normalize_url(d["author"]["face"].as_str().unwrap_or("")),
+        view: value_i64(&d["stats"]["view"]),
+        reply: value_i64(&d["stats"]["reply"]),
+        like: value_i64(&d["stats"]["like"]),
+        nodes: parse_article_nodes(d["content"].as_str().unwrap_or("")),
+    }
 }
 
 fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
@@ -4122,6 +4308,47 @@ mod tests {
         let d = one(vec![mk("标题", serde_json::json!([]))]);
         assert_eq!(d[0].title, "标题");
         assert!(d[0].text.is_empty());
+    }
+
+
+    #[test]
+    fn article_dynamic_distinguished_and_detail_nodes_parse() {
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "7", "type": "DYNAMIC_TYPE_ARTICLE",
+                "modules": {
+                    "module_author": {"name": "专栏君", "mid": 5},
+                    "module_dynamic": {"major": {"article": {
+                        "id": 12345, "title": "长文", "desc": "摘要文字",
+                        "covers": ["//cover.jpg"], "stat": {"view": 6789}
+                    }}}
+                }
+            }]
+        }}));
+        let d = &feed.dynamics[0];
+        assert!(d.is_article);
+        assert_eq!(d.article_id, 12345);
+        assert_eq!(d.article_summary, "摘要文字");
+        assert_eq!(d.article_view, 6789);
+        assert_eq!(d.body_kind, "article");
+        assert!(d.text.is_empty(), "article summary must not render as 图文 body");
+
+        let detail = parse_article_detail(&serde_json::json!({"data": {
+            "id": 12345, "title": "长文", "summary": "摘要",
+            "banner_url": "//banner.jpg",
+            "author": {"name": "专栏君", "mid": 5, "face": "//f.jpg"},
+            "stats": {"view": 100, "reply": 3, "like": 9},
+            "content": "<h2>小节</h2><p>第一段&amp;内容</p><p><img data-src=\"//img1.jpg\"></p><blockquote>引用</blockquote><p>第二段</p>"
+        }}), 0);
+        assert_eq!(detail.view, 100);
+        let kinds: Vec<&str> = detail.nodes.iter().map(|n| n.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["heading", "paragraph", "image", "quote", "paragraph"]);
+        assert_eq!(detail.nodes[1].text, "第一段&内容");
+        assert_eq!(detail.nodes[2].url, "https://img1.jpg");
+        // No body -> empty nodes (honest degradation, no fake reader)
+        let empty = parse_article_detail(&serde_json::json!({"data": {"title": "t"}}), 42);
+        assert!(empty.nodes.is_empty());
+        assert_eq!(empty.id, 42);
     }
 
     #[tokio::test]

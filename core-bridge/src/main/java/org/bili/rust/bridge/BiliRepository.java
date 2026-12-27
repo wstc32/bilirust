@@ -266,6 +266,39 @@ public final class BiliRepository {
                 (JSONObject) unwrapData(BiliNative.nativeGetDynamicDetail(idStr))), cb);
     }
 
+    public void getArticleDetail(long id, Callback<BiliModels.ArticleDetail> cb) {
+        runAsync(() -> parseArticleDetail(
+                (JSONObject) unwrapData(BiliNative.nativeGetArticleDetail(id))), cb);
+    }
+
+    private static BiliModels.ArticleDetail parseArticleDetail(JSONObject o) {
+        BiliModels.ArticleDetail a = new BiliModels.ArticleDetail();
+        a.id = o.optLong("id");
+        a.title = o.optString("title", "");
+        a.summary = o.optString("summary", "");
+        a.cover = o.optString("cover", "");
+        a.authorName = o.optString("author_name", "");
+        a.authorMid = o.optLong("author_mid");
+        a.authorFace = o.optString("author_face", "");
+        a.view = o.optLong("view");
+        a.reply = o.optLong("reply");
+        a.like = o.optLong("like");
+        JSONArray nodes = o.optJSONArray("nodes");
+        if (nodes != null) {
+            for (int i = 0; i < nodes.length(); i++) {
+                JSONObject n = nodes.optJSONObject(i);
+                if (n == null) continue;
+                BiliModels.ArticleNode node = new BiliModels.ArticleNode();
+                node.kind = n.optString("kind", "paragraph");
+                node.text = n.optString("text", "");
+                node.url = n.optString("url", "");
+                node.level = n.optInt("level");
+                a.nodes.add(node);
+            }
+        }
+        return a;
+    }
+
     /** Replies for any thread: type 1=video, 12=article, 17=dynamic/opus. */
     public void getRepliesTyped(long oid, int replyType, String nextOffset, int mode,
                                 Callback<BiliModels.ReplyPage> cb) {
@@ -974,6 +1007,11 @@ public final class BiliRepository {
         }
         JSONObject forward = o.optJSONObject("forward");
         if (forward != null) d.forward = parseDynamicItem(forward);
+        d.isArticle = o.optBoolean("is_article", false);
+        d.articleId = o.optLong("article_id");
+        d.articleSummary = o.optString("article_summary", "");
+        d.articleCover = o.optString("article_cover", "");
+        d.articleView = o.optLong("article_view");
         d.forwardCount = o.optLong("forward_count");
         d.commentCount = o.optLong("comment_count");
         d.likeCount = o.optLong("like_count");

@@ -1057,6 +1057,18 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicDeta
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetArticleDetail(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.get_article_detail(id)) {
+        Ok(item) => ok_json(&mut env, &item),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRepliesTyped(
     mut env: JNIEnv,
     _class: JClass,
