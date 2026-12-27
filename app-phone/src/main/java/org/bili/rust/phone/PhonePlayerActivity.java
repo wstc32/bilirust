@@ -80,6 +80,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private boolean isLandscapeFullscreen = false;
     private boolean isPortraitLive = false;
     private boolean portraitLiveFullScreen = false;
+    private boolean isPortraitVideo = false;
+    private boolean portraitVideoFullScreen = false;
     private int currentLiveQn = 10000;
     private String currentLiveUname = "";
     private BiliModels.LiveStreamInfo lastLiveStream;
@@ -169,6 +171,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 applyOrientationLayout();
                 return;
             }
+            if (liveRoomId <= 0 && isPortraitVideo && !isLandscapeFullscreen) {
+                portraitVideoFullScreen = !portraitVideoFullScreen;
+                applyOrientationLayout();
+                return;
+            }
             if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             } else {
@@ -183,6 +190,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
             if (controller != null) controller.applyControllerMode(liveRoomId > 0);
+            View btnBack = findViewById(R.id.btn_back);
+            View btnLock = findViewById(R.id.btn_lock);
+            boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
+            if (btnBack != null) btnBack.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (btnLock != null) btnLock.setVisibility(shown ? View.VISIBLE : View.GONE);
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
@@ -209,6 +221,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen) {
                 portraitLiveFullScreen = false;
                 applyOrientationLayout();
+            } else if (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen) {
+                portraitVideoFullScreen = false;
+                applyOrientationLayout();
             } else if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             } else {
@@ -231,6 +246,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         btnFullscreen.setOnClickListener(v -> {
             if (liveRoomId > 0 && isPortraitLive) {
                 portraitLiveFullScreen = !portraitLiveFullScreen;
+                applyOrientationLayout();
+            } else if (liveRoomId <= 0 && isPortraitVideo && !isLandscapeFullscreen) {
+                portraitVideoFullScreen = !portraitVideoFullScreen;
                 applyOrientationLayout();
             } else if (isLandscapeFullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
@@ -275,9 +293,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override
             public void onVideoSizeChanged(int width, int height, boolean isPortrait) {
                 if (isFinishing() || isDestroyed()) return;
+                if (playerContainer != null && width > 0 && height > 0) {
+                    playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels * 0.56f));
+                    playerContainer.setAspectRatio((float) width / (float) height);
+                }
                 if (liveRoomId > 0 && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
                     portraitLiveFullScreen = isPortrait;
+                    applyOrientationLayout();
+                } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
+                    isPortraitVideo = isPortrait;
                     applyOrientationLayout();
                 }
             }
@@ -442,12 +467,28 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         );
         gestureOverlay.setControllerHostView(playerView);
         gestureOverlay.setCareMode(prefs.isCareModeEnabled());
-        View btnLock = findViewById(R.id.btn_lock);
+        android.widget.ImageView btnLock = findViewById(R.id.btn_lock);
         if (btnLock != null) {
+            btnLock.setImageResource(org.bili.rust.ui.R.drawable.ic_action_unlock);
             btnLock.setOnClickListener(v -> {
                 boolean next = !gestureOverlay.isLocked();
                 gestureOverlay.setLocked(next);
-                btnLock.setAlpha(next ? 1.0f : 0.72f);
+                btnLock.setImageResource(next
+                        ? org.bili.rust.ui.R.drawable.ic_action_lock
+                        : org.bili.rust.ui.R.drawable.ic_action_unlock);
+                View btnBack = findViewById(R.id.btn_back);
+                if (next) {
+                    if (btnBack != null) btnBack.setVisibility(View.GONE);
+                    playerView.hideController();
+                    btnLock.setVisibility(View.VISIBLE);
+                    btnLock.postDelayed(() -> {
+                        if (gestureOverlay != null && gestureOverlay.isLocked() && !playerView.isControllerFullyVisible()) {
+                            btnLock.setVisibility(View.GONE);
+                        }
+                    }, 2200L);
+                } else {
+                    if (btnBack != null && playerView.isControllerFullyVisible()) btnBack.setVisibility(View.VISIBLE);
+                }
                 Toast.makeText(this, next ? "已锁定屏幕防误触，再次点击解锁" : "已解锁屏幕手势", Toast.LENGTH_SHORT).show();
             });
         }
@@ -465,6 +506,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override public long getDurationMs() { return controller.getDuration(); }
             @Override public void onTempSpeedStart(float speed, boolean isFast) { controller.setSpeed(speed); }
             @Override public void onTempSpeedEnd() { controller.setSpeed(currentSpeed); }
+            @Override public void onLockedTap() {
+                if (btnLock != null) {
+                    btnLock.setVisibility(View.VISIBLE);
+                    btnLock.postDelayed(() -> {
+                        if (gestureOverlay != null && gestureOverlay.isLocked() && !playerView.isControllerFullyVisible()) {
+                            btnLock.setVisibility(View.GONE);
+                        }
+                    }, 2500L);
+                }
+            }
         });
 
         if (!prefs.hasSeenGestureGuide()) {
@@ -1537,15 +1588,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         isLandscapeFullscreen = land;
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (land || (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen)) {
+        boolean fullPortrait = (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen)
+                || (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen);
+        if (land || fullPortrait) {
             if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
             belowPlayerContainer.setVisibility(View.GONE);
             playerContainer.setFullBleed(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             playerContainer.setLayoutParams(lp);
-            playerView.setResizeMode((liveRoomId > 0 && isPortraitLive && !land)
-                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            playerView.setResizeMode((fullPortrait && !land)
+                    ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(0, 0, 0, 0);
@@ -1599,6 +1652,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
         if (liveRoomId > 0 && isPortraitLive && portraitLiveFullScreen) {
             portraitLiveFullScreen = false;
+            applyOrientationLayout();
+            return;
+        }
+        if (liveRoomId <= 0 && isPortraitVideo && portraitVideoFullScreen) {
+            portraitVideoFullScreen = false;
             applyOrientationLayout();
             return;
         }

@@ -8,10 +8,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Fluid 16:9 AspectRatio container — guarantees zero hardcoded thumbnail heights across all screens.
+ * Fluid AspectRatio container (defaults to 16:9, dynamically adapts to portrait/vertical videos
+ * with optional maxHeight cap so detail feeds remain ergonomic).
  */
 public final class AspectRatioFrameLayout extends FrameLayout {
     private boolean fullBleed = false;
+    private float aspectRatio = 16f / 9f;
+    private int maxHeightPx = 0;
 
     public AspectRatioFrameLayout(@NonNull Context context) {
         super(context);
@@ -32,6 +35,22 @@ public final class AspectRatioFrameLayout extends FrameLayout {
         }
     }
 
+    public void setAspectRatio(float ratio) {
+        float clamped = Math.max(0.5f, Math.min(2.5f, ratio));
+        if (Math.abs(this.aspectRatio - clamped) > 0.01f) {
+            this.aspectRatio = clamped;
+            requestLayout();
+        }
+    }
+
+    public void setMaxHeightPx(int maxHeightPx) {
+        int clamped = Math.max(0, maxHeightPx);
+        if (this.maxHeightPx != clamped) {
+            this.maxHeightPx = clamped;
+            requestLayout();
+        }
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (fullBleed) {
@@ -39,7 +58,10 @@ public final class AspectRatioFrameLayout extends FrameLayout {
             return;
         }
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = Math.round(width * 9f / 16f);
+        int height = Math.round(width / Math.max(0.5f, aspectRatio));
+        if (maxHeightPx > 0 && height > maxHeightPx) {
+            height = maxHeightPx;
+        }
         super.onMeasure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)

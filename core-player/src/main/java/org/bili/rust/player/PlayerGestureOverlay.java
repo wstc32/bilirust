@@ -42,6 +42,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
         long getDurationMs();
         void onTempSpeedStart(float speed, boolean isFast);
         void onTempSpeedEnd();
+        default void onLockedTap() {}
     }
 
     private enum DragMode { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME, MULTI_TOUCH }
@@ -316,6 +317,9 @@ public final class PlayerGestureOverlay extends FrameLayout {
             return true;
         }
         if (locked) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP && callbacks != null) {
+                callbacks.onLockedTap();
+            }
             return true;
         }
         // Let taps in bottom 72dp control bar pass through to Media3 PlayerView when controller is visible
