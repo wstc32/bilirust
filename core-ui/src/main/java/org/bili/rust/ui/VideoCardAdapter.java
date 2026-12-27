@@ -50,12 +50,14 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     private final List<BiliModels.VideoCard> items = new ArrayList<>();
     private final OnVideoClickListener clickListener;
     private final CardStyle style;
+    private boolean showAvatar;
     private OnVideoFocusListener focusListener;
     private OnVideoLongClickListener longClickListener;
 
     public VideoCardAdapter(OnVideoClickListener listener, CardStyle style) {
         this.clickListener = listener;
         this.style = style;
+        this.showAvatar = style == CardStyle.PHONE_FULL_BLEED;
     }
 
     public VideoCardAdapter(OnVideoClickListener listener, boolean tvFocusMode) {
@@ -116,6 +118,12 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         }
         if (added > 0) notifyItemRangeInserted(start, added);
         return added;
+    }
+
+    /** Multi-column cards hide the UP avatar (cover+title+name only);
+     *  single-column large cards keep it. Owner avatar in top bar unaffected. */
+    public void setShowAvatar(boolean show) {
+        if (showAvatar != show) { showAvatar = show; notifyDataSetChanged(); }
     }
 
     public List<BiliModels.VideoCard> snapshotItems() {
@@ -214,6 +222,9 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             }
         }
 
+        if (h.avatar != null && h.avatar.getParent() instanceof View) {
+            ((View) h.avatar.getParent()).setVisibility(showAvatar ? View.VISIBLE : View.GONE);
+        }
         if (h.avatar != null) {
             h.avatar.setText(owner.isEmpty() ? "U" : owner.substring(0, 1));
             GradientDrawable bg = new GradientDrawable();

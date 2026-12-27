@@ -1657,7 +1657,24 @@ impl BiliClient {
         let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
-        Ok(parse_dynamic_feed_page(&json))
+        let mut page = parse_dynamic_feed_page(&json);
+        // feed/all carries no up_list; the 最常访问 strip comes from the
+        // portal endpoint (up_list_more=1), fetched on first page only.
+        if offset.trim().is_empty() && page.up_list.is_empty() {
+            let portal = "https://api.bilibili.com/x/polymer/web-dynamic/v1/portal?up_list_more=1&web_location=333.1365";
+            if let Ok(resp) = self.http.get(portal).headers(self.build_authed_headers().await).send().await {
+                if let Ok(pj) = resp.json::<Value>().await {
+                    if pj["code"].as_i64() == Some(0) {
+                        let (ups, live) = parse_portal_up_list(&pj);
+                        if !ups.is_empty() {
+                            page.up_list = ups;
+                            if live > 0 { page.live_up_count = live; }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(page)
     }
 
     /// Fetch one dynamic entry in full for the detail page.
@@ -4432,6 +4449,58 @@ fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
         .collect()
 }
 
+/// Portal response shapes vary: data.up_list{items,live_count},
+/// data{live_users,up_list}, or a bare items array. Parse tolerantly;
+/// live entries are merged in (marked live) ahead of update entries.
+fn parse_portal_up_list(json: &Value) -> (Vec<DynamicUp>, i64) {
+    let data = &json["data"];
+    let mut out: Vec<DynamicUp> = Vec::new();
+    let mut push = |u: &Value, force_live: bool, out: &mut Vec<DynamicUp>| {
+        let mid = value_i64(&u["mid"]).max(value_i64(&u["uid"]));
+        if mid <= 0 { return; }
+        if let Some(existing) = out.iter_mut().find(|e| e.mid == mid) {
+            if force_live { existing.live_status = 1; }
+            if existing.live_room_id <= 0 {
+                existing.live_room_id = value_i64(&u["room_id"]).max(value_i64(&u["live_room_id"]));
+            }
+            if u["has_update"].as_bool().unwrap_or(false) { existing.has_update = true; }
+            return;
+        }
+        let decor = parse_author_decor(u);
+        let mut live_status = live_status_of(u, u);
+        if force_live { live_status = 1; }
+        if live_status < 0 && u["is_live"].is_boolean() {
+            live_status = if u["is_live"].as_bool().unwrap_or(false) { 1 } else { 0 };
+        }
+        out.push(DynamicUp {
+            mid,
+            name: u["uname"].as_str().or_else(|| u["name"].as_str()).unwrap_or("").to_string(),
+            face: normalize_url(u["face"].as_str().unwrap_or("")),
+            has_update: u["has_update"].as_bool().unwrap_or(false) || value_i64(&u["update_num"]) > 0,
+            live_status,
+            live_room_id: value_i64(&u["room_id"]).max(value_i64(&u["live_room_id"])),
+            pendant: decor.pendant,
+            official_type: decor.official_type,
+            vip_type: decor.vip_type,
+            vip_status: decor.vip_status,
+        });
+    };
+    if let Some(live) = data["live_users"].as_array().or_else(|| data["up_list"]["live_users"].as_array()) {
+        for u in live { push(u, true, &mut out); }
+    }
+    let items = data["up_list"]["items"].as_array()
+        .or_else(|| data["up_list"].as_array())
+        .or_else(|| data["items"].as_array());
+    if let Some(items) = items {
+        for u in items { push(u, false, &mut out); }
+    }
+    let live_count = [value_i64(&data["up_list"]["live_count"]),
+        value_i64(&data["live_count"]), value_i64(&data["up_list"]["live_num"])]
+        .into_iter().find(|n| *n > 0)
+        .unwrap_or_else(|| out.iter().filter(|u| u.live_status == 1).count() as i64);
+    (out, live_count)
+}
+
 fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     let dynamics: Vec<DynamicItem> = json["data"]["items"]
         .as_array()
@@ -5476,6 +5545,22 @@ mod tests {
         assert_eq!(feed.up_list[0].live_status, 1);
         assert_eq!(feed.up_list[0].live_room_id, 555);
         assert_eq!(feed.up_list[1].live_status, -1);
+    }
+
+    #[test]
+    fn portal_up_list_shapes_merge_live_and_update() {
+        let (ups, live) = parse_portal_up_list(&serde_json::json!({"code":0,"data":{
+            "live_users":[{"mid":1,"uname":"甲","face":"//a.jpg","room_id":555}],
+            "up_list":{"live_count":5,"items":[
+                {"mid":1,"uname":"甲","has_update":true},
+                {"uid":2,"name":"乙","face":"//b.jpg","has_update":true},
+                {"mid":0,"uname":"skip"}]}
+        }}));
+        assert_eq!(ups.len(), 2);
+        assert_eq!(live, 5);
+        assert_eq!(ups[0].live_status, 1);
+        assert_eq!(ups[0].live_room_id, 555);
+        assert!(ups[0].has_update && ups[1].has_update);
     }
 
     #[test]

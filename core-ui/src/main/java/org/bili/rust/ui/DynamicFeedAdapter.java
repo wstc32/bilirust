@@ -215,6 +215,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private void buildHeader(Context ctx, LinearLayout root) {
         root.setPadding(dp(ctx, 14), dp(ctx, 6), dp(ctx, 14), dp(ctx, 2));
         LinearLayout tabs = new LinearLayout(ctx);
+        tabs.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setGravity(Gravity.CENTER_VERTICAL);
         tabs.addView(buildTab(ctx, "全部", "all"));
@@ -229,7 +231,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         tabs.addView(buildPublishButton(ctx));
         root.addView(tabs);
 
-        if (!upList.isEmpty()) buildUpStrip(ctx, root);
+        if (!upList.isEmpty() && "all".equals(feedTab)) buildUpStrip(ctx, root);
     }
 
     /** Circular pink + at the right end of the tab row: publish a dynamic. */
@@ -259,9 +261,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout tab = new LinearLayout(ctx);
         tab.setOrientation(LinearLayout.VERTICAL);
         tab.setGravity(Gravity.CENTER_HORIZONTAL);
-        tab.setPadding(dp(ctx, 11), dp(ctx, 8), dp(ctx, 11), dp(ctx, 2));
+        tab.setPadding(dp(ctx, 9), dp(ctx, 8), dp(ctx, 9), dp(ctx, 2));
+        tab.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        tab.setMinimumWidth(dp(ctx, 52));
         TextView tv = text(ctx, label, selected ? 16f : 15f,
                 selected ? primary(ctx) : secondary(ctx), selected);
+        tv.setSingleLine(true);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         tab.addView(tv);
         View bar = new View(ctx);
         GradientDrawable bg = new GradientDrawable();

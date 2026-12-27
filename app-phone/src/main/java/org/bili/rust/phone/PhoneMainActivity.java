@@ -997,7 +997,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             tvAccountInfo.setText(name);
             if (tvMineLevel != null) {
                 tvMineLevel.setVisibility(View.VISIBLE);
-                tvMineLevel.setText("LV" + s.level + " 试炼");
+                tvMineLevel.setText("LV" + s.level);
                 int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
                 tvMineLevel.setTextColor(lvColor);
             }
@@ -1085,6 +1085,22 @@ public final class PhoneMainActivity extends AppCompatActivity {
         boolean ownTop = (currentTab == R.id.nav_mine || currentTab == R.id.nav_dynamic)
                 && !viewingMineSublist && !viewingSearch;
         if (appBar != null) appBar.setVisibility(ownTop ? View.GONE : View.VISIBLE);
+        // AppBarLayout.ScrollingViewBehavior keeps a top offset equal to
+        // the bar height even when the bar is GONE, leaving a blank band
+        // above mine/dynamic. Clear it on own-top pages, restore else.
+        for (int id : new int[]{R.id.swipe_refresh, R.id.mine_panel}) {
+            View v = findViewById(id);
+            if (v == null) continue;
+            androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp =
+                    (androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) v.getLayoutParams();
+            if (ownTop) {
+                lp.setBehavior(null);
+                lp.topMargin = 0;
+            } else if (lp.getBehavior() == null) {
+                lp.setBehavior(new com.google.android.material.appbar.AppBarLayout.ScrollingViewBehavior());
+            }
+            v.setLayoutParams(lp);
+        }
         if (ownTop) return;
         boolean home = currentTab == R.id.nav_home && !viewingSearch && !viewingMineSublist;
         boolean titled = !home;

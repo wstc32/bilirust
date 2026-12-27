@@ -383,6 +383,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             viewingMineSublist = false;
             updateVisibility();
             if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
             reloadCurrent();
             return true;
         });
@@ -640,6 +641,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     prefs.setTabColumns(tabKey, which);
                     if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
                     String msg = which == 0 ? tabLabel + "已恢复自动适配" : tabLabel + "已设为 " + which + " 列";
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
@@ -664,6 +666,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         super.onConfigurationChanged(newConfig);
         if (gridLayoutManager != null) {
             gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
         }
     }
 
@@ -697,7 +700,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             tvAccount.setText(name);
             if (tvTabletLevel != null) {
                 tvTabletLevel.setVisibility(View.VISIBLE);
-                tvTabletLevel.setText("LV" + s.level + " 试炼");
+                tvTabletLevel.setText("LV" + s.level);
                 int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
                 tvTabletLevel.setTextColor(lvColor);
             }
@@ -765,6 +768,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
         if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
         rvVideos.setAdapter(videoAdapter);
         applyTopBarForPage();
         loader.run();
@@ -868,6 +872,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void reloadCurrent() {
         loadingMore = false;
         if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
         final int gen = ++feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
@@ -992,6 +997,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
         if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
+            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
         rvVideos.setAdapter(videoAdapter);
         tvHeader.setText("搜索 · " + kw);
         applyTopBarForPage();

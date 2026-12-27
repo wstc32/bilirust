@@ -1824,6 +1824,22 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
             }
         }
+        // 一体评论区：展开时去掉评论卡边框/外边距与推荐的分割框，
+        // 收起恢复卡片框。
+        if (cardCommentPreviewView != null) {
+            float d = getResources().getDisplayMetrics().density;
+            ViewGroup.MarginLayoutParams mlp =
+                    (ViewGroup.MarginLayoutParams) cardCommentPreviewView.getLayoutParams();
+            if (commentsExpanded) {
+                cardCommentPreviewView.setBackground(null);
+                mlp.setMarginStart(0); mlp.setMarginEnd(0); mlp.bottomMargin = 0;
+            } else {
+                cardCommentPreviewView.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_dialog_card);
+                mlp.setMarginStart(Math.round(12 * d)); mlp.setMarginEnd(Math.round(12 * d));
+                mlp.bottomMargin = Math.round(12 * d);
+            }
+            cardCommentPreviewView.setLayoutParams(mlp);
+        }
         if (btnExpandComments != null) {
             btnExpandComments.setText(commentsExpanded ? "收起" : "展开全部");
             org.bili.rust.ui.IconHelper.compoundEnd(btnExpandComments,
