@@ -385,6 +385,18 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveRoomInf
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveDanmuInfo(
+    mut env: JNIEnv,
+    _class: JClass,
+    room_id: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.get_live_danmu_info(room_id)) {
+        Ok(info) => ok_json(&mut env, &info),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveDanmakuHistory(
     mut env: JNIEnv,
     _class: JClass,

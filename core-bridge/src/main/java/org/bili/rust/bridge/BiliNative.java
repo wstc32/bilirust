@@ -36,6 +36,7 @@ public final class BiliNative {
     public static native String nativeGetLiveRooms(int page, int pageSize);
     public static native String nativeGetLivePlayUrl(long roomId, int qn);
     public static native String nativeGetLiveRoomInfo(long roomId);
+    public static native String nativeGetLiveDanmuInfo(long roomId);
     public static native String nativeGetLiveDanmakuHistory(long roomId);
     public static native String nativeSendLiveDanmaku(long roomId, String msg);
 

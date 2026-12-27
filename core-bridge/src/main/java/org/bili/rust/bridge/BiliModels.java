@@ -187,6 +187,17 @@ public final class BiliModels {
         public String modules = "";
     }
 
+    public static final class LiveDanmuInfo {
+        public long roomId;
+        public String host = "";
+        public int port = 2243;
+        public int wssPort = 443;
+        public int wsPort = 2244;
+        public String token = "";
+        public long uid;
+        public String buvid3 = "";
+    }
+
     public static final class AccountSession {
         public long mid;
         public String uname = "";
@@ -195,6 +206,13 @@ public final class BiliModels {
         public String biliJct = "";
         public String dedeUserid = "";
         public String buvid3 = "";
+        public int level;
+        public double coins;
+        public long currentExp;
+        public long nextExp;
+        public long dynamicCount;
+        public long following;
+        public long follower;
     }
 
     public static final class QrPollResult {

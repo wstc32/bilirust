@@ -55,6 +55,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView tvBrand;
     private TextView tvAccountInfo;
     private TextView tvCoreVersion;
+    private TextView tvMineLevel;
+    private android.widget.ProgressBar pbMineExp;
+    private View mineStatsRow;
+    private TextView tvStatDynamic, tvStatFollowing, tvStatFollower;
     private View btnTopAvatar;
     private TextView tvTopAvatar;
     private ImageView ivTopAvatar;
@@ -113,6 +117,37 @@ public final class PhoneMainActivity extends AppCompatActivity {
         etSearch = findViewById(R.id.et_search);
         tvAccountInfo = findViewById(R.id.tv_account_info);
         tvCoreVersion = findViewById(R.id.tv_core_version);
+        tvMineLevel = findViewById(R.id.tv_mine_level);
+        pbMineExp = findViewById(R.id.pb_mine_exp);
+        mineStatsRow = findViewById(R.id.mine_stats_row);
+        tvStatDynamic = findViewById(R.id.tv_stat_dynamic);
+        tvStatFollowing = findViewById(R.id.tv_stat_following);
+        tvStatFollower = findViewById(R.id.tv_stat_follower);
+        View btnStatDyn = findViewById(R.id.btn_stat_dynamic);
+        View btnStatFol = findViewById(R.id.btn_stat_following);
+        View btnStatFan = findViewById(R.id.btn_stat_follower);
+        if (btnStatDyn != null) {
+            btnStatDyn.setOnClickListener(v -> {
+                BottomNavigationView nav = findViewById(R.id.bottom_nav);
+                if (nav != null) nav.setSelectedItemId(R.id.nav_dynamic);
+            });
+        }
+        if (btnStatFol != null) {
+            btnStatFol.setOnClickListener(v -> {
+                BiliModels.AccountSession s = repo.getSavedSession();
+                if (s != null && s.mid > 0) {
+                    org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                }
+            });
+        }
+        if (btnStatFan != null) {
+            btnStatFan.setOnClickListener(v -> {
+                BiliModels.AccountSession s = repo.getSavedSession();
+                if (s != null && s.mid > 0) {
+                    org.bili.rust.ui.RelationListDialog.show(this, true, this::openPlayer);
+                }
+            });
+        }
         btnTopAvatar = findViewById(R.id.btn_top_avatar);
         tvTopAvatar = findViewById(R.id.tv_top_avatar);
         ivTopAvatar = findViewById(R.id.iv_top_avatar);
@@ -737,7 +772,28 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (s != null && s.mid > 0) {
             String name = (s.uname != null && !s.uname.isEmpty()) ? s.uname : "已登录";
             tvAccountInfo.setText(name);
-            tvCoreVersion.setText(repo.isIncognito() ? "无痕浏览已开启" : "已同步收藏与播放记录");
+            if (tvMineLevel != null) {
+                tvMineLevel.setVisibility(View.VISIBLE);
+                tvMineLevel.setText("LV" + s.level);
+                int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
+                tvMineLevel.setTextColor(lvColor);
+            }
+            if (repo.isIncognito()) {
+                tvCoreVersion.setText("无痕浏览已开启 · 硬币 " + formatCoins(s.coins));
+            } else {
+                long nextExp = s.nextExp > 0 ? s.nextExp : s.currentExp;
+                tvCoreVersion.setText("硬币 " + formatCoins(s.coins) + "   经验 " + s.currentExp + "/" + nextExp);
+            }
+            if (pbMineExp != null) {
+                pbMineExp.setVisibility(View.VISIBLE);
+                long denom = s.nextExp > 0 ? s.nextExp : Math.max(1L, s.currentExp);
+                int prog = (s.level >= 6 || s.currentExp >= denom) ? 1000 : (int) Math.max(20L, Math.min(1000L, (s.currentExp * 1000L) / denom));
+                pbMineExp.setProgress(prog);
+            }
+            if (mineStatsRow != null) mineStatsRow.setVisibility(View.VISIBLE);
+            if (tvStatDynamic != null) tvStatDynamic.setText(String.valueOf(s.dynamicCount));
+            if (tvStatFollowing != null) tvStatFollowing.setText(String.valueOf(s.following));
+            if (tvStatFollower != null) tvStatFollower.setText(String.valueOf(s.follower));
             btnQrLogin.setText("账号");
             if (s.face != null && !s.face.isEmpty()) {
                 ivTopAvatar.setVisibility(View.VISIBLE);
@@ -759,6 +815,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         } else {
             tvAccountInfo.setText("未登录");
             tvCoreVersion.setText("登录后同步收藏与观看历史");
+            if (tvMineLevel != null) tvMineLevel.setVisibility(View.GONE);
+            if (pbMineExp != null) pbMineExp.setVisibility(View.GONE);
+            if (mineStatsRow != null) mineStatsRow.setVisibility(View.GONE);
             btnQrLogin.setText("登录");
             ivTopAvatar.setVisibility(View.GONE);
             tvTopAvatar.setVisibility(View.VISIBLE);
@@ -767,6 +826,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
             tvMineAvatar.setVisibility(View.VISIBLE);
             tvMineAvatar.setText("B");
         }
+    }
+
+    private static String formatCoins(double coins) {
+        if (Math.abs(coins - Math.rint(coins)) < 0.05) {
+            return String.valueOf((long) Math.rint(coins));
+        }
+        return String.format(java.util.Locale.US, "%.1f", coins);
     }
 
     private void updateTabVisibility() {

@@ -42,6 +42,10 @@ public final class TabletMainActivity extends AppCompatActivity {
     private View minePanel;
     private TextView tvHeader;
     private TextView tvAccount;
+    private TextView tvTabletLevel, tvTabletCoinsExp;
+    private android.widget.ProgressBar pbTabletExp;
+    private View tabletStatsRow;
+    private TextView tvTabletStatDynamic, tvTabletStatFollowing, tvTabletStatFollower;
     private TextView btnTabletMode;
     private View btnTabletQr;
     private TextView tvTabletQrLabel;
@@ -89,6 +93,38 @@ public final class TabletMainActivity extends AppCompatActivity {
         minePanel = findViewById(R.id.tablet_mine_panel);
         tvHeader = findViewById(R.id.tv_tablet_header);
         tvAccount = findViewById(R.id.tv_tablet_account);
+        tvTabletLevel = findViewById(R.id.tv_tablet_level);
+        tvTabletCoinsExp = findViewById(R.id.tv_tablet_coins_exp);
+        pbTabletExp = findViewById(R.id.pb_tablet_exp);
+        tabletStatsRow = findViewById(R.id.tablet_stats_row);
+        tvTabletStatDynamic = findViewById(R.id.tv_tablet_stat_dynamic);
+        tvTabletStatFollowing = findViewById(R.id.tv_tablet_stat_following);
+        tvTabletStatFollower = findViewById(R.id.tv_tablet_stat_follower);
+        View btnTabDyn = findViewById(R.id.btn_tablet_stat_dynamic);
+        View btnTabFol = findViewById(R.id.btn_tablet_stat_following);
+        View btnTabFan = findViewById(R.id.btn_tablet_stat_follower);
+        if (btnTabDyn != null) {
+            btnTabDyn.setOnClickListener(v -> {
+                com.google.android.material.navigationrail.NavigationRailView rail = findViewById(R.id.nav_rail);
+                if (rail != null) rail.setSelectedItemId(R.id.rail_dynamic);
+            });
+        }
+        if (btnTabFol != null) {
+            btnTabFol.setOnClickListener(v -> {
+                BiliModels.AccountSession s = repo.getSavedSession();
+                if (s != null && s.mid > 0) {
+                    org.bili.rust.ui.RelationListDialog.show(this, false, this::openPlayer);
+                }
+            });
+        }
+        if (btnTabFan != null) {
+            btnTabFan.setOnClickListener(v -> {
+                BiliModels.AccountSession s = repo.getSavedSession();
+                if (s != null && s.mid > 0) {
+                    org.bili.rust.ui.RelationListDialog.show(this, true, this::openPlayer);
+                }
+            });
+        }
         btnTabletMode = findViewById(R.id.btn_tablet_mode);
         btnTabletQr = findViewById(R.id.btn_tablet_qr);
         tvTabletQrLabel = findViewById(R.id.tv_tablet_qr_label);
@@ -514,6 +550,29 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (s != null && s.mid > 0) {
             String name = (s.uname != null && !s.uname.isEmpty()) ? s.uname : "已登录";
             tvAccount.setText(name);
+            if (tvTabletLevel != null) {
+                tvTabletLevel.setVisibility(View.VISIBLE);
+                tvTabletLevel.setText("LV" + s.level);
+                int lvColor = s.level >= 6 ? 0xFFE53935 : (s.level >= 4 ? 0xFFFF6D00 : (s.level >= 2 ? 0xFF43A047 : 0xFF888888));
+                tvTabletLevel.setTextColor(lvColor);
+            }
+            if (tvTabletCoinsExp != null) {
+                long nextExp = s.nextExp > 0 ? s.nextExp : s.currentExp;
+                String coinStr = (Math.abs(s.coins - Math.rint(s.coins)) < 0.05)
+                        ? String.valueOf((long) Math.rint(s.coins))
+                        : String.format(java.util.Locale.US, "%.1f", s.coins);
+                tvTabletCoinsExp.setText("硬币 " + coinStr + "   经验 " + s.currentExp + "/" + nextExp);
+            }
+            if (pbTabletExp != null) {
+                pbTabletExp.setVisibility(View.VISIBLE);
+                long denom = s.nextExp > 0 ? s.nextExp : Math.max(1L, s.currentExp);
+                int prog = (s.level >= 6 || s.currentExp >= denom) ? 1000 : (int) Math.max(20L, Math.min(1000L, (s.currentExp * 1000L) / denom));
+                pbTabletExp.setProgress(prog);
+            }
+            if (tabletStatsRow != null) tabletStatsRow.setVisibility(View.VISIBLE);
+            if (tvTabletStatDynamic != null) tvTabletStatDynamic.setText(String.valueOf(s.dynamicCount));
+            if (tvTabletStatFollowing != null) tvTabletStatFollowing.setText(String.valueOf(s.following));
+            if (tvTabletStatFollower != null) tvTabletStatFollower.setText(String.valueOf(s.follower));
             tvTabletQrLabel.setText(name);
             tvTabletQrLabel.setTextColor(ThemeHelper.textPrimary(this));
             btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
@@ -528,6 +587,10 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
         } else {
             tvAccount.setText("未登录");
+            if (tvTabletLevel != null) tvTabletLevel.setVisibility(View.GONE);
+            if (tvTabletCoinsExp != null) tvTabletCoinsExp.setText("登录后同步收藏、硬币与观看历史");
+            if (pbTabletExp != null) pbTabletExp.setVisibility(View.GONE);
+            if (tabletStatsRow != null) tabletStatsRow.setVisibility(View.GONE);
             tvTabletQrLabel.setText("登录");
             tvTabletQrLabel.setTextColor(ThemeHelper.ctaText(this));
             btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_white_cta);

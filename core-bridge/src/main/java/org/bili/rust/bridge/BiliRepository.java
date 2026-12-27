@@ -129,6 +129,13 @@ public final class BiliRepository {
             obj.put("bili_jct", session.biliJct);
             obj.put("dede_userid", session.dedeUserid);
             obj.put("buvid3", session.buvid3);
+            obj.put("level", session.level);
+            obj.put("coins", session.coins);
+            obj.put("current_exp", session.currentExp);
+            obj.put("next_exp", session.nextExp);
+            obj.put("dynamic_count", session.dynamicCount);
+            obj.put("following", session.following);
+            obj.put("follower", session.follower);
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
@@ -231,6 +238,10 @@ public final class BiliRepository {
 
     public void getLiveRoomInfo(long roomId, Callback<BiliModels.LiveRoomInfo> cb) {
         runAsync(() -> parseLiveRoomInfo((JSONObject) unwrapData(BiliNative.nativeGetLiveRoomInfo(roomId))), cb);
+    }
+
+    public void getLiveDanmuInfo(long roomId, Callback<BiliModels.LiveDanmuInfo> cb) {
+        runAsync(() -> parseLiveDanmuInfo((JSONObject) unwrapData(BiliNative.nativeGetLiveDanmuInfo(roomId))), cb);
     }
 
     public void getLiveDanmakuHistory(long roomId, Callback<List<BiliModels.LiveDanmakuMsg>> cb) {
@@ -550,6 +561,13 @@ public final class BiliRepository {
         s.biliJct = o.optString("bili_jct");
         s.dedeUserid = o.optString("dede_userid");
         s.buvid3 = o.optString("buvid3");
+        s.level = o.optInt("level", 0);
+        s.coins = o.optDouble("coins", 0.0);
+        s.currentExp = o.optLong("current_exp", 0);
+        s.nextExp = o.optLong("next_exp", 0);
+        s.dynamicCount = o.optLong("dynamic_count", 0);
+        s.following = o.optLong("following", 0);
+        s.follower = o.optLong("follower", 0);
         return s;
     }
 
@@ -775,6 +793,20 @@ public final class BiliRepository {
             }
         }
         return info;
+    }
+
+    private static BiliModels.LiveDanmuInfo parseLiveDanmuInfo(JSONObject o) {
+        BiliModels.LiveDanmuInfo d = new BiliModels.LiveDanmuInfo();
+        if (o == null) return d;
+        d.roomId = o.optLong("room_id");
+        d.host = o.optString("host", "broadcastlv.chat.bilibili.com");
+        d.port = o.optInt("port", 2243);
+        d.wssPort = o.optInt("wss_port", 443);
+        d.wsPort = o.optInt("ws_port", 2244);
+        d.token = o.optString("token", "");
+        d.uid = o.optLong("uid", 0);
+        d.buvid3 = o.optString("buvid3", "");
+        return d;
     }
 
     private static BiliModels.LiveRoomInfo parseLiveRoomInfo(JSONObject o) {

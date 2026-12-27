@@ -135,6 +135,10 @@ public final class BiliPlayerController {
         } catch (Throwable ignored) {}
         if (playerView != null) {
             playerView.setPlayer(this.player);
+            playerView.setControllerAutoShow(false);
+            playerView.setControllerShowTimeoutMs(3000);
+            playerView.setControllerHideOnTouch(true);
+            playerView.hideController();
         }
         this.player.addListener(new Player.Listener() {
             @Override
@@ -325,6 +329,10 @@ public final class BiliPlayerController {
         } catch (Throwable ignored) {}
 
         this.activeMediaBadge = HdrDolbyEngine.describeTrackSpec(chosenVideo, chosenAudio, stream.quality);
+        applyControllerMode(false);
+        if (!isRetry && playerView != null) {
+            playerView.hideController();
+        }
 
         if (source != null) {
             player.setMediaSource(source);
@@ -422,7 +430,37 @@ public final class BiliPlayerController {
             }
         }
         this.liveUrlIndex = 0;
+        applyControllerMode(true);
+        if (playerView != null) {
+            playerView.hideController();
+        }
         prepareLiveUrl(this.liveCandidateUrls.get(0), stream);
+    }
+
+    /**
+     * Hides seek bar, timestamps, and prev/next/rew/ffwd buttons on live streams,
+     * and restores them cleanly on VOD playback.
+     */
+    public void applyControllerMode(boolean isLive) {
+        if (playerView == null) return;
+        int vodVis = isLive ? android.view.View.GONE : android.view.View.VISIBLE;
+        int[] vodControls = {
+                androidx.media3.ui.R.id.exo_progress,
+                androidx.media3.ui.R.id.exo_progress_placeholder,
+                androidx.media3.ui.R.id.exo_time,
+                androidx.media3.ui.R.id.exo_position,
+                androidx.media3.ui.R.id.exo_duration,
+                androidx.media3.ui.R.id.exo_prev,
+                androidx.media3.ui.R.id.exo_next,
+                androidx.media3.ui.R.id.exo_rew,
+                androidx.media3.ui.R.id.exo_ffwd,
+                androidx.media3.ui.R.id.exo_rew_with_amount,
+                androidx.media3.ui.R.id.exo_ffwd_with_amount
+        };
+        for (int id : vodControls) {
+            android.view.View v = playerView.findViewById(id);
+            if (v != null) v.setVisibility(vodVis);
+        }
     }
 
     @OptIn(markerClass = UnstableApi.class)

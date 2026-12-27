@@ -57,8 +57,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private boolean isLiked = false;
     private boolean isFaved = false;
     private boolean isFollowing = false;
-    private boolean liveDmPolling = false;
-    private final java.util.Set<String> seenLiveDmKeys = new java.util.HashSet<>();
+    private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
     private Runnable sleepRunnable;
     private BiliModels.PlayStreamInfo lastStream;
     private List<BiliModels.VideoPage> videoPages;
@@ -66,33 +65,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
     private boolean pollingCast = true;
-
-    private final Runnable liveDmPollRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!liveDmPolling || liveRoomId <= 0 || isFinishing() || isDestroyed()) return;
-            repo.getLiveDanmakuHistory(liveRoomId, new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
-                @Override
-                public void onSuccess(List<BiliModels.LiveDanmakuMsg> list) {
-                    if (isFinishing() || isDestroyed() || !liveDmPolling) return;
-                    if (list != null && danmakuView != null && danmakuView.isDanmakuEnabled()) {
-                        for (BiliModels.LiveDanmakuMsg m : list) {
-                            if (m == null || m.text == null || m.text.isEmpty()) continue;
-                            String key = m.uid + "|" + m.timeline + "|" + m.text;
-                            if (seenLiveDmKeys.add(key)) {
-                                if (seenLiveDmKeys.size() > 600) seenLiveDmKeys.clear();
-                                String display = (m.uname != null && !m.uname.isEmpty())
-                                        ? (m.uname + ": " + m.text) : m.text;
-                                danmakuView.addLocalDanmaku(display, 1, 0xFFFFFF);
-                            }
-                        }
-                    }
-                }
-                @Override public void onError(String message) {}
-            });
-            handler.postDelayed(this, 3000L);
-        }
-    };
 
     private final Runnable hideOsdRunnable = () -> {
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
@@ -202,6 +174,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         heatmapView.setVisibility(View.GONE);
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
+            if (controller != null) controller.applyControllerMode(liveRoomId > 0);
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
@@ -265,7 +238,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         });
 
         handleIntent(getIntent());
-        showOsdBriefly();
+        hideOsdImmediately();
         handler.postDelayed(castPollLoop, 400);
     }
 
@@ -274,7 +247,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIntent(intent);
-        showOsdBriefly();
+        hideOsdImmediately();
     }
 
     private void showOsdBriefly() {
@@ -315,9 +288,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         danmakuView.setDanmakuEnabled(dm);
         if (btnTvDanmaku != null) btnTvDanmaku.setText(dm ? "弹幕：开" : "弹幕：关");
         heatmapView.setVisibility(View.GONE);
-        liveDmPolling = false;
-        handler.removeCallbacks(liveDmPollRunnable);
-        seenLiveDmKeys.clear();
+        if (liveDanmakuClient != null) liveDanmakuClient.stop();
         isLiked = false;
         isFaved = false;
         isFollowing = false;
@@ -360,8 +331,15 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
-        liveDmPolling = true;
-        handler.postDelayed(liveDmPollRunnable, 1200L);
+        if (liveDanmakuClient == null) liveDanmakuClient = new org.bili.rust.ui.LiveDanmakuClient();
+        liveDanmakuClient.start(repo, roomId, list -> {
+            if (isFinishing() || isDestroyed() || list == null || danmakuView == null || !danmakuView.isDanmakuEnabled()) return;
+            for (BiliModels.LiveDanmakuMsg m : list) {
+                if (m == null || m.text == null || m.text.isEmpty()) continue;
+                String display = (m.uname != null && !m.uname.isEmpty()) ? (m.uname + ": " + m.text) : m.text;
+                danmakuView.addLocalDanmaku(display, 1, 0xFFFFFF);
+            }
+        });
     }
 
     private void loadVideo(long seekMs) {
@@ -937,7 +915,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         pollingCast = false;
-        liveDmPolling = false;
+        if (liveDanmakuClient != null) {
+            liveDanmakuClient.stop();
+            liveDanmakuClient = null;
+        }
         sleepRunnable = null;
         handler.removeCallbacksAndMessages(null);
         if (controller != null) controller.release();

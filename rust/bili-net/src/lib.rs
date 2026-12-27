@@ -45,6 +45,13 @@ pub struct AccountSession {
     pub bili_jct: String,
     pub dede_userid: String,
     pub buvid3: String,
+    pub level: i32,
+    pub coins: f64,
+    pub current_exp: i64,
+    pub next_exp: i64,
+    pub dynamic_count: i64,
+    pub following: i64,
+    pub follower: i64,
 }
 
 impl AccountSession {
@@ -244,6 +251,18 @@ pub struct LiveDanmakuMsg {
     pub timeline: String,
     pub medal_name: String,
     pub medal_level: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveDanmuInfo {
+    pub room_id: i64,
+    pub host: String,
+    pub port: i32,
+    pub wss_port: i32,
+    pub ws_port: i32,
+    pub token: String,
+    pub uid: i64,
+    pub buvid3: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1254,18 +1273,69 @@ impl BiliClient {
         })
     }
 
+    /// Fetch WBI-signed live danmaku WebSocket/TCP server info + auth token (getDanmuInfo).
+    pub async fn get_live_danmu_info(&self, room_id: i64) -> Result<LiveDanmuInfo, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("id".into(), room_id.to_string());
+        params.insert("type".into(), "0".into());
+        let referer = format!("https://live.bilibili.com/{}", room_id);
+        let json = self
+            .get_wbi_json_internal(
+                "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
+                params,
+                &referer,
+                true,
+            )
+            .await?;
+        let d = &json["data"];
+        let token = d["token"].as_str().unwrap_or("").to_string();
+        let host_obj = d["host_list"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .cloned()
+            .unwrap_or(Value::Null);
+        let host = host_obj["host"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("broadcastlv.chat.bilibili.com")
+            .to_string();
+        let port = host_obj["port"].as_i64().unwrap_or(2243) as i32;
+        let wss_port = host_obj["wss_port"].as_i64().unwrap_or(443) as i32;
+        let ws_port = host_obj["ws_port"].as_i64().unwrap_or(2244) as i32;
+
+        let sess = self.session.read().await;
+        let incognito = *self.incognito.read().await;
+        let uid = if incognito { 0 } else { sess.mid };
+        let buvid3 = if incognito || sess.buvid3.is_empty() {
+            "BILI-ANON-00000000-0000-0000-0000-000000000000infoc".to_string()
+        } else {
+            sess.buvid3.clone()
+        };
+        Ok(LiveDanmuInfo {
+            room_id,
+            host,
+            port,
+            wss_port,
+            ws_port,
+            token,
+            uid,
+            buvid3,
+        })
+    }
+
     /// Fetch recent live room chat/danmaku messages (official dM/gethistory).
     pub async fn get_live_danmaku_history(&self, room_id: i64) -> Result<Vec<LiveDanmakuMsg>, NetError> {
         let url = format!(
-            "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid={}",
+            "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid={}&room_type=0",
             room_id
         );
-        let headers = self.build_headers().await;
+        let headers = self.build_authed_headers().await;
         let json: Value = self
             .http
             .get(&url)
             .headers(headers)
             .header(REFERER, format!("https://live.bilibili.com/{}", room_id))
+            .header("Origin", "https://live.bilibili.com")
             .send()
             .await?
             .json()
@@ -1997,6 +2067,7 @@ impl BiliClient {
                 bili_jct,
                 dede_userid,
                 buvid3: existing_buvid3,
+                ..Default::default()
             };
             self.set_session(session.clone()).await;
             if let Ok(nav) = self.fetch_nav_profile().await {
@@ -2039,7 +2110,7 @@ impl BiliClient {
         Ok((uname, face))
     }
 
-    /// Refresh logged-in user's real uname, face avatar, and mid from /x/web-interface/nav.
+    /// Refresh logged-in user's real uname, face, level, coins, exp, and nav/stat (dynamic, following, follower).
     pub async fn refresh_profile(&self) -> Result<AccountSession, NetError> {
         let mut session = self.session.read().await.clone();
         if session.sessdata.is_empty() {
@@ -2055,7 +2126,7 @@ impl BiliClient {
         let json: Value = self
             .http
             .get("https://api.bilibili.com/x/web-interface/nav")
-            .headers(headers)
+            .headers(headers.clone())
             .send()
             .await?
             .json()
@@ -2071,8 +2142,39 @@ impl BiliClient {
             if let Some(f) = d["face"].as_str() {
                 if !f.is_empty() { session.face = normalize_url(f); }
             }
-            self.set_session(session.clone()).await;
+            if let Some(money) = d["money"].as_f64() {
+                session.coins = money;
+            }
+            let lvl = &d["level_info"];
+            if let Some(cl) = lvl["current_level"].as_i64() {
+                session.level = cl as i32;
+            }
+            if let Some(ce) = lvl["current_exp"].as_i64() {
+                session.current_exp = ce;
+            }
+            session.next_exp = lvl["next_exp"]
+                .as_i64()
+                .filter(|&v| v > 0)
+                .unwrap_or(session.current_exp);
         }
+
+        if let Ok(resp) = self
+            .http
+            .get("https://api.bilibili.com/x/web-interface/nav/stat")
+            .headers(headers)
+            .send()
+            .await
+        {
+            if let Ok(st) = resp.json::<Value>().await {
+                if st["code"].as_i64().unwrap_or(-1) == 0 {
+                    let sd = &st["data"];
+                    session.following = sd["following"].as_i64().unwrap_or(session.following);
+                    session.follower = sd["follower"].as_i64().unwrap_or(session.follower);
+                    session.dynamic_count = sd["dynamic_count"].as_i64().unwrap_or(session.dynamic_count);
+                }
+            }
+        }
+        self.set_session(session.clone()).await;
         Ok(session)
     }
 

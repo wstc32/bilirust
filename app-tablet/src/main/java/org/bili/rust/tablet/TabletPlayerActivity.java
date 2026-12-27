@@ -63,8 +63,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private android.widget.ImageView ivUpAvatar;
     private TextView tvUpName, btnFollowUp;
     private boolean isFollowingUp = false;
-    private boolean liveChatPolling = false;
-    private final android.os.Handler liveChatHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
     private LinearLayout rootPane;
     private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
     private androidx.cardview.widget.CardView playerCard;
@@ -200,6 +199,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
             boolean shown = visibility == View.VISIBLE;
+            if (controller != null) controller.applyControllerMode(liveRoomId > 0);
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
@@ -1208,30 +1208,24 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 .show();
     }
 
-    private final Runnable liveChatPollRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!liveChatPolling || isFinishing() || isDestroyed() || liveRoomId <= 0) return;
-            repo.getLiveDanmakuHistory(liveRoomId, new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
-                @Override
-                public void onSuccess(List<BiliModels.LiveDanmakuMsg> data) {
-                    if (isFinishing() || isDestroyed() || liveChatAdapter == null) return;
-                    List<BiliModels.LiveDanmakuMsg> added = liveChatAdapter.appendNewMessages(data);
-                    if (!added.isEmpty()) {
-                        if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
-                        if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
-                            int cap = Math.min(added.size(), 4);
-                            for (int i = added.size() - cap; i < added.size(); i++) {
-                                danmakuView.addLocalDanmaku(added.get(i).text, 1, 0xFFFFFF);
-                            }
-                        }
+    private void startLiveDanmakuStream() {
+        if (liveDanmakuClient == null) {
+            liveDanmakuClient = new org.bili.rust.ui.LiveDanmakuClient();
+        }
+        liveDanmakuClient.start(repo, liveRoomId, data -> {
+            if (isFinishing() || isDestroyed() || liveChatAdapter == null) return;
+            List<BiliModels.LiveDanmakuMsg> added = liveChatAdapter.appendNewMessages(data);
+            if (!added.isEmpty()) {
+                if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
+                if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
+                    int cap = Math.min(added.size(), 6);
+                    for (int i = added.size() - cap; i < added.size(); i++) {
+                        danmakuView.addLocalDanmaku(added.get(i).text, 1, 0xFFFFFF);
                     }
                 }
-                @Override public void onError(String message) {}
-            });
-            liveChatHandler.postDelayed(this, 3000L);
-        }
-    };
+            }
+        });
+    }
 
     private void loadLive(String uname) {
         currentLiveUname = uname != null ? uname : "";
@@ -1259,11 +1253,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
-        if (!liveChatPolling) {
-            liveChatPolling = true;
-            liveChatHandler.removeCallbacks(liveChatPollRunnable);
-            liveChatHandler.post(liveChatPollRunnable);
-        }
+        startLiveDanmakuStream();
         repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveStreamInfo stream) {
@@ -1592,8 +1582,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        liveChatPolling = false;
-        liveChatHandler.removeCallbacksAndMessages(null);
+        if (liveDanmakuClient != null) {
+            liveDanmakuClient.stop();
+            liveDanmakuClient = null;
+        }
         if (sleepRunnable != null) {
             sleepHandler.removeCallbacks(sleepRunnable);
             sleepRunnable = null;
