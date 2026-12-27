@@ -436,7 +436,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private void refreshUnreadBadge() {
-        View v = findViewById(R.id.btn_tablet_messages);
+        View v = findViewById(R.id.tv_tablet_messages_label);
         if (!(v instanceof TextView)) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {

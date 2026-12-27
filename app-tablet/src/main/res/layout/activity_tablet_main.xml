@@ -272,10 +272,13 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- Account header: full-bleed, no card frame -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_dialog_card"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginTop="-20dp"
+                    android:layout_marginEnd="-24dp"
                     android:orientation="vertical"
                     android:padding="18dp">
 
@@ -544,33 +547,84 @@
                     android:orientation="vertical" />
 
                 <LinearLayout
+                    android:id="@+id/btn_tablet_messages"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="54dp"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp"
                     android:layout_marginTop="18dp"
-                    android:orientation="horizontal">
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                     <TextView
-                        android:id="@+id/btn_tablet_messages"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_ghost_pill"
+                        android:layout_width="34dp"
+                        android:layout_height="wrap_content"
                         android:gravity="center"
+                        android:text="✉"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:id="@+id/tv_tablet_messages_label"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:text="消息中心"
                         android:textColor="@color/cinema_text_primary"
-                        android:textSize="13.5sp" />
+                        android:textSize="15sp" />
 
                     <TextView
-                        android:id="@+id/btn_tablet_settings"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_ghost_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="›"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="20sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp"
+                    android:background="@color/cinema_divider" />
+
+                <LinearLayout
+                    android:id="@+id/btn_tablet_settings"
+                    android:layout_width="match_parent"
+                    android:layout_height="54dp"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <TextView
+                        android:layout_width="34dp"
+                        android:layout_height="wrap_content"
                         android:gravity="center"
+                        android:text="⚙"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="17sp" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:text="设置"
                         android:textColor="@color/cinema_text_primary"
-                        android:textSize="13.5sp" />
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="›"
+                        android:textColor="@color/cinema_text_secondary"
+                        android:textSize="20sp" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

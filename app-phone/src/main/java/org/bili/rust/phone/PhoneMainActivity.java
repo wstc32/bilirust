@@ -744,7 +744,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void refreshUnreadBadge() {
-        View v = findViewById(R.id.btn_messages);
+        View v = findViewById(R.id.tv_messages_label);
         if (!(v instanceof TextView)) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
