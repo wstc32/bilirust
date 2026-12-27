@@ -159,6 +159,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         danmakuView = findViewById(R.id.danmaku_view);
         heatmapView = findViewById(R.id.heatmap_view);
         miniProgressBar = findViewById(R.id.mini_progress_bar);
+        if (miniProgressBar != null) {
+            miniProgressBar.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
+        }
         gestureOverlay = findViewById(R.id.gesture_overlay);
         EmoteManager.getInstance().load(findViewById(android.R.id.content), ok -> {
             if (ok && !isFinishing() && !isDestroyed() && replyAdapter != null) {
@@ -372,6 +375,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 rvLiveChat.setLayoutManager(lm);
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
+            setupLiveDanmakuInput();
         }
         showRightTab(0);
 
@@ -1208,6 +1212,79 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         });
     }
 
+
+    /** Inline composer pinned under the live chat list (in addition to the
+     *  in-player danmaku entry). Sending goes through the existing Rust path
+     *  (repo.sendLiveDanmaku); this is only Android input glue. */
+    private void setupLiveDanmakuInput() {
+        android.widget.EditText input = findViewById(R.id.et_live_danmaku_input);
+        View send = findViewById(R.id.btn_live_danmaku_send);
+        if (input == null || send == null) return;
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        if (sess == null || sess.mid <= 0) {
+            input.setHint("登录后发送直播弹幕");
+        }
+        Runnable submit = () -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty()) return;
+            sendLiveDanmakuText(text, () -> input.setText(""));
+        };
+        send.setOnClickListener(v -> submit.run());
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                submit.run();
+                return true;
+            }
+            return false;
+        });
+        input.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) return;
+            BiliModels.AccountSession s = repo.getSavedSession();
+            if (s == null || s.mid <= 0) {
+                input.clearFocus();
+                Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                    if (ns != null && ns.mid > 0) {
+                        input.setHint("发一条友善的直播弹幕...");
+                        input.requestFocus();
+                    }
+                });
+            }
+        });
+    }
+
+    private void sendLiveDanmakuText(String text, Runnable onSent) {
+        if (liveRoomId <= 0 || text == null || text.trim().isEmpty()) return;
+        BiliModels.AccountSession sess = repo.getSavedSession();
+        if (sess == null || sess.mid <= 0) {
+            Toast.makeText(this, "请先登录后发送直播弹幕", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.AuthHubDialog.showPhoneTabletAuth(this, ns -> {
+                if (ns != null && ns.mid > 0) sendLiveDanmakuText(text, onSent);
+            });
+            return;
+        }
+        String msg = text.trim();
+        repo.sendLiveDanmaku(liveRoomId, msg, new BiliRepository.Callback<Boolean>() {
+            @Override
+            public void onSuccess(Boolean data) {
+                if (isFinishing() || isDestroyed()) return;
+                if (liveChatAdapter != null) {
+                    liveChatAdapter.addLocalMessage(sess.uname, msg);
+                    if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
+                }
+                if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
+                    danmakuView.addLocalDanmaku(msg, 1, 0xFB7299);
+                }
+                if (onSent != null) onSent.run();
+                Toast.makeText(TabletPlayerActivity.this, "直播弹幕已发送", Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(TabletPlayerActivity.this, "发送失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     private void openSendLiveDanmakuDialog() {
         if (liveRoomId <= 0) return;
         BiliModels.AccountSession sess = repo.getSavedSession();
@@ -1234,25 +1311,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("发送", (di, w) -> {
                     String text = input.getText().toString().trim();
-                    if (text.isEmpty()) return;
-                    repo.sendLiveDanmaku(liveRoomId, text, new BiliRepository.Callback<Boolean>() {
-                        @Override
-                        public void onSuccess(Boolean data) {
-                            if (isFinishing() || isDestroyed()) return;
-                            if (liveChatAdapter != null) {
-                                liveChatAdapter.addLocalMessage(sess.uname, text);
-                                if (rvLiveChat != null) rvLiveChat.scrollToPosition(Math.max(0, liveChatAdapter.getItemCount() - 1));
-                            }
-                            if (danmakuView != null && danmakuView.isDanmakuEnabled()) {
-                                danmakuView.addLocalDanmaku(text, 1, 0xFB7299);
-                            }
-                            Toast.makeText(TabletPlayerActivity.this, "直播弹幕已发送", Toast.LENGTH_SHORT).show();
-                        }
-                        @Override public void onError(String message) {
-                            if (isFinishing() || isDestroyed()) return;
-                            Toast.makeText(TabletPlayerActivity.this, "发送失败: " + message, Toast.LENGTH_SHORT).show();
-                        }
-                    });
+                    if (!text.isEmpty()) sendLiveDanmakuText(text, null);
                 })
                 .show();
     }

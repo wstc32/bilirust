@@ -639,6 +639,47 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="@color/cinema_divider" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="10dp">
+
+                        <EditText
+                            android:id="@+id/et_live_danmaku_input"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_search_pill"
+                            android:hint="发一条友善的直播弹幕..."
+                            android:imeOptions="actionSend"
+                            android:inputType="text"
+                            android:maxLength="30"
+                            android:maxLines="1"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:textColor="@color/cinema_text_primary"
+                            android:textColorHint="@color/cinema_text_tertiary"
+                            android:textSize="13.5sp" />
+
+                        <TextView
+                            android:id="@+id/btn_live_danmaku_send"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="14dp"
+                            android:paddingTop="10dp"
+                            android:paddingEnd="6dp"
+                            android:paddingBottom="10dp"
+                            android:text="发送"
+                            android:textColor="@color/bili_pink"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

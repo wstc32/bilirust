@@ -155,8 +155,14 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     public void onBindViewHolder(@NonNull Holder h, int position) {
         BiliModels.VideoCard card = items.get(position);
         h.title.setText(card.title != null ? card.title : "");
-        String owner = card.ownerName != null && !card.ownerName.isEmpty() ? card.ownerName : "UP主";
-        h.meta.setText(owner + " · " + FormatUtils.formatCount(card.view) + "次观看");
+        String owner = card.ownerName != null ? card.ownerName.trim() : "";
+        StringBuilder meta = new StringBuilder(owner);
+        if (card.view > 0) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(FormatUtils.formatCount(card.view)).append("次观看");
+        }
+        h.meta.setText(meta.toString());
+        h.meta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
 
         if (h.badge != null) {
             if (card.duration > 0) {
@@ -168,7 +174,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         }
 
         if (h.avatar != null) {
-            h.avatar.setText(owner.substring(0, 1));
+            h.avatar.setText(owner.isEmpty() ? "U" : owner.substring(0, 1));
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             bg.setColor(AVATAR_COLORS[Math.abs(owner.hashCode()) % AVATAR_COLORS.length]);
