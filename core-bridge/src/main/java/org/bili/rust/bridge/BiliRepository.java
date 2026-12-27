@@ -223,9 +223,16 @@ public final class BiliRepository {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetFavResources(mediaId, pn, ps))), cb);
     }
 
+    /** Video-only dynamic feed (TV grid keeps its existing behaviour). */
     public void getDynamicFeed(String offset, Callback<BiliModels.DynamicFeedPage> cb) {
+        getDynamicFeed(offset, false, cb);
+    }
+
+    /** Full mixed dynamic feed (图文/转发/专栏/直播/视频) for Phone & Tablet. */
+    public void getDynamicFeed(String offset, boolean allTypes, Callback<BiliModels.DynamicFeedPage> cb) {
         final String off = offset != null ? offset : "";
-        runAsync(() -> parseDynamicFeedPage((JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off))), cb);
+        runAsync(() -> parseDynamicFeedPage(
+                (JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off, allTypes))), cb);
     }
 
     public void getLiveRooms(int page, int pageSize, Callback<List<BiliModels.LiveRoomCard>> cb) {
@@ -403,20 +410,11 @@ public final class BiliRepository {
     }
 
     public void castSendCommand(String host, int port, BiliModels.CastCommand cmd, Callback<String> cb) {
-        runAsync(() -> {
-            JSONObject o = new JSONObject();
-            o.put("cmd", cmd.cmd);
-            o.put("bvid", cmd.bvid);
-            o.put("cid", cmd.cid);
-            o.put("title", cmd.title);
-            o.put("pos_ms", cmd.posMs);
-            o.put("qn", cmd.qn);
-            o.put("danmaku", cmd.danmaku);
-            o.put("speed", cmd.speed);
-            o.put("volume", cmd.volume);
-            o.put("pin", cmd.pin);
-            return unwrapData(BiliNative.nativeCastSendCommand(host, port, o.toString())).toString();
-        }, cb);
+        // Protocol struct is assembled in Rust (bili-jni/bili-cast); Java only
+        // forwards the typed fields the UI collected.
+        runAsync(() -> unwrapData(BiliNative.nativeCastSendCommand(host, port, cmd.cmd,
+                cmd.bvid, cmd.cid, cmd.title, cmd.posMs, cmd.qn, cmd.danmaku,
+                cmd.speed, cmd.volume, cmd.pin)).toString(), cb);
     }
 
     public void castSendDlna(String controlUrl, String mediaUrl, String title, Callback<Boolean> cb) {
@@ -437,6 +435,9 @@ public final class BiliRepository {
             st.durationMs = o.optLong("duration_ms", 0);
             st.danmakuEnabled = o.optBoolean("danmaku_enabled", true);
             st.qn = o.optInt("qn", 80);
+            st.speed = (float) o.optDouble("speed", 1.0);
+            st.volume = o.optInt("volume", -1);
+            st.live = o.optBoolean("live", false);
             return st;
         }, cb);
     }
@@ -469,20 +470,9 @@ public final class BiliRepository {
     }
 
     public void tvReceiverUpdateStatus(BiliModels.TvPlaybackStatus st) {
-        executor.execute(() -> {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("playing", st.playing);
-                o.put("bvid", st.bvid);
-                o.put("title", st.title);
-                o.put("pos_ms", st.posMs);
-                o.put("duration_ms", st.durationMs);
-                o.put("danmaku_enabled", st.danmakuEnabled);
-                o.put("qn", st.qn);
-                BiliNative.nativeTvReceiverUpdateStatus(o.toString());
-            } catch (Exception ignored) {
-            }
-        });
+        executor.execute(() -> BiliNative.nativeTvReceiverUpdateStatus(st.playing, st.bvid,
+                st.title, st.posMs, st.durationMs, st.danmakuEnabled, st.qn,
+                st.speed, st.volume, st.live));
     }
 
     public void refreshProfile(Callback<BiliModels.AccountSession> cb) {
@@ -790,7 +780,7 @@ public final class BiliRepository {
         return out;
     }
 
-    private static BiliModels.DynamicFeedPage parseDynamicFeedPage(JSONObject o) throws Exception {
+    static BiliModels.DynamicFeedPage parseDynamicFeedPage(JSONObject o) throws Exception {
         BiliModels.DynamicFeedPage page = new BiliModels.DynamicFeedPage();
         page.offset = o.optString("offset", "");
         page.hasMore = o.optBoolean("has_more", false);
@@ -798,7 +788,48 @@ public final class BiliRepository {
         if (arr != null) {
             page.items.addAll(parseVideoCards(arr));
         }
+        JSONArray dyn = o.optJSONArray("dynamics");
+        if (dyn != null) {
+            for (int i = 0; i < dyn.length(); i++) {
+                JSONObject d = dyn.optJSONObject(i);
+                if (d != null) page.dynamics.add(parseDynamicItem(d));
+            }
+        }
         return page;
+    }
+
+    private static BiliModels.DynamicItem parseDynamicItem(JSONObject o) throws Exception {
+        BiliModels.DynamicItem d = new BiliModels.DynamicItem();
+        d.idStr = o.optString("id_str", "");
+        d.kind = o.optString("kind", "");
+        d.authorName = o.optString("author_name", "");
+        d.authorMid = o.optLong("author_mid");
+        d.authorFace = o.optString("author_face", "");
+        d.pubTs = o.optLong("pub_ts");
+        d.pubTime = o.optString("pub_time", "");
+        d.text = o.optString("text", "");
+        d.title = o.optString("title", "");
+        JSONArray images = o.optJSONArray("images");
+        if (images != null) {
+            for (int i = 0; i < images.length(); i++) {
+                String src = images.optString(i, "");
+                if (!src.isEmpty()) d.images.add(src);
+            }
+        }
+        JSONObject video = o.optJSONObject("video");
+        if (video != null) {
+            JSONArray wrap = new JSONArray();
+            wrap.put(video);
+            List<BiliModels.VideoCard> cards = parseVideoCards(wrap);
+            if (!cards.isEmpty()) d.video = cards.get(0);
+        }
+        d.liveRoomId = o.optLong("live_room_id");
+        JSONObject forward = o.optJSONObject("forward");
+        if (forward != null) d.forward = parseDynamicItem(forward);
+        d.forwardCount = o.optLong("forward_count");
+        d.commentCount = o.optLong("comment_count");
+        d.likeCount = o.optLong("like_count");
+        return d;
     }
 
     private static List<BiliModels.LiveRoomCard> parseLiveRooms(JSONArray arr) throws Exception {

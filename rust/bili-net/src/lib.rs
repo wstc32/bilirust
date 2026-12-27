@@ -218,9 +218,36 @@ pub struct FavFolder {
     pub media_count: i64,
 }
 
+/// One entry of the followed-users dynamic feed (图文/视频/转发/专栏/直播推荐...).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DynamicItem {
+    pub id_str: String,
+    /// Lower-cased dynamic kind: av | draw | word | forward | article | live_rcmd | ...
+    pub kind: String,
+    pub author_name: String,
+    pub author_mid: i64,
+    pub author_face: String,
+    pub pub_ts: i64,
+    pub pub_time: String,
+    /// Post body text (module_dynamic.desc), may be empty for pure video posts.
+    pub text: String,
+    /// Article / live / common-card title when present.
+    pub title: String,
+    pub images: Vec<String>,
+    pub video: Option<VideoCard>,
+    pub live_room_id: i64,
+    pub forward: Option<Box<DynamicItem>>,
+    pub forward_count: i64,
+    pub comment_count: i64,
+    pub like_count: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DynamicFeedPage {
+    /// Video-only projection kept for the TV grid (type=video feed).
     pub items: Vec<VideoCard>,
+    /// Full mixed dynamic entries for Phone/Tablet (type=all feed).
+    pub dynamics: Vec<DynamicItem>,
     pub offset: String,
     pub has_more: bool,
 }
@@ -1253,10 +1280,21 @@ impl BiliClient {
         Ok(list)
     }
 
-    /// Fetch logged-in user's video dynamic feed (`type=video`).
-    pub async fn get_dynamic_feed(&self, offset: &str) -> Result<DynamicFeedPage, NetError> {
-        let mut url =
-            "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video".to_string();
+    /// Fetch the logged-in user's followed-users dynamic feed.
+    /// `all_types=true` asks the official feed for every dynamic kind
+    /// (`type=all`: 图文/转发/专栏/直播推荐/视频, Phone & Tablet);
+    /// `false` keeps the video-only feed (`type=video`, TV grid).
+    /// Requires the login cookie (unauthenticated requests return code -101);
+    /// pagination is the opaque `offset` cursor from the previous page.
+    pub async fn get_dynamic_feed(
+        &self,
+        offset: &str,
+        all_types: bool,
+    ) -> Result<DynamicFeedPage, NetError> {
+        let mut url = format!(
+            "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type={}",
+            if all_types { "all" } else { "video" }
+        );
         if !offset.trim().is_empty() {
             url.push_str("&offset=");
             url.push_str(&urlencoding::encode(offset.trim()));
@@ -2419,19 +2457,68 @@ fn parse_archive_card(v: &Value) -> Option<VideoCard> {
     if bvid.is_empty() {
         return None;
     }
+    // Two upstream shapes reach here:
+    // - dynamic/region archives: owner{name,mid,face} + stat{view,danmaku},
+    //   numeric aid/duration.
+    // - ranking/region fallback (dynamic/region currently answers -404):
+    //   author/mid/play/video_review, string aid, "mm:ss" duration string.
+    let owner_name = v["owner"]["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| v["author"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let owner_mid = {
+        let m = value_i64(&v["owner"]["mid"]);
+        if m > 0 { m } else { value_i64(&v["mid"]) }
+    };
+    let owner_face = v["owner"]["face"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| v["upic"].as_str())
+        .or_else(|| v["face"].as_str())
+        .unwrap_or("");
+    let duration = {
+        let d = value_i64(&v["duration"]);
+        if d > 0 {
+            d
+        } else {
+            parse_duration_str(v["duration"].as_str().unwrap_or("0:00"))
+        }
+    };
+    let view = {
+        let n = value_i64(&v["stat"]["view"]);
+        if n > 0 {
+            n
+        } else if let Some(s) = v["play"].as_str() {
+            parse_count_text(s)
+        } else {
+            value_i64(&v["play"])
+        }
+    };
+    let danmaku = {
+        let n = value_i64(&v["stat"]["danmaku"]);
+        if n > 0 { n } else { value_i64(&v["video_review"]) }
+    };
     Some(VideoCard {
         bvid,
-        aid: v["aid"].as_i64().unwrap_or(0),
-        cid: v["cid"].as_i64().unwrap_or(0),
-        title: v["title"].as_str().unwrap_or("").to_string(),
-        pic: normalize_url(v["pic"].as_str().unwrap_or("")),
-        owner_name: v["owner"]["name"].as_str().unwrap_or("").to_string(),
-        owner_mid: v["owner"]["mid"].as_i64().unwrap_or(0),
-        owner_face: normalize_url(v["owner"]["face"].as_str().unwrap_or("")),
-        duration: v["duration"].as_i64().unwrap_or(0),
-        view: v["stat"]["view"].as_i64().unwrap_or(0),
-        danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
-        pubdate: v["pubdate"].as_i64().unwrap_or(0),
+        aid: value_i64(&v["aid"]),
+        cid: value_i64(&v["cid"]),
+        title: strip_html_em(v["title"].as_str().unwrap_or("")),
+        pic: normalize_url(
+            v["pic"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| v["cover"].as_str())
+                .unwrap_or(""),
+        ),
+        owner_name,
+        owner_mid,
+        owner_face: normalize_url(owner_face),
+        duration,
+        view,
+        danmaku,
+        pubdate: value_i64(&v["pubdate"]),
     })
 }
 
@@ -2541,61 +2628,205 @@ fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
 }
 
 fn parse_count_text(s: &str) -> i64 {
-    let t = s.trim();
+    let cleaned = s.replace(',', "");
+    let t = cleaned.trim();
+    if t.is_empty() || t == "-" {
+        return 0;
+    }
     if let Some(num) = t.strip_suffix('万') {
         return (num.parse::<f64>().unwrap_or(0.0) * 10_000.0) as i64;
     }
     if let Some(num) = t.strip_suffix('亿') {
         return (num.parse::<f64>().unwrap_or(0.0) * 100_000_000.0) as i64;
     }
-    t.parse::<i64>().unwrap_or(0)
+    t.parse::<i64>()
+        .or_else(|_| t.parse::<f64>().map(|f| f as i64))
+        .unwrap_or(0)
+}
+
+fn value_i64(v: &Value) -> i64 {
+    v.as_i64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+        .or_else(|| v.as_f64().map(|f| f as i64))
+        .unwrap_or(0)
+}
+
+fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
+    let bvid = archive["bvid"].as_str()?.to_string();
+    if bvid.is_empty() {
+        return None;
+    }
+    Some(VideoCard {
+        bvid,
+        aid: value_i64(&archive["aid"]),
+        cid: 0,
+        title: archive["title"].as_str().unwrap_or("").to_string(),
+        pic: normalize_url(archive["cover"].as_str().unwrap_or("")),
+        owner_name: author["name"].as_str().unwrap_or("").to_string(),
+        owner_mid: value_i64(&author["mid"]),
+        owner_face: normalize_url(author["face"].as_str().unwrap_or("")),
+        duration: parse_duration_str(archive["duration_text"].as_str().unwrap_or("0:00")),
+        view: parse_count_text(archive["stat"]["play"].as_str().unwrap_or("0")),
+        danmaku: parse_count_text(archive["stat"]["danmaku"].as_str().unwrap_or("0")),
+        pubdate: value_i64(&author["pub_ts"]),
+    })
+}
+
+fn dynamic_desc_text(desc: &Value) -> String {
+    if let Some(t) = desc["text"].as_str() {
+        if !t.trim().is_empty() {
+            return t.to_string();
+        }
+    }
+    // Fall back to rich text nodes (emoji/topic/at nodes carry orig_text).
+    desc["rich_text_nodes"]
+        .as_array()
+        .map(|nodes| {
+            nodes
+                .iter()
+                .filter_map(|n| n["orig_text"].as_str().or_else(|| n["text"].as_str()))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default()
+}
+
+/// Parse one dynamic entry tolerantly: unknown/missing modules degrade to
+/// empty fields instead of dropping the whole entry. `depth` caps forwarding.
+fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
+    if !item.is_object() {
+        return None;
+    }
+    let modules = &item["modules"];
+    let author = &modules["module_author"];
+    let dynamic = &modules["module_dynamic"];
+    let major = &dynamic["major"];
+    let stat = &modules["module_stat"];
+
+    let mut text = dynamic_desc_text(&dynamic["desc"]);
+    let mut title = String::new();
+    let mut images: Vec<String> = Vec::new();
+    let mut video = None;
+    let mut live_room_id = 0i64;
+
+    if major["archive"].is_object() {
+        video = parse_dynamic_archive(&major["archive"], author);
+    }
+    if let Some(draw_items) = major["draw"]["items"].as_array() {
+        for img in draw_items {
+            if let Some(src) = img["src"].as_str().filter(|s| !s.is_empty()) {
+                images.push(normalize_url(src));
+            }
+        }
+    }
+    let article = &major["article"];
+    if article.is_object() {
+        title = article["title"].as_str().unwrap_or("").to_string();
+        if text.is_empty() {
+            text = article["desc"].as_str().unwrap_or("").to_string();
+        }
+        if let Some(covers) = article["covers"].as_array() {
+            for c in covers {
+                if let Some(src) = c.as_str().filter(|s| !s.is_empty()) {
+                    images.push(normalize_url(src));
+                }
+            }
+        }
+    }
+    // Live recommendation: major.live_rcmd.content is a JSON string.
+    if let Some(content) = major["live_rcmd"]["content"].as_str() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(content) {
+            let info = &parsed["live_play_info"];
+            live_room_id = value_i64(&info["room_id"]);
+            if title.is_empty() {
+                title = info["title"].as_str().unwrap_or("").to_string();
+            }
+            if let Some(cover) = info["cover"].as_str().filter(|s| !s.is_empty()) {
+                images.push(normalize_url(cover));
+            }
+        }
+    }
+    for key in ["common", "music", "pgc", "ugc_season", "courses"] {
+        let card = &major[key];
+        if card.is_object() {
+            if title.is_empty() {
+                title = card["title"].as_str().unwrap_or("").to_string();
+            }
+            if text.is_empty() {
+                text = card["desc"].as_str().unwrap_or("").to_string();
+            }
+            if images.is_empty() {
+                if let Some(cover) = card["cover"].as_str().filter(|s| !s.is_empty()) {
+                    images.push(normalize_url(cover));
+                }
+            }
+        }
+    }
+
+    let forward = if depth < 2 && item["orig"].is_object() {
+        parse_dynamic_item(&item["orig"], depth + 1).map(Box::new)
+    } else {
+        None
+    };
+
+    let raw_kind = item["type"].as_str().unwrap_or("");
+    let kind = if !raw_kind.is_empty() {
+        raw_kind
+            .strip_prefix("DYNAMIC_TYPE_")
+            .unwrap_or(raw_kind)
+            .to_lowercase()
+    } else if forward.is_some() {
+        "forward".to_string()
+    } else if video.is_some() {
+        "av".to_string()
+    } else if !images.is_empty() {
+        "draw".to_string()
+    } else {
+        "word".to_string()
+    };
+
+    let entry = DynamicItem {
+        id_str: item["id_str"].as_str().unwrap_or("").to_string(),
+        kind,
+        author_name: author["name"].as_str().unwrap_or("").to_string(),
+        author_mid: value_i64(&author["mid"]),
+        author_face: normalize_url(author["face"].as_str().unwrap_or("")),
+        pub_ts: value_i64(&author["pub_ts"]),
+        pub_time: author["pub_time"].as_str().unwrap_or("").to_string(),
+        text,
+        title,
+        images,
+        video,
+        live_room_id,
+        forward,
+        forward_count: value_i64(&stat["forward"]["count"]),
+        comment_count: value_i64(&stat["comment"]["count"]),
+        like_count: value_i64(&stat["like"]["count"]),
+    };
+    let has_content = !entry.text.is_empty()
+        || !entry.title.is_empty()
+        || !entry.images.is_empty()
+        || entry.video.is_some()
+        || entry.forward.is_some()
+        || entry.live_room_id > 0;
+    if has_content {
+        Some(entry)
+    } else {
+        None
+    }
 }
 
 fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
-    let items = json["data"]["items"]
+    let dynamics: Vec<DynamicItem> = json["data"]["items"]
         .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|item| {
-                    let archive = &item["modules"]["module_dynamic"]["major"]["archive"];
-                    let bvid = archive["bvid"].as_str()?.to_string();
-                    if bvid.is_empty() {
-                        return None;
-                    }
-                    let author = &item["modules"]["module_author"];
-                    let aid = archive["aid"]
-                        .as_str()
-                        .and_then(|s| s.parse::<i64>().ok())
-                        .or_else(|| archive["aid"].as_i64())
-                        .unwrap_or(0);
-                    Some(VideoCard {
-                        bvid,
-                        aid,
-                        cid: 0,
-                        title: archive["title"].as_str().unwrap_or("").to_string(),
-                        pic: normalize_url(archive["cover"].as_str().unwrap_or("")),
-                        owner_name: author["name"].as_str().unwrap_or("").to_string(),
-                        owner_mid: author["mid"].as_i64().unwrap_or(0),
-                        owner_face: normalize_url(author["face"].as_str().unwrap_or("")),
-                        duration: parse_duration_str(
-                            archive["duration_text"].as_str().unwrap_or("0:00"),
-                        ),
-                        view: parse_count_text(archive["stat"]["play"].as_str().unwrap_or("0")),
-                        danmaku: parse_count_text(
-                            archive["stat"]["danmaku"].as_str().unwrap_or("0"),
-                        ),
-                        pubdate: author["pub_ts"].as_i64().unwrap_or(0),
-                    })
-                })
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|item| parse_dynamic_item(item, 0)).collect())
         .unwrap_or_default();
-
+    let items: Vec<VideoCard> = dynamics.iter().filter_map(|d| d.video.clone()).collect();
     let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
     let has_more = json["data"]["has_more"].as_bool().unwrap_or(false) && !offset.is_empty();
-
     DynamicFeedPage {
         items,
+        dynamics,
         offset,
         has_more,
     }
@@ -3087,6 +3318,8 @@ mod tests {
         assert_eq!(feed.items.len(), 1);
         assert_eq!(feed.items[0].duration, 754);
         assert_eq!(feed.items[0].view, 15000);
+        assert_eq!(feed.dynamics.len(), 1);
+        assert_eq!(feed.dynamics[0].author_name, "UP主");
         assert!(feed.has_more);
         assert_eq!(feed.offset, "987654321");
 
@@ -3314,6 +3547,153 @@ mod tests {
             .await;
         client.set_incognito(true).await;
         assert!(!client.report_heartbeat(123, 456, 30).await.expect("incognito skip"));
+    }
+
+    #[test]
+    fn parse_dynamic_full_feed_draw_forward_word_article_live() {
+        let json = serde_json::json!({
+            "data": {
+                "has_more": true,
+                "offset": "cursor-2",
+                "items": [
+                    {
+                        "id_str": "1001",
+                        "type": "DYNAMIC_TYPE_DRAW",
+                        "modules": {
+                            "module_author": {"name": "画师", "mid": 11, "face": "//f.jpg", "pub_ts": 1710000000, "pub_time": "1小时前"},
+                            "module_dynamic": {
+                                "desc": {"text": "新图九宫格"},
+                                "major": {"type": "MAJOR_TYPE_DRAW", "draw": {"items": [
+                                    {"src": "//i1.jpg", "width": 100, "height": 100},
+                                    {"src": "http://i2.jpg", "width": 100, "height": 100}
+                                ]}}
+                            },
+                            "module_stat": {"forward": {"count": 3}, "comment": {"count": 45}, "like": {"count": 678}}
+                        }
+                    },
+                    {
+                        "id_str": "1002",
+                        "type": "DYNAMIC_TYPE_FORWARD",
+                        "modules": {
+                            "module_author": {"name": "转发者", "mid": 22, "face": "//g.jpg", "pub_ts": 1710001000},
+                            "module_dynamic": {"desc": {"text": "转一下"}},
+                            "module_stat": {"forward": {"count": 0}, "comment": {"count": 1}, "like": {"count": 2}}
+                        },
+                        "orig": {
+                            "id_str": "900",
+                            "type": "DYNAMIC_TYPE_AV",
+                            "modules": {
+                                "module_author": {"name": "原UP", "mid": 33, "face": "//h.jpg", "pub_ts": 1709990000},
+                                "module_dynamic": {"major": {"archive": {
+                                    "bvid": "BV1orig", "aid": "42", "title": "原视频",
+                                    "cover": "//c.jpg", "duration_text": "3:21",
+                                    "stat": {"play": "2万", "danmaku": "-"}
+                                }}}
+                            }
+                        }
+                    },
+                    {
+                        "id_str": "1003",
+                        "type": "DYNAMIC_TYPE_WORD",
+                        "modules": {
+                            "module_author": {"name": "碎碎念", "mid": 44, "face": "", "pub_ts": 1710002000},
+                            "module_dynamic": {"desc": {"rich_text_nodes": [
+                                {"orig_text": "今天"}, {"orig_text": "#话题#"}
+                            ]}}
+                        }
+                    },
+                    {
+                        "id_str": "1004",
+                        "type": "DYNAMIC_TYPE_ARTICLE",
+                        "modules": {
+                            "module_author": {"name": "专栏君", "mid": 55, "face": "//a.jpg", "pub_ts": 1710003000},
+                            "module_dynamic": {"major": {"article": {
+                                "title": "长文标题", "desc": "摘要",
+                                "covers": ["//cover.jpg"]
+                            }}}
+                        }
+                    },
+                    {
+                        "id_str": "1005",
+                        "type": "DYNAMIC_TYPE_LIVE_RCMD",
+                        "modules": {
+                            "module_author": {"name": "主播", "mid": 66, "face": "//l.jpg", "pub_ts": 1710004000},
+                            "module_dynamic": {"major": {"live_rcmd": {
+                                "content": "{\"live_play_info\":{\"room_id\":777,\"title\":\"开播啦\",\"cover\":\"//live.jpg\"}}"
+                            }}}
+                        }
+                    },
+                    {"id_str": "1006", "type": "DYNAMIC_TYPE_UNKNOWN_X", "modules": {}}
+                ]
+            }
+        });
+        let feed = parse_dynamic_feed_page(&json);
+        // Empty/unknown entry is dropped, the rest survive in order.
+        assert_eq!(feed.dynamics.len(), 5);
+        assert_eq!(feed.offset, "cursor-2");
+
+        let draw = &feed.dynamics[0];
+        assert_eq!(draw.kind, "draw");
+        assert_eq!(draw.author_name, "画师");
+        assert_eq!(draw.pub_time, "1小时前");
+        assert_eq!(draw.text, "新图九宫格");
+        assert_eq!(draw.images.len(), 2);
+        assert_eq!(draw.images[1], "https://i2.jpg");
+        assert_eq!(draw.forward_count, 3);
+        assert_eq!(draw.comment_count, 45);
+        assert_eq!(draw.like_count, 678);
+
+        let fwd = &feed.dynamics[1];
+        assert_eq!(fwd.kind, "forward");
+        let orig = fwd.forward.as_ref().expect("forward orig parsed");
+        assert_eq!(orig.author_name, "原UP");
+        let video = orig.video.as_ref().expect("orig archive parsed");
+        assert_eq!(video.bvid, "BV1orig");
+        assert_eq!(video.view, 20000);
+        assert_eq!(video.danmaku, 0);
+        // Forwarded videos do not leak into the TV video-only projection.
+        assert!(feed.items.is_empty());
+
+        assert_eq!(feed.dynamics[2].text, "今天#话题#");
+        assert_eq!(feed.dynamics[3].title, "长文标题");
+        assert_eq!(feed.dynamics[3].images.len(), 1);
+        assert_eq!(feed.dynamics[4].live_room_id, 777);
+        assert_eq!(feed.dynamics[4].title, "开播啦");
+    }
+
+    #[test]
+    fn parse_archive_card_ranking_region_shape() {
+        // Shape actually returned by x/web-interface/ranking/region today.
+        let v = serde_json::json!({
+            "aid": "114256632618805",
+            "bvid": "BV1B8ZJYTEPg",
+            "title": "现代修仙",
+            "play": 9417907,
+            "video_review": 4556,
+            "mid": 654552,
+            "author": "圆桌动漫",
+            "pic": "http://i2.hdslb.com/bfs/archive/x.jpg",
+            "duration": "49:20"
+        });
+        let card = parse_archive_card(&v).expect("ranking card");
+        assert_eq!(card.owner_name, "圆桌动漫");
+        assert_eq!(card.owner_mid, 654552);
+        assert_eq!(card.view, 9417907);
+        assert_eq!(card.danmaku, 4556);
+        assert_eq!(card.duration, 49 * 60 + 20);
+        assert_eq!(card.aid, 114256632618805);
+
+        // Original dynamic/region shape still parses.
+        let v2 = serde_json::json!({
+            "aid": 123, "bvid": "BV1region", "title": "分区视频", "pic": "//p.jpg",
+            "owner": {"name": "分区UP", "mid": 9, "face": "//face.jpg"},
+            "stat": {"view": 888, "danmaku": 7},
+            "duration": 61, "pubdate": 1710000000
+        });
+        let card2 = parse_archive_card(&v2).expect("region card");
+        assert_eq!(card2.owner_name, "分区UP");
+        assert_eq!(card2.view, 888);
+        assert_eq!(card2.duration, 61);
     }
 
     #[tokio::test]

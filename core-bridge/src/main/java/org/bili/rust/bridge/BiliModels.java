@@ -130,8 +130,31 @@ public final class BiliModels {
         public long mediaCount;
     }
 
+    /** One followed-users dynamic entry (图文/视频/转发/专栏/直播推荐). */
+    public static final class DynamicItem {
+        public String idStr = "";
+        public String kind = "";
+        public String authorName = "";
+        public long authorMid;
+        public String authorFace = "";
+        public long pubTs;
+        public String pubTime = "";
+        public String text = "";
+        public String title = "";
+        public final List<String> images = new ArrayList<>();
+        public VideoCard video;
+        public long liveRoomId;
+        public DynamicItem forward;
+        public long forwardCount;
+        public long commentCount;
+        public long likeCount;
+    }
+
     public static final class DynamicFeedPage {
+        /** Video-only projection (TV grid / type=video feed). */
         public final List<VideoCard> items = new ArrayList<>();
+        /** Full mixed entries (Phone/Tablet / type=all feed). */
+        public final List<DynamicItem> dynamics = new ArrayList<>();
         public String offset = "";
         public boolean hasMore;
     }
@@ -263,6 +286,10 @@ public final class BiliModels {
         public long durationMs;
         public boolean danmakuEnabled = true;
         public int qn = 80;
+        public float speed = 1.0f;
+        /** TV media volume percent 0..100, -1 when the TV build does not report it. */
+        public int volume = -1;
+        public boolean live;
     }
 
     public static final class UserCardInfo {

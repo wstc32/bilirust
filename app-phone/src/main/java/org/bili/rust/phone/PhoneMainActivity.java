@@ -29,6 +29,7 @@ import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 import org.bili.rust.ui.AuthHubDialog;
 import org.bili.rust.ui.DisplaySafeAreaHelper;
+import org.bili.rust.ui.DynamicFeedAdapter;
 import org.bili.rust.ui.ImageLoader;
 import org.bili.rust.ui.LiveRoomAdapter;
 import org.bili.rust.ui.RelationListDialog;
@@ -46,6 +47,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private BiliRepository repo;
     private VideoCardAdapter videoAdapter;
     private LiveRoomAdapter liveAdapter;
+    private DynamicFeedAdapter dynamicAdapter;
     private SwipeRefreshLayout swipeRefresh;
     private RecyclerView rvVideos;
     private View searchBar;
@@ -182,6 +184,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
 
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
+        dynamicAdapter = new DynamicFeedAdapter(this::openPlayer,
+                (roomId, title, uname) -> {
+                    BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
+                    room.roomId = roomId;
+                    room.title = title != null ? title : "";
+                    room.uname = uname != null ? uname : "";
+                    openLivePlayer(room);
+                },
+                item -> org.bili.rust.ui.UpSpaceDialog.show(
+                        this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
         applyResponsiveFeedLayout(null);
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -307,6 +319,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void showColumnPickerDialog(String tabKey, String tabLabel) {
+        if (tabKey != null && tabKey.endsWith("_dynamic")) {
+            Toast.makeText(this, "关注动态为图文单列流", Toast.LENGTH_SHORT).show();
+            return;
+        }
         UiPrefs prefs = UiPrefs.get(this);
         int cur = prefs.getTabColumns(tabKey);
         String[] labels = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
@@ -328,6 +344,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
         if (tvBrand != null) {
             tvBrand.setTextSize(widthDp < 320f ? 15f : 18f);
+        }
+        // Dynamic tab is a single-column mixed feed, not a video grid.
+        if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
+            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+            if (dynamicAdapter != null) rvVideos.setAdapter(dynamicAdapter);
+            return;
         }
         int customCols = UiPrefs.get(this).getTabColumns(currentTabGridKey());
         int cols = customCols > 0
@@ -721,6 +743,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         minePanel.setVisibility(View.GONE);
         chipStrip.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
+        applyResponsiveFeedLayout(cachedVideos);
         rvVideos.setAdapter(videoAdapter);
         loader.run();
     }
@@ -907,15 +930,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
             dynamicOffset = "";
             dynamicHasMore = true;
-            rvVideos.setAdapter(videoAdapter);
-            repo.getDynamicFeed("", new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+            rvVideos.setAdapter(dynamicAdapter);
+            repo.getDynamicFeed("", true, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
                     cachedVideos = data.items;
-                    videoAdapter.setItems(data.items);
+                    dynamicAdapter.setItems(data.dynamics);
+                    if (data.dynamics.isEmpty()) {
+                        Toast.makeText(PhoneMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
+                    }
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
@@ -958,14 +985,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 loadingMore = false;
                 return;
             }
-            repo.getDynamicFeed(dynamicOffset, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed(dynamicOffset, true, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
-                    videoAdapter.appendItems(data.items);
-                    cachedVideos = videoAdapter.snapshotItems();
+                    if (dynamicAdapter.appendItems(data.dynamics) == 0) dynamicHasMore = false;
                 }
                 @Override public void onError(String message) {
                     if (feedRequestGen == gen) loadingMore = false;
@@ -997,6 +1023,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         swipeRefresh.setVisibility(View.VISIBLE);
         rvVideos.setVisibility(View.VISIBLE);
         minePanel.setVisibility(View.GONE);
+        applyResponsiveFeedLayout(cachedVideos);
         rvVideos.setAdapter(videoAdapter);
         tvBrand.setText("搜索 · " + kw);
         if (kw.startsWith("BV") && kw.length() >= 10) {
@@ -1156,6 +1183,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (viewingMineSublist) {
             viewingMineSublist = false;
             updateTabVisibility();
+            applyResponsiveFeedLayout(cachedVideos);
+            if (currentTab == R.id.nav_dynamic) reloadCurrentTab();
             return;
         }
         super.onBackPressed();

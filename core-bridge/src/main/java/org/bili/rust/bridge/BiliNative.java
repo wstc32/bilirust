@@ -32,7 +32,7 @@ public final class BiliNative {
     public static native String nativeGetWatchLater();
     public static native String nativeGetFavFolders(long mid);
     public static native String nativeGetFavResources(long mediaId, int pn, int ps);
-    public static native String nativeGetDynamicFeed(String offset);
+    public static native String nativeGetDynamicFeed(String offset, boolean allTypes);
     public static native String nativeGetLiveRooms(int page, int pageSize);
     public static native String nativeGetLivePlayUrl(long roomId, int qn);
     public static native String nativeGetLiveRoomInfo(long roomId);
@@ -58,14 +58,18 @@ public final class BiliNative {
     public static native String nativeConfirmQrLogin(String qrInput);
 
     public static native String nativeCastDiscover(int timeoutMs);
-    public static native String nativeCastSendCommand(String host, int port, String cmdJson);
+    public static native String nativeCastSendCommand(String host, int port, String cmd,
+            String bvid, long cid, String title, long posMs, int qn, boolean danmaku,
+            float speed, int volume, String pin);
     public static native String nativeCastGetStatus(String host, int port);
     public static native String nativeCastSendDlna(String controlUrl, String mediaUrl, String title);
 
     public static native String nativeTvReceiverStart(String deviceName, String pin, int port);
     public static native String nativeTvReceiverStop();
     public static native String nativeTvReceiverPollCommand();
-    public static native String nativeTvReceiverUpdateStatus(String statusJson);
+    public static native String nativeTvReceiverUpdateStatus(boolean playing, String bvid,
+            String title, long posMs, long durationMs, boolean danmakuEnabled, int qn,
+            float speed, int volume, boolean live);
 
     public static native String nativeSearchVideosOrdered(String keyword, int page, String order);
     public static native String nativeGetHotSearch();

@@ -5,7 +5,7 @@ use bili_cast::{
 use bili_danmaku::DanmakuFilterConfig;
 use bili_net::{AccountSession, BiliClient};
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jlong, jstring};
+use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use once_cell::sync::OnceCell;
 use serde::Serialize;
@@ -332,9 +332,13 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicFeed
     mut env: JNIEnv,
     _class: JClass,
     offset: JString,
+    all_types: jboolean,
 ) -> jstring {
     let off = jstr_to_string(&mut env, offset);
-    match state().rt.block_on(state().client.get_dynamic_feed(&off)) {
+    match state()
+        .rt
+        .block_on(state().client.get_dynamic_feed(&off, all_types != 0))
+    {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
     }
@@ -678,18 +682,35 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastSendComman
     _class: JClass,
     host: JString,
     port: jint,
-    cmd_json: JString,
+    cmd: JString,
+    bvid: JString,
+    cid: jlong,
+    title: JString,
+    pos_ms: jlong,
+    qn: jint,
+    danmaku: jboolean,
+    speed: jfloat,
+    volume: jint,
+    pin: JString,
 ) -> jstring {
     let h = jstr_to_string(&mut env, host);
-    let raw = jstr_to_string(&mut env, cmd_json);
-    match serde_json::from_str::<CastCommand>(&raw) {
-        Ok(cmd) => match state()
-            .rt
-            .block_on(send_bilicast_command(&h, port as u16, &cmd))
-        {
-            Ok(resp) => ok_json(&mut env, &resp),
-            Err(e) => err_json(&mut env, e),
-        },
+    let command = CastCommand {
+        cmd: jstr_to_string(&mut env, cmd),
+        bvid: jstr_to_string(&mut env, bvid),
+        cid,
+        title: jstr_to_string(&mut env, title),
+        pos_ms,
+        qn,
+        danmaku: danmaku != 0,
+        speed,
+        volume,
+        pin: jstr_to_string(&mut env, pin),
+    };
+    match state()
+        .rt
+        .block_on(send_bilicast_command(&h, port as u16, &command))
+    {
+        Ok(resp) => ok_json(&mut env, &resp),
         Err(e) => err_json(&mut env, e),
     }
 }
@@ -772,16 +793,31 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverPoll
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverUpdateStatus(
     mut env: JNIEnv,
     _class: JClass,
-    status_json: JString,
+    playing: jboolean,
+    bvid: JString,
+    title: JString,
+    pos_ms: jlong,
+    duration_ms: jlong,
+    danmaku_enabled: jboolean,
+    qn: jint,
+    speed: jfloat,
+    volume: jint,
+    live: jboolean,
 ) -> jstring {
-    let raw = jstr_to_string(&mut env, status_json);
-    match serde_json::from_str::<TvPlaybackStatus>(&raw) {
-        Ok(st) => {
-            state().rt.block_on(state().tv_receiver.update_status(st));
-            ok_json(&mut env, &true)
-        }
-        Err(e) => err_json(&mut env, e),
-    }
+    let st = TvPlaybackStatus {
+        playing: playing != 0,
+        bvid: jstr_to_string(&mut env, bvid),
+        title: jstr_to_string(&mut env, title),
+        pos_ms,
+        duration_ms,
+        danmaku_enabled: danmaku_enabled != 0,
+        qn,
+        speed,
+        volume,
+        live: live != 0,
+    };
+    state().rt.block_on(state().tv_receiver.update_status(st));
+    ok_json(&mut env, &true)
 }
 
 #[no_mangle]

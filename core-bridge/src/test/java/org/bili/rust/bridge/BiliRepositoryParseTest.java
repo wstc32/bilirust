@@ -31,6 +31,33 @@ public final class BiliRepositoryParseTest {
     }
 
     @Test
+    public void parseDynamicFeedPage_parsesMixedDynamicsAndForward() throws Exception {
+        String raw = "{\"offset\":\"cur2\",\"has_more\":true,"
+                + "\"items\":[{\"bvid\":\"BV1x\",\"title\":\"v\",\"owner_name\":\"UP\",\"view\":10}],"
+                + "\"dynamics\":["
+                + "{\"id_str\":\"1\",\"kind\":\"draw\",\"author_name\":\"画师\",\"author_mid\":11,"
+                + "\"pub_time\":\"1小时前\",\"text\":\"新图\",\"images\":[\"https://i1.jpg\",\"https://i2.jpg\"],"
+                + "\"forward_count\":3,\"comment_count\":45,\"like_count\":678},"
+                + "{\"id_str\":\"2\",\"kind\":\"forward\",\"author_name\":\"转发者\",\"text\":\"转\","
+                + "\"forward\":{\"id_str\":\"9\",\"kind\":\"av\",\"author_name\":\"原UP\","
+                + "\"video\":{\"bvid\":\"BV1orig\",\"title\":\"原视频\",\"view\":20000}}}"
+                + "]}";
+        BiliModels.DynamicFeedPage page =
+                BiliRepository.parseDynamicFeedPage(new org.json.JSONObject(raw));
+        assertEquals("cur2", page.offset);
+        assertTrue(page.hasMore);
+        assertEquals(1, page.items.size());
+        assertEquals(2, page.dynamics.size());
+        BiliModels.DynamicItem draw = page.dynamics.get(0);
+        assertEquals("画师", draw.authorName);
+        assertEquals(2, draw.images.size());
+        assertEquals(678, draw.likeCount);
+        BiliModels.DynamicItem fwd = page.dynamics.get(1);
+        assertEquals("原UP", fwd.forward.authorName);
+        assertEquals("BV1orig", fwd.forward.video.bvid);
+    }
+
+    @Test
     public void parseDashArray_handlesNullSafely() throws Exception {
         List<BiliModels.DashTrack> out = new ArrayList<>();
         BiliRepository.parseDashArray(null, out);
