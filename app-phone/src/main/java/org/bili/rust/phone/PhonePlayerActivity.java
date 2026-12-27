@@ -93,6 +93,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private boolean isLandscapeFullscreen = false;
     private boolean isPortraitLive = false;
     private boolean isPortraitVideo = false;
+    // Portrait sticky mini player (#1): expanded/mini heights in px.
+    private int portraitExpandedHeightPx = 0;
+    private int portraitMiniHeightPx = 0;
+    private TextView stickyExpandChip;
     /** Last orientation requested from the system, to avoid redundant requests. */
     private int requestedOrientation = Integer.MIN_VALUE;
     private int currentLiveQn = 10000;
@@ -383,6 +387,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         btnExpandComments = findViewById(R.id.btn_expand_comments);
         commentPreviewHeader = findViewById(R.id.comment_preview_header);
         watchFeedScroll = findViewById(R.id.watch_feed_scroll);
+        setupPortraitSticky();
         btnSortHot = findViewById(R.id.btn_sort_hot);
         btnSortNew = findViewById(R.id.btn_sort_new);
         EmoteManager.getInstance().load(rootView, ok -> {
@@ -409,6 +414,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (cardCommentPreviewView != null) cardCommentPreviewView.setVisibility(View.GONE);
             if (rvRelated != null) rvRelated.setVisibility(View.GONE);
             if (liveChatPane != null) liveChatPane.setVisibility(View.VISIBLE);
+            View dockedComposer = findViewById(R.id.comment_composer);
+            if (dockedComposer != null) dockedComposer.setVisibility(View.GONE);
             liveChatAdapter = new org.bili.rust.ui.LiveChatAdapter();
             if (rvLiveChat != null) {
                 LinearLayoutManager lm = new LinearLayoutManager(this);
@@ -541,6 +548,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override public long getDurationMs() { return controller.getDuration(); }
             @Override public void onTempSpeedStart(float speed, boolean isFast) { controller.setSpeed(speed); }
             @Override public void onTempSpeedEnd() { controller.setSpeed(currentSpeed); }
+            @Override public void onPageScrollDrag(float dyPx) {
+                // Vertical drag on the portrait player scrolls the page;
+                // the scroll listener shrinks/restores the sticky player.
+                if (watchFeedScroll instanceof androidx.core.widget.NestedScrollView) {
+                    androidx.core.widget.NestedScrollView nsv =
+                            (androidx.core.widget.NestedScrollView) watchFeedScroll;
+                    nsv.scrollBy(0, Math.round(dyPx));
+                }
+            }
             @Override public void onLockedTap() {
                 if (btnLock != null) {
                     btnLock.setVisibility(View.VISIBLE);
@@ -1501,6 +1517,18 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
                     * (portrait ? 0.82f : 0.56f)));
             playerContainer.setAspectRatio((float) width / (float) height);
+            if (portrait && liveRoomId <= 0) {
+                int screenW = getResources().getDisplayMetrics().widthPixels;
+                int screenH = getResources().getDisplayMetrics().heightPixels;
+                portraitExpandedHeightPx = Math.min(
+                        Math.round(screenW * (float) height / Math.max(1, width)),
+                        (int) (screenH * 0.82f));
+                portraitMiniHeightPx = org.bili.rust.ui.PortraitStickyLogic.miniHeightPx(screenW);
+            } else {
+                portraitExpandedHeightPx = 0;
+                portraitMiniHeightPx = 0;
+            }
+            updatePortraitSticky(currentFeedScrollY());
         }
         if (portrait != isPortraitVideo) {
             isPortraitVideo = portrait;
@@ -2055,6 +2083,85 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
     }
 
+
+    private int currentFeedScrollY() {
+        return watchFeedScroll != null ? watchFeedScroll.getScrollY() : 0;
+    }
+
+    /**
+     * Portrait sticky mini player: the player sits outside the page scroll,
+     * so it is inherently pinned; page scrollY drives its height from the
+     * expanded portrait height down to a 16:9 mini height, revealing
+     * related videos + comments below. Scrolling back to top (or tapping
+     * the 展开 chip, which smooth-scrolls to top) restores it smoothly.
+     * Single tap still toggles controls, double-tap centre still pauses —
+     * the chip is the only expand affordance, so nothing conflicts.
+     * Landscape video and live one-screen layout never enter this mode.
+     */
+    private void setupPortraitSticky() {
+        if (watchFeedScroll instanceof androidx.core.widget.NestedScrollView) {
+            androidx.core.widget.NestedScrollView nsv =
+                    (androidx.core.widget.NestedScrollView) watchFeedScroll;
+            nsv.setOnScrollChangeListener(
+                    (androidx.core.widget.NestedScrollView.OnScrollChangeListener)
+                            (v, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                                    updatePortraitSticky(scrollY));
+        }
+        if (playerContainer != null && stickyExpandChip == null) {
+            float d = getResources().getDisplayMetrics().density;
+            stickyExpandChip = new TextView(this);
+            stickyExpandChip.setText("展开");
+            stickyExpandChip.setTextColor(0xFFFFFFFF);
+            stickyExpandChip.setTextSize(12.5f);
+            stickyExpandChip.setTypeface(null, android.graphics.Typeface.BOLD);
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+            bg.setColor(0x99000000);
+            bg.setCornerRadius(999f);
+            stickyExpandChip.setBackground(bg);
+            stickyExpandChip.setPadding((int) (14 * d), (int) (8 * d),
+                    (int) (14 * d), (int) (8 * d));
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.BOTTOM | android.view.Gravity.END);
+            lp.setMarginEnd((int) (12 * d));
+            lp.bottomMargin = (int) (48 * d);
+            stickyExpandChip.setLayoutParams(lp);
+            stickyExpandChip.setVisibility(View.GONE);
+            stickyExpandChip.setContentDescription("展开竖屏播放器");
+            stickyExpandChip.setOnClickListener(v -> {
+                if (watchFeedScroll instanceof androidx.core.widget.NestedScrollView) {
+                    ((androidx.core.widget.NestedScrollView) watchFeedScroll)
+                            .smoothScrollTo(0, 0);
+                }
+            });
+            playerContainer.addView(stickyExpandChip);
+        }
+    }
+
+    private void updatePortraitSticky(int scrollY) {
+        if (playerContainer == null) return;
+        boolean active = isPortraitVideo && liveRoomId <= 0
+                && !fullscreenActive && !isLandscapeFullscreen
+                && portraitExpandedHeightPx > portraitMiniHeightPx
+                && portraitMiniHeightPx > 0;
+        if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(active);
+        if (!active) {
+            playerContainer.setFixedHeightPx(0);
+            if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
+            return;
+        }
+        int height = org.bili.rust.ui.PortraitStickyLogic.heightForScroll(
+                scrollY, portraitExpandedHeightPx, portraitMiniHeightPx);
+        playerContainer.setFixedHeightPx(height);
+        boolean mini = org.bili.rust.ui.PortraitStickyLogic.isMini(
+                scrollY, portraitExpandedHeightPx, portraitMiniHeightPx);
+        if (stickyExpandChip != null) {
+            stickyExpandChip.setVisibility(mini ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void applyOrientationLayout() {
         if (rootView == null || playerContainer == null || belowPlayerContainer == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
@@ -2069,6 +2176,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (showFullscreen) {
+            if (playerContainer != null) playerContainer.setFixedHeightPx(0);
+            if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
+            if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(false);
             if (statusBarSpacer != null) statusBarSpacer.setVisibility(View.GONE);
             belowPlayerContainer.setVisibility(View.GONE);
             playerContainer.setFullBleed(true);
@@ -2107,6 +2217,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
             rootView.setPadding(safeLeft, 0, safeRight, safeBottom);
             btnFullscreen.setText("全屏");
+            updatePortraitSticky(currentFeedScrollY());
             if (ctrl != null) {
                 ctrl.show(WindowInsetsCompat.Type.systemBars());
                 ctrl.setAppearanceLightStatusBars(false);

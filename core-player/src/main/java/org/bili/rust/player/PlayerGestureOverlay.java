@@ -43,9 +43,15 @@ public final class PlayerGestureOverlay extends FrameLayout {
         void onTempSpeedStart(float speed, boolean isFast);
         void onTempSpeedEnd();
         default void onLockedTap() {}
+        /**
+         * Vertical page-scroll drag (portrait sticky mini player): dyPx > 0
+         * means scroll the page up (finger moving up). Only fired when
+         * page-scroll mode is enabled; horizontal seek is unaffected.
+         */
+        default void onPageScrollDrag(float dyPx) {}
     }
 
-    private enum DragMode { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME, MULTI_TOUCH }
+    private enum DragMode { NONE, HORIZONTAL_SEEK, LEFT_BRIGHTNESS, RIGHT_VOLUME, MULTI_TOUCH, PAGE_SCROLL }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Callbacks callbacks;
@@ -57,6 +63,17 @@ public final class PlayerGestureOverlay extends FrameLayout {
     private boolean horizontalSeekEnabled = true;
     private boolean brightnessVolumeEnabled = true;
     private boolean locked = false;
+    private boolean pageScrollEnabled = false;
+    private float lastTouchY = 0f;
+
+    /**
+     * Portrait sticky mode: vertical drags belong to the page scroll
+     * (shrink to mini player) instead of brightness/volume; horizontal
+     * seek, taps and pinch keep their existing behaviour.
+     */
+    public void setPageScrollEnabled(boolean enabled) {
+        this.pageScrollEnabled = enabled;
+    }
     private boolean careMode = false;
     private View controllerHostView;
 
@@ -345,6 +362,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
                 downY = event.getY();
+                lastTouchY = event.getY();
                 dragMode = DragMode.NONE;
                 trackingRotation = false;
                 if (callbacks != null) {
@@ -371,12 +389,19 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 if (dragMode == DragMode.NONE) {
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.25f && horizontalSeekEnabled) {
                         dragMode = DragMode.HORIZONTAL_SEEK;
+                    } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.25f && pageScrollEnabled) {
+                        dragMode = DragMode.PAGE_SCROLL;
+                        lastTouchY = event.getY();
                     } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.25f && brightnessVolumeEnabled) {
                         dragMode = (downX < getWidth() * 0.5f) ? DragMode.LEFT_BRIGHTNESS : DragMode.RIGHT_VOLUME;
                     }
                 }
 
-                if (dragMode == DragMode.HORIZONTAL_SEEK && callbacks != null) {
+                if (dragMode == DragMode.PAGE_SCROLL && callbacks != null) {
+                    float step = lastTouchY - event.getY();
+                    lastTouchY = event.getY();
+                    if (step != 0f) callbacks.onPageScrollDrag(step);
+                } else if (dragMode == DragMode.HORIZONTAL_SEEK && callbacks != null) {
                     float ratio = dx / Math.max(1f, getWidth());
                     long deltaMs = (long) (ratio * 90_000L);
                     long dur = callbacks.getDurationMs();

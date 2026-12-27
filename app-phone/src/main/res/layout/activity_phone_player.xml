@@ -31,10 +31,13 @@
             app:surface_type="surface_view"
             app:use_controller="true" />
 
+        <!-- Danmaku layer never intercepts touches/scroll -->
         <org.bili.rust.player.DanmakuOverlayView
             android:id="@+id/danmaku_view"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false" />
 
         <org.bili.rust.player.DanmakuHeatmapView
             android:id="@+id/heatmap_view"
@@ -557,64 +560,7 @@
                         android:textSize="12sp"
                         android:visibility="gone" />
 
-                    <!-- Inline comment composer docked at the bottom of the comment section (YouTube style, no dialog) -->
-                    <LinearLayout
-                        android:id="@+id/comment_composer"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
 
-                        <EditText
-                            android:id="@+id/et_reply_input"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_search_pill"
-                            android:hint="发一条友善的评论..."
-                            android:importantForAutofill="no"
-                            android:inputType="textMultiLine"
-                            android:maxLines="4"
-                            android:minHeight="40dp"
-                            android:paddingStart="16dp"
-                            android:paddingTop="9dp"
-                            android:paddingEnd="16dp"
-                            android:paddingBottom="9dp"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textColorHint="@color/cinema_text_secondary"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:id="@+id/btn_reply_image"
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="添加图片"
-                            android:gravity="center"
-                            android:text="🖼"
-                            android:textSize="17sp" />
-
-                        <ImageView
-                            android:id="@+id/btn_reply_emote"
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
-                            android:layout_marginStart="4dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="表情"
-                            android:padding="7dp"
-                            android:src="@drawable/ic_reply_emote" />
-
-                        <ImageView
-                            android:id="@+id/btn_reply_send"
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="发送"
-                            android:padding="7dp"
-                            android:src="@drawable/ic_reply_send"
-                            android:visibility="gone" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- YouTube-Style Full-Bleed Related Recommended Videos Feed Below -->
@@ -623,10 +569,74 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:nestedScrollingEnabled="false"
-                    android:paddingBottom="18dp" />
+                    android:paddingBottom="84dp" />
 
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
+
+            <!-- Comment composer docked to the very bottom (only gesture-bar inset below it;
+                 related videos scroll underneath, never a blank strip under the composer) -->
+            <LinearLayout
+                android:id="@+id/comment_composer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@color/yt_surface_root"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="4dp">
+
+                <EditText
+                    android:id="@+id/et_reply_input"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_search_pill"
+                    android:hint="发一条友善的评论..."
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:maxLines="4"
+                    android:minHeight="40dp"
+                    android:paddingStart="16dp"
+                    android:paddingTop="9dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="9dp"
+                    android:textColor="@color/cinema_text_primary"
+                    android:textColorHint="@color/cinema_text_secondary"
+                    android:textSize="13sp" />
+
+                <ImageView
+                    android:id="@+id/btn_reply_image"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="添加图片"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_reply_image" />
+
+                <ImageView
+                    android:id="@+id/btn_reply_emote"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="4dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="表情"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_reply_emote" />
+
+                <ImageView
+                    android:id="@+id/btn_reply_send"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="发送"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_reply_send"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <!-- Dedicated PiliPlus-Style Live Room Chat & Danmaku Panel (Live Mode Only) -->
             <LinearLayout

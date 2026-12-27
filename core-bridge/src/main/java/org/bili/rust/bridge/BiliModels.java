@@ -19,6 +19,8 @@ public final class BiliModels {
         public long view;
         public long danmaku;
         public long pubdate;
+        /** Manuscript labels from Rust （付费/充电专属/直播回放/合集...); empty = none. */
+        public final java.util.List<String> labels = new ArrayList<>();
     }
 
     public static final class VideoPage {
@@ -171,12 +173,62 @@ public final class BiliModels {
         public int commentType = 17;
         public String title = "";
         public final List<String> images = new ArrayList<>();
+        public final List<DynamicImage> imageMetas = new ArrayList<>();
+        /** text_only|text_image|image_only|article|video|live|forward (Rust). */
+        public String bodyKind = "";
         public VideoCard video;
         public long liveRoomId;
+        /** 1=live, 0=ended (filtered in Rust feed), -1=unknown. */
+        public int liveStatus = -1;
+        public final java.util.List<String> labels = new ArrayList<>();
         public DynamicItem forward;
         public long forwardCount;
         public long commentCount;
         public long likeCount;
+        public boolean isArticle;
+        public long articleId;
+        public String articleSummary = "";
+        public String articleCover = "";
+        public long articleView;
+    }
+
+    public static final class ArticleNode {
+        /** paragraph|heading|image|quote */
+        public String kind = "paragraph";
+        public String text = "";
+        public String url = "";
+        public int level;
+    }
+
+    public static final class ArticleDetail {
+        public long id;
+        public String title = "";
+        public String summary = "";
+        public String cover = "";
+        public String authorName = "";
+        public long authorMid;
+        public String authorFace = "";
+        public long view;
+        public long reply;
+        public long like;
+        public final List<ArticleNode> nodes = new ArrayList<>();
+    }
+
+    public static final class DynamicImage {
+        public String url = "";
+        public int width;
+        public int height;
+        public boolean isLong() { return width > 0 && height > width * 5 / 2; }
+    }
+
+    /** Top-strip UP （最常访问/最新未读） from Rust up_list parsing. */
+    public static final class DynamicUp {
+        public long mid;
+        public String name = "";
+        public String face = "";
+        public boolean hasUpdate;
+        public int liveStatus = -1;
+        public long liveRoomId;
     }
 
     public static final class DynamicFeedPage {
@@ -184,6 +236,7 @@ public final class BiliModels {
         public final List<VideoCard> items = new ArrayList<>();
         /** Full mixed entries (Phone/Tablet / type=all feed). */
         public final List<DynamicItem> dynamics = new ArrayList<>();
+        public final List<DynamicUp> upList = new ArrayList<>();
         public String offset = "";
         public boolean hasMore;
     }

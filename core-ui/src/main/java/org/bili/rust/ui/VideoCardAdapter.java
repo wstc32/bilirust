@@ -173,6 +173,15 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             }
         }
 
+        if (h.labels != null) {
+            if (card.labels != null && !card.labels.isEmpty()) {
+                h.labels.setVisibility(View.VISIBLE);
+                h.labels.setText(String.join(" · ", card.labels));
+            } else {
+                h.labels.setVisibility(View.GONE);
+            }
+        }
+
         if (h.avatar != null) {
             h.avatar.setText(owner.isEmpty() ? "U" : owner.substring(0, 1));
             GradientDrawable bg = new GradientDrawable();
@@ -225,6 +234,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         final TextView title;
         final TextView meta;
         final TextView badge;
+        final TextView labels;
         final TextView avatar;
         final ImageView ivAvatar;
 
@@ -234,6 +244,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             title = itemView.findViewById(R.id.tv_title);
             meta = itemView.findViewById(R.id.tv_meta);
             badge = itemView.findViewById(R.id.tv_badge);
+            labels = itemView.findViewById(R.id.tv_labels);
             avatar = itemView.findViewById(R.id.tv_avatar);
             ivAvatar = itemView.findViewById(R.id.iv_avatar);
         }

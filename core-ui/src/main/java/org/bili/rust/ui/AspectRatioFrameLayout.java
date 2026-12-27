@@ -15,6 +15,7 @@ public final class AspectRatioFrameLayout extends FrameLayout {
     private boolean fullBleed = false;
     private float aspectRatio = 16f / 9f;
     private int maxHeightPx = 0;
+    private int fixedHeightPx = 0;
 
     public AspectRatioFrameLayout(@NonNull Context context) {
         super(context);
@@ -51,6 +52,19 @@ public final class AspectRatioFrameLayout extends FrameLayout {
         }
     }
 
+    /** Sticky mini-player height override; 0 = aspect-ratio height. */
+    public void setFixedHeightPx(int fixedHeightPx) {
+        int clamped = Math.max(0, fixedHeightPx);
+        if (this.fixedHeightPx != clamped) {
+            this.fixedHeightPx = clamped;
+            requestLayout();
+        }
+    }
+
+    public int getFixedHeightPx() {
+        return fixedHeightPx;
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         if (fullBleed) {
@@ -58,7 +72,9 @@ public final class AspectRatioFrameLayout extends FrameLayout {
             return;
         }
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = Math.round(width / Math.max(0.4f, aspectRatio));
+        int height = fixedHeightPx > 0
+                ? fixedHeightPx
+                : Math.round(width / Math.max(0.4f, aspectRatio));
         if (maxHeightPx > 0 && height > maxHeightPx) {
             height = maxHeightPx;
         }

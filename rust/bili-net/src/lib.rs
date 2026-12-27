@@ -98,6 +98,10 @@ pub struct VideoCard {
     pub view: i64,
     pub danmaku: i64,
     pub pubdate: i64,
+    /// Official-style manuscript labels （付费稿件/充电专属/直播回放/合集/badge text...).
+    /// Empty = no label, UI must not reserve space.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -276,12 +280,91 @@ pub struct DynamicItem {
     /// Article / live / common-card title when present.
     pub title: String,
     pub images: Vec<String>,
+    /// Same images with dimensions (long-image cropping / aspect layout).
+    #[serde(default)]
+    pub image_metas: Vec<DynamicImage>,
+    /// text_only | text_image | image_only | article | video | live | forward
+    #[serde(default)]
+    pub body_kind: String,
     pub video: Option<VideoCard>,
     pub live_room_id: i64,
+    /// Live status for live dynamics: 1=live, 0=ended, -1=unknown (kept).
+    #[serde(default = "default_live_status")]
+    pub live_status: i32,
+    /// Manuscript labels mirrored from the embedded archive (see VideoCard).
+    #[serde(default)]
+    pub labels: Vec<String>,
     pub forward: Option<Box<DynamicItem>>,
     pub forward_count: i64,
     pub comment_count: i64,
     pub like_count: i64,
+    /// 专栏 (article) distinction: never render as 图文.
+    #[serde(default)]
+    pub is_article: bool,
+    #[serde(default)]
+    pub article_id: i64,
+    #[serde(default)]
+    pub article_summary: String,
+    #[serde(default)]
+    pub article_cover: String,
+    #[serde(default)]
+    pub article_view: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArticleNode {
+    /// paragraph | heading | image | quote
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub url: String,
+    /// Heading level 1..3, 0 otherwise.
+    #[serde(default)]
+    pub level: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArticleDetail {
+    pub id: i64,
+    pub title: String,
+    pub summary: String,
+    pub cover: String,
+    pub author_name: String,
+    pub author_mid: i64,
+    pub author_face: String,
+    pub view: i64,
+    pub reply: i64,
+    pub like: i64,
+    /// Parsed body nodes; empty = body unavailable (UI degrades honestly).
+    #[serde(default)]
+    pub nodes: Vec<ArticleNode>,
+}
+
+fn default_live_status() -> i32 { -1 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DynamicImage {
+    pub url: String,
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+}
+
+/// One entry of the dynamic page top strip （最常访问/最新未读 UP 主）.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DynamicUp {
+    pub mid: i64,
+    pub name: String,
+    pub face: String,
+    #[serde(default)]
+    pub has_update: bool,
+    /// 1=live, 0=not live, -1=unknown.
+    #[serde(default = "default_live_status")]
+    pub live_status: i32,
+    #[serde(default)]
+    pub live_room_id: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -290,6 +373,9 @@ pub struct DynamicFeedPage {
     pub items: Vec<VideoCard>,
     /// Full mixed dynamic entries for Phone/Tablet (type=all feed).
     pub dynamics: Vec<DynamicItem>,
+    /// Top-strip UPs from data.up_list; empty when the API omits it.
+    #[serde(default)]
+    pub up_list: Vec<DynamicUp>,
     pub offset: String,
     pub has_more: bool,
 }
@@ -1438,6 +1524,20 @@ impl BiliClient {
         check_api_code(&json)?;
         parse_dynamic_item(&json["data"]["item"], 0)
             .ok_or_else(|| NetError::Invalid("dynamic detail parse failed".into()))
+    }
+
+    /// Fetch a 专栏 article body (x/article/view). Body HTML is parsed in
+    /// Rust into nodes; Java only renders. Empty nodes = degrade to
+    /// summary+cover+comments in the UI, never fake a reader page.
+    pub async fn get_article_detail(&self, id: i64) -> Result<ArticleDetail, NetError> {
+        if id <= 0 {
+            return Err(NetError::Invalid("article id is empty".into()));
+        }
+        let url = format!("https://api.bilibili.com/x/article/view?id={}", id);
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        Ok(parse_article_detail(&json, id))
     }
 
     /// Fetch popular live streaming rooms (WBI-signed getListByArea with get_user_recommend fallback).
@@ -2683,6 +2783,7 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
         view: v["stat"]["view"].as_i64().unwrap_or(0),
         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2753,6 +2854,7 @@ fn parse_archive_card(v: &Value) -> Option<VideoCard> {
         view,
         danmaku,
         pubdate: value_i64(&v["pubdate"]),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2774,6 +2876,7 @@ fn parse_search_card(v: &Value) -> Option<VideoCard> {
         view: v["play"].as_i64().unwrap_or(0),
         danmaku: v["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2927,6 +3030,7 @@ fn parse_history_card(v: &Value) -> Option<VideoCard> {
         view: 0,
         danmaku: 0,
         pubdate: v["view_at"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2948,6 +3052,7 @@ fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
         view: v["cnt_info"]["play"].as_i64().unwrap_or(0),
         danmaku: v["cnt_info"]["danmaku"].as_i64().unwrap_or(0),
         pubdate: v["pubtime"].as_i64().unwrap_or(0),
+        labels: extract_video_labels(v),
     })
 }
 
@@ -2975,6 +3080,70 @@ fn value_i64(v: &Value) -> i64 {
         .unwrap_or(0)
 }
 
+
+/// Extract official manuscript labels from a video/archive JSON object.
+/// Only explicit fields are used (no guessing from titles):
+/// - badge / label objects or strings ("充电专属", "直播回放", "付费", ...)
+/// - labels/tags arrays of strings or {text|name}
+/// - rights.ugc_pay / rights.pay / is_ugc_pay => 付费稿件
+/// - charge.is_charge / is_charge_exclusive => 充电专属
+/// - ugc_season / season presence => 合集
+/// - is_live_replay / live_replay => 直播回放
+fn extract_video_labels(v: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |t: &str| {
+        let t = t.trim();
+        if !t.is_empty() && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    };
+    for key in ["badge", "label"] {
+        let b = &v[key];
+        if let Some(t) = b.as_str() { push(t); }
+        if let Some(t) = b["text"].as_str() { push(t); }
+        if let Some(t) = b["name"].as_str() { push(t); }
+    }
+    for key in ["labels", "tags", "badges"] {
+        if let Some(arr) = v[key].as_array() {
+            for item in arr {
+                if let Some(t) = item.as_str() { push(t); }
+                if let Some(t) = item["text"].as_str() { push(t); }
+                if let Some(t) = item["name"].as_str() { push(t); }
+            }
+        }
+    }
+    let rights = &v["rights"];
+    let truthy = |x: &Value| x.as_bool().unwrap_or(false) || value_i64(x) > 0;
+    if truthy(&rights["ugc_pay"]) || truthy(&rights["pay"]) || truthy(&v["is_ugc_pay"]) {
+        push("付费稿件");
+    }
+    if truthy(&v["charge"]["is_charge"]) || truthy(&v["is_charge_exclusive"])
+        || truthy(&rights["charge_exclusive"]) {
+        push("充电专属");
+    }
+    if truthy(&v["is_live_replay"]) || truthy(&v["live_replay"]) {
+        push("直播回放");
+    }
+    if v["ugc_season"].is_object() || v["season"].is_object()
+        || value_i64(&v["ugc_season"]["id"]) > 0 {
+        push("合集");
+    }
+    out
+}
+
+/// Live status from a live_rcmd payload: 1=live, 0=ended, -1=unknown.
+fn live_status_of(info: &Value, root: &Value) -> i32 {
+    for cand in [&info["live_status"], &info["status"], &root["live_status"], &root["status"]] {
+        if cand.is_number() || cand.is_string() {
+            return if value_i64(cand) > 0 { 1 } else { 0 };
+        }
+        if let Some(b) = cand.as_bool() {
+            return if b { 1 } else { 0 };
+        }
+    }
+    -1
+}
+
 fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
     let bvid = archive["bvid"].as_str()?.to_string();
     if bvid.is_empty() {
@@ -2993,6 +3162,7 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
         view: parse_count_text(archive["stat"]["play"].as_str().unwrap_or("0")),
         danmaku: parse_count_text(archive["stat"]["danmaku"].as_str().unwrap_or("0")),
         pubdate: value_i64(&author["pub_ts"]),
+        labels: extract_video_labels(archive),
     })
 }
 
@@ -3075,8 +3245,18 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         .join("");
     let mut title = String::new();
     let mut images: Vec<String> = Vec::new();
+    let mut image_metas: Vec<DynamicImage> = Vec::new();
+    let mut push_image = |url: String, w: i64, h: i64,
+                          images: &mut Vec<String>, metas: &mut Vec<DynamicImage>| {
+        if url.is_empty() || images.iter().any(|x| x == &url) {
+            return;
+        }
+        images.push(url.clone());
+        metas.push(DynamicImage { url, width: w as i32, height: h as i32 });
+    };
     let mut video = None;
     let mut live_room_id = 0i64;
+    let mut live_status = -1i32;
 
     if major["archive"].is_object() {
         video = parse_dynamic_archive(&major["archive"], author);
@@ -3084,7 +3264,8 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     if let Some(draw_items) = major["draw"]["items"].as_array() {
         for img in draw_items {
             if let Some(src) = img["src"].as_str().filter(|s| !s.is_empty()) {
-                images.push(original_image_url(src));
+                push_image(original_image_url(src), value_i64(&img["width"]),
+                           value_i64(&img["height"]), &mut images, &mut image_metas);
             }
         }
     }
@@ -3110,21 +3291,37 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if let Some(pics) = opus["pics"].as_array() {
             for pic in pics {
                 if let Some(src) = pic["url"].as_str().filter(|s| !s.is_empty()) {
-                    images.push(original_image_url(src));
+                    push_image(original_image_url(src), value_i64(&pic["width"]),
+                               value_i64(&pic["height"]), &mut images, &mut image_metas);
                 }
             }
         }
     }
     let article = &major["article"];
+    let mut article_id = 0i64;
+    let mut article_summary = String::new();
+    let mut article_cover = String::new();
+    let mut article_view = 0i64;
     if article.is_object() {
         title = article["title"].as_str().unwrap_or("").to_string();
-        if text.is_empty() {
-            text = article["desc"].as_str().unwrap_or("").to_string();
+        article_id = value_i64(&article["id"]);
+        article_summary = article["desc"].as_str().unwrap_or("").to_string();
+        article_view = {
+            let n = value_i64(&article["stat"]["view"]);
+            if n > 0 { n } else if let Some(t) = article["view"].as_str() {
+                parse_count_text(t)
+            } else { value_i64(&article["view"]) }
+        };
+        if let Some(c) = article["covers"].as_array().and_then(|a| a.first()).and_then(|c| c.as_str()) {
+            article_cover = normalize_url(c);
         }
+        // Article body text is the summary, kept separate from 图文 text.
+        text = String::new();
+        segments = Vec::new();
         if let Some(covers) = article["covers"].as_array() {
             for c in covers {
                 if let Some(src) = c.as_str().filter(|s| !s.is_empty()) {
-                    images.push(normalize_url(src));
+                    push_image(normalize_url(src), 0, 0, &mut images, &mut image_metas);
                 }
             }
         }
@@ -3134,11 +3331,12 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         if let Ok(parsed) = serde_json::from_str::<Value>(content) {
             let info = &parsed["live_play_info"];
             live_room_id = value_i64(&info["room_id"]);
+            live_status = live_status_of(info, &parsed);
             if title.is_empty() {
                 title = info["title"].as_str().unwrap_or("").to_string();
             }
             if let Some(cover) = info["cover"].as_str().filter(|s| !s.is_empty()) {
-                images.push(normalize_url(cover));
+                push_image(normalize_url(cover), 0, 0, &mut images, &mut image_metas);
             }
         }
     }
@@ -3153,12 +3351,17 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             }
             if images.is_empty() {
                 if let Some(cover) = card["cover"].as_str().filter(|s| !s.is_empty()) {
-                    images.push(normalize_url(cover));
+                    push_image(normalize_url(cover), 0, 0, &mut images, &mut image_metas);
                 }
             }
         }
     }
 
+    if live_status < 0 {
+        let st = live_status_of(author, item);
+        if st >= 0 && live_room_id > 0 { live_status = st; }
+    }
+    let labels = video.as_ref().map(|v| v.labels.clone()).unwrap_or_default();
     let forward = if depth < 2 && item["orig"].is_object() {
         parse_dynamic_item(&item["orig"], depth + 1).map(Box::new)
     } else {
@@ -3197,6 +3400,28 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             value_i64(&article["id"]),
         )
     };
+    // 图文双端去重: title repeated as body (or vice versa) renders once.
+    if !title.trim().is_empty() && text.trim() == title.trim() {
+        text = String::new();
+        segments = Vec::new();
+    }
+    let body_kind = if article.is_object() {
+        "article"
+    } else if video.is_some() {
+        "video"
+    } else if live_room_id > 0 {
+        "live"
+    } else if forward.is_some() && text.is_empty() && images.is_empty() {
+        "forward"
+    } else if !text.trim().is_empty() && !images.is_empty() {
+        "text_image"
+    } else if !images.is_empty() {
+        "image_only"
+    } else {
+        "text_only"
+    }
+    .to_string();
+    let is_article = article.is_object() || kind == "article";
     let entry = DynamicItem {
         id_str: item["id_str"].as_str().unwrap_or("").to_string(),
         kind,
@@ -3211,14 +3436,24 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         comment_type,
         title,
         images,
+        image_metas,
+        body_kind,
         video,
         live_room_id,
+        live_status,
+        labels,
         forward,
         forward_count: value_i64(&stat["forward"]["count"]),
         comment_count: value_i64(&stat["comment"]["count"]),
         like_count: value_i64(&stat["like"]["count"]),
+        is_article,
+        article_id,
+        article_summary,
+        article_cover,
+        article_view,
     };
-    let has_content = !entry.text.is_empty()
+    let has_content = entry.is_article
+        || !entry.text.is_empty()
         || !entry.title.is_empty()
         || !entry.images.is_empty()
         || entry.video.is_some()
@@ -3243,10 +3478,157 @@ fn dynamic_comment_target(kind: &str, id_str: &str, video_aid: i64, article_id: 
     (oid, 17)
 }
 
+
+fn html_unescape(s: &str) -> String {
+    s.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    html_unescape(&out).trim().to_string()
+}
+
+/// Parse article body HTML into paragraph/heading/image/quote nodes.
+fn parse_article_nodes(html: &str) -> Vec<ArticleNode> {
+    let mut nodes = Vec::new();
+    let lower = html.to_lowercase();
+    let mut pos = 0usize;
+    while pos < html.len() {
+        let Some(rel) = lower[pos..].find('<') else { break };
+        let start = pos + rel;
+        let Some(end_rel) = html[start..].find('>') else { break };
+        let tag = lower[start + 1..start + end_rel].trim().to_string();
+        let tag_name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let after = start + end_rel + 1;
+        if tag_name == "img" {
+            let raw = &html[start..after];
+            for attr in ["data-src=\"", "src=\""] {
+                if let Some(i) = raw.find(attr) {
+                    let rest = &raw[i + attr.len()..];
+                    if let Some(j) = rest.find('"') {
+                        let url = normalize_url(&rest[..j]);
+                        if !url.is_empty() {
+                            nodes.push(ArticleNode {
+                                kind: "image".into(), url, ..Default::default()
+                            });
+                        }
+                    }
+                    break;
+                }
+            }
+            pos = after;
+            continue;
+        }
+        let (kind, level) = match tag_name.as_str() {
+            "h1" => ("heading", 1),
+            "h2" => ("heading", 2),
+            "h3" | "h4" => ("heading", 3),
+            "blockquote" => ("quote", 0),
+            "p" | "li" => ("paragraph", 0),
+            _ => { pos = after; continue; }
+        };
+        if tag.starts_with('/') {
+            pos = after;
+            continue;
+        }
+        let close = format!("</{}>", tag_name);
+        let inner_end = lower[after..].find(&close).map(|i| after + i).unwrap_or(html.len());
+        let inner = &html[after..inner_end];
+        // Images nested inside a paragraph still become image nodes.
+        if inner.to_lowercase().contains("<img") {
+            nodes.extend(parse_article_nodes(inner));
+        }
+        let text = strip_tags(inner);
+        if !text.is_empty() {
+            nodes.push(ArticleNode {
+                kind: kind.into(), text, level, ..Default::default()
+            });
+        }
+        pos = if inner_end < html.len() { inner_end + close.len() } else { html.len() };
+    }
+    nodes
+}
+
+fn parse_article_detail(json: &Value, fallback_id: i64) -> ArticleDetail {
+    let d = &json["data"];
+    let cover = d["banner_url"].as_str().filter(|s| !s.is_empty())
+        .or_else(|| d["image_urls"].as_array()
+            .and_then(|a| a.first()).and_then(|c| c.as_str()))
+        .unwrap_or("");
+    ArticleDetail {
+        id: {
+            let n = value_i64(&d["id"]);
+            if n > 0 { n } else { fallback_id }
+        },
+        title: d["title"].as_str().unwrap_or("").to_string(),
+        summary: d["summary"].as_str().unwrap_or("").to_string(),
+        cover: normalize_url(cover),
+        author_name: d["author"]["name"].as_str().unwrap_or("").to_string(),
+        author_mid: value_i64(&d["author"]["mid"]),
+        author_face: normalize_url(d["author"]["face"].as_str().unwrap_or("")),
+        view: value_i64(&d["stats"]["view"]),
+        reply: value_i64(&d["stats"]["reply"]),
+        like: value_i64(&d["stats"]["like"]),
+        nodes: parse_article_nodes(d["content"].as_str().unwrap_or("")),
+    }
+}
+
+fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
+    let up = &json["data"]["up_list"];
+    let arr = up["items"].as_array().or_else(|| up.as_array());
+    let Some(arr) = arr else { return Vec::new() };
+    arr.iter()
+        .filter_map(|u| {
+            let mid = value_i64(&u["mid"]);
+            if mid <= 0 {
+                return None;
+            }
+            let live_room_id = {
+                let r = value_i64(&u["room_id"]);
+                if r > 0 { r } else { value_i64(&u["live_room_id"]) }
+            };
+            let mut live_status = live_status_of(u, u);
+            if live_status < 0 && u["is_live"].is_boolean() {
+                live_status = if u["is_live"].as_bool().unwrap_or(false) { 1 } else { 0 };
+            }
+            Some(DynamicUp {
+                mid,
+                name: u["uname"].as_str().or_else(|| u["name"].as_str()).unwrap_or("").to_string(),
+                face: normalize_url(u["face"].as_str().unwrap_or("")),
+                has_update: u["has_update"].as_bool().unwrap_or(false)
+                    || value_i64(&u["update_num"]) > 0,
+                live_status,
+                live_room_id,
+            })
+        })
+        .collect()
+}
+
 fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     let dynamics: Vec<DynamicItem> = json["data"]["items"]
         .as_array()
-        .map(|arr| arr.iter().filter_map(|item| parse_dynamic_item(item, 0)).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| parse_dynamic_item(item, 0))
+                // Ended live dynamics vanish on refresh, like the official
+                // feed. Unknown status (-1) is kept: never hide on a guess.
+                .filter(|d| !(d.live_room_id > 0 && d.live_status == 0))
+                .collect()
+        })
         .unwrap_or_default();
     let items: Vec<VideoCard> = dynamics.iter().filter_map(|d| d.video.clone()).collect();
     let offset = json["data"]["offset"].as_str().unwrap_or("").to_string();
@@ -3254,6 +3636,7 @@ fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
     DynamicFeedPage {
         items,
         dynamics,
+        up_list: parse_dynamic_up_list(json),
         offset,
         has_more,
     }
@@ -3580,6 +3963,7 @@ fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
                             .unwrap_or_else(|| parse_count_text(v["play"].as_str().unwrap_or("0"))),
                         danmaku: v["video_review"].as_i64().unwrap_or(0),
                         pubdate: v["created"].as_i64().unwrap_or(0),
+                        labels: extract_video_labels(v),
                     })
                 })
                 .collect()
@@ -3610,6 +3994,7 @@ fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> 
                         view: v["stat"]["view"].as_i64().unwrap_or(0),
                         danmaku: v["stat"]["danmaku"].as_i64().unwrap_or(0),
                         pubdate: v["pubdate"].as_i64().or_else(|| v["ctime"].as_i64()).unwrap_or(0),
+                        labels: extract_video_labels(v),
                     })
                 })
                 .collect()
@@ -3796,6 +4181,174 @@ mod tests {
         assert!(info.is_hls);
         assert_eq!(info.play_url, "https://d1.bilivideo.com/live-bvc/123/index.m3u8?expires=1");
         assert_eq!(info.backup_urls.len(), 1);
+    }
+
+
+    #[test]
+    fn ended_live_dynamic_is_filtered_live_and_unknown_kept() {
+        let mk = |status: Option<i64>, room: i64| {
+            let info = match status {
+                Some(st) => serde_json::json!({"room_id": room, "title": "t", "live_status": st}),
+                None => serde_json::json!({"room_id": room, "title": "t"}),
+            };
+            serde_json::json!({
+                "id_str": room.to_string(), "type": "DYNAMIC_TYPE_LIVE_RCMD",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"major": {"live_rcmd": {
+                        "content": serde_json::json!({"live_play_info": info}).to_string()
+                    }}}
+                }
+            })
+        };
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "",
+            "items": [mk(Some(0), 11), mk(Some(1), 22), mk(None, 33)]
+        }}));
+        let rooms: Vec<i64> = feed.dynamics.iter().map(|d| d.live_room_id).collect();
+        assert_eq!(rooms, vec![22, 33], "ended live filtered, live+unknown kept");
+        assert_eq!(feed.dynamics[0].live_status, 1);
+        assert_eq!(feed.dynamics[1].live_status, -1);
+    }
+
+    #[test]
+    fn video_labels_from_badge_rights_charge_season_replay() {
+        let v = serde_json::json!({
+            "badge": {"text": "充电专属"},
+            "rights": {"ugc_pay": 1},
+            "ugc_season": {"id": 9},
+            "is_live_replay": true
+        });
+        let labels = extract_video_labels(&v);
+        assert!(labels.contains(&"充电专属".to_string()));
+        assert!(labels.contains(&"付费稿件".to_string()));
+        assert!(labels.contains(&"合集".to_string()));
+        assert!(labels.contains(&"直播回放".to_string()));
+        assert!(extract_video_labels(&serde_json::json!({"title": "x"})).is_empty());
+        // dynamic archive carries labels through to the item
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "1", "type": "DYNAMIC_TYPE_AV",
+                "modules": {
+                    "module_author": {"name": "UP", "mid": 1},
+                    "module_dynamic": {"major": {"archive": {
+                        "bvid": "BV1xx411c7mD", "title": "t",
+                        "badge": {"text": "付费稿件"}
+                    }}}
+                }
+            }]
+        }}));
+        assert_eq!(feed.dynamics[0].labels, vec!["付费稿件".to_string()]);
+        assert_eq!(feed.items[0].labels, vec!["付费稿件".to_string()]);
+    }
+
+
+    #[test]
+    fn dynamic_up_list_parses_live_and_update() {
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [],
+            "up_list": {"items": [
+                {"mid": 1, "uname": "甲", "face": "//a.jpg", "has_update": true,
+                 "live_status": 1, "room_id": 555},
+                {"mid": 2, "name": "乙", "face": "//b.jpg"},
+                {"mid": 0, "uname": "skip"}
+            ]}
+        }}));
+        assert_eq!(feed.up_list.len(), 2);
+        assert_eq!(feed.up_list[0].name, "甲");
+        assert!(feed.up_list[0].has_update);
+        assert_eq!(feed.up_list[0].live_status, 1);
+        assert_eq!(feed.up_list[0].live_room_id, 555);
+        assert_eq!(feed.up_list[1].live_status, -1);
+    }
+
+    #[test]
+    fn opus_body_kinds_text_image_dedupe() {
+        let mk = |desc: &str, pics: serde_json::Value| serde_json::json!({
+            "id_str": "9", "type": "DYNAMIC_TYPE_DRAW",
+            "modules": {
+                "module_author": {"name": "UP", "mid": 1},
+                "module_dynamic": {
+                    "desc": {"text": desc},
+                    "major": {"opus": {
+                        "title": "标题",
+                        "summary": {"text": desc},
+                        "pics": pics
+                    }}
+                }
+            }
+        });
+        let one = |items: Vec<serde_json::Value>| {
+            parse_dynamic_feed_page(&serde_json::json!({"data": {
+                "has_more": false, "offset": "", "items": items}})).dynamics
+        };
+        // pure text
+        let d = one(vec![mk("正文文字", serde_json::json!([]))]);
+        assert_eq!(d[0].body_kind, "text_only");
+        assert_eq!(d[0].text, "正文文字");
+        // text + single (long) image, summary duplicates desc -> shown once
+        let d = one(vec![mk("正文文字", serde_json::json!([
+            {"url": "//p1.jpg", "width": 800, "height": 2400}]))]);
+        assert_eq!(d[0].body_kind, "text_image");
+        assert_eq!(d[0].text, "正文文字");
+        assert_eq!(d[0].image_metas[0].height, 2400);
+        // text + multi image, duplicate pic deduped
+        let d = one(vec![mk("正文", serde_json::json!([
+            {"url": "//p1.jpg", "width": 100, "height": 100},
+            {"url": "//p1.jpg", "width": 100, "height": 100},
+            {"url": "//p2.jpg", "width": 100, "height": 100}]))]);
+        assert_eq!(d[0].images.len(), 2);
+        assert_eq!(d[0].body_kind, "text_image");
+        // image only
+        let d = one(vec![mk("", serde_json::json!([
+            {"url": "//p1.jpg", "width": 100, "height": 100}]))]);
+        assert_eq!(d[0].body_kind, "image_only");
+        assert!(d[0].text.is_empty());
+        // body == title renders once (title kept, body cleared)
+        let d = one(vec![mk("标题", serde_json::json!([]))]);
+        assert_eq!(d[0].title, "标题");
+        assert!(d[0].text.is_empty());
+    }
+
+
+    #[test]
+    fn article_dynamic_distinguished_and_detail_nodes_parse() {
+        let feed = parse_dynamic_feed_page(&serde_json::json!({"data": {
+            "has_more": false, "offset": "", "items": [{
+                "id_str": "7", "type": "DYNAMIC_TYPE_ARTICLE",
+                "modules": {
+                    "module_author": {"name": "专栏君", "mid": 5},
+                    "module_dynamic": {"major": {"article": {
+                        "id": 12345, "title": "长文", "desc": "摘要文字",
+                        "covers": ["//cover.jpg"], "stat": {"view": 6789}
+                    }}}
+                }
+            }]
+        }}));
+        let d = &feed.dynamics[0];
+        assert!(d.is_article);
+        assert_eq!(d.article_id, 12345);
+        assert_eq!(d.article_summary, "摘要文字");
+        assert_eq!(d.article_view, 6789);
+        assert_eq!(d.body_kind, "article");
+        assert!(d.text.is_empty(), "article summary must not render as 图文 body");
+
+        let detail = parse_article_detail(&serde_json::json!({"data": {
+            "id": 12345, "title": "长文", "summary": "摘要",
+            "banner_url": "//banner.jpg",
+            "author": {"name": "专栏君", "mid": 5, "face": "//f.jpg"},
+            "stats": {"view": 100, "reply": 3, "like": 9},
+            "content": "<h2>小节</h2><p>第一段&amp;内容</p><p><img data-src=\"//img1.jpg\"></p><blockquote>引用</blockquote><p>第二段</p>"
+        }}), 0);
+        assert_eq!(detail.view, 100);
+        let kinds: Vec<&str> = detail.nodes.iter().map(|n| n.kind.as_str()).collect();
+        assert_eq!(kinds, vec!["heading", "paragraph", "image", "quote", "paragraph"]);
+        assert_eq!(detail.nodes[1].text, "第一段&内容");
+        assert_eq!(detail.nodes[2].url, "https://img1.jpg");
+        // No body -> empty nodes (honest degradation, no fake reader)
+        let empty = parse_article_detail(&serde_json::json!({"data": {"title": "t"}}), 42);
+        assert!(empty.nodes.is_empty());
+        assert_eq!(empty.id, 42);
     }
 
     #[tokio::test]
