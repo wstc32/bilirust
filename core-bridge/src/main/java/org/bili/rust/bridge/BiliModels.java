@@ -175,6 +175,22 @@ public final class BiliModels {
         public long liveStatus;
     }
 
+    /** One private-message bubble. */
+    public static final class PrivateMessage {
+        public long seqno;
+        public long senderUid;
+        public String senderName = "";
+        public String senderFace = "";
+        public long msgType;
+        public String text = "";
+        public String imageUrl = "";
+        public String bvid = "";
+        public String uri = "";
+        public long timestamp;
+        public boolean isSelf;
+        public boolean recalled;
+    }
+
     public static final class FavFolder {
         public long id;
         public long fid;
@@ -448,6 +464,7 @@ public final class BiliModels {
         public String sign = "";
         public int attribute;
         public long officialType = -1;
+        public long mtime;
     }
 
     public static final class HotSearchItem {
@@ -462,6 +479,7 @@ public final class BiliModels {
         public long at;
         public long like;
         public long sysMsg;
+        public long chat;
         public long total;
     }
 }

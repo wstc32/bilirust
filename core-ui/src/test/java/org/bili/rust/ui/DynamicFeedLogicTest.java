@@ -100,6 +100,24 @@ public final class DynamicFeedLogicTest {
     }
 
     @Test
+    public void feedTabsServerTypeAndUpFilter() {
+        assertEquals("all", DynamicFeedLogic.serverTypeForTab("all"));
+        assertEquals("video", DynamicFeedLogic.serverTypeForTab("video"));
+        assertEquals("pgc", DynamicFeedLogic.serverTypeForTab("pgc"));
+        assertEquals("article", DynamicFeedLogic.serverTypeForTab("article"));
+        // UP tab has no server type: fetch all, filter PGC client-side.
+        assertEquals("all", DynamicFeedLogic.serverTypeForTab("up"));
+        BiliModels.DynamicItem pgc = new BiliModels.DynamicItem();
+        pgc.kind = "pgc";
+        BiliModels.DynamicItem draw = new BiliModels.DynamicItem();
+        draw.kind = "draw";
+        assertFalse(DynamicFeedLogic.matchesTab(pgc, "up"));
+        assertTrue(DynamicFeedLogic.matchesTab(draw, "up"));
+        assertTrue(DynamicFeedLogic.matchesTab(pgc, "all"));
+        assertTrue(DynamicFeedLogic.matchesTab(pgc, "pgc"));
+    }
+
+    @Test
     public void topicKeywordStripsHashes() {
         assertEquals("日常", DynamicFeedLogic.topicKeyword("#日常#"));
         assertEquals("日常", DynamicFeedLogic.topicKeyword("日常"));

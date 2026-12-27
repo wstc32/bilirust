@@ -6,9 +6,9 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:orientation="vertical"
-    android:paddingStart="0dp"
+    android:paddingStart="6dp"
     android:paddingTop="0dp"
-    android:paddingEnd="0dp"
+    android:paddingEnd="6dp"
     android:paddingBottom="8dp">
 
     <androidx.cardview.widget.CardView
@@ -46,14 +46,16 @@
 
         <TextView
             android:id="@+id/tv_cover_stats"
+            android:gravity="center"
+            android:includeFontPadding="false"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
             android:layout_margin="6dp"
             android:background="@drawable/bg_duration_badge"
-            android:paddingStart="0dp"
+            android:paddingStart="6dp"
             android:paddingTop="2dp"
-            android:paddingEnd="0dp"
+            android:paddingEnd="6dp"
             android:paddingBottom="2dp"
             android:textColor="@color/overlay_text_white"
             android:shadowColor="#AA000000"
@@ -66,21 +68,23 @@
 
             <TextView
                 android:id="@+id/tv_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
                 android:layout_margin="6dp"
                 android:background="@drawable/bg_duration_badge"
-                android:paddingStart="0dp"
+                android:paddingStart="6dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="0dp"
+                android:paddingEnd="6dp"
                 android:paddingBottom="2dp"
                 android:textColor="@color/overlay_text_white"
             android:shadowColor="#AA000000"
             android:shadowDx="0"
             android:shadowDy="1"
             android:shadowRadius="3"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </org.bili.rust.ui.AspectRatioFrameLayout>
     </androidx.cardview.widget.CardView>
@@ -103,7 +107,7 @@
                 android:background="@drawable/bg_circle_avatar"
                 android:gravity="center"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <ImageView
@@ -127,6 +131,7 @@
                 android:ellipsize="end"
                 android:lineSpacingMultiplier="1.12"
                 android:maxLines="2"
+                android:minLines="2"
                 android:textColor="@color/cinema_text_primary"
                 android:textSize="13.5sp"
                 android:textStyle="bold" />
@@ -142,8 +147,9 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
                 android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:textColor="@color/cinema_text_secondary"
                 android:textSize="11.5sp" />

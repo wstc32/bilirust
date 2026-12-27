@@ -1,6 +1,8 @@
 package org.bili.rust.ui;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -97,7 +99,7 @@ public final class IconHelper {
                 sb.append("￼");
                 Drawable d = icon(ctx, (Integer) part, tintColor, sizeDp);
                 if (d != null) {
-                    sb.setSpan(new ImageSpan(d, ImageSpan.ALIGN_BASELINE),
+                    sb.setSpan(new CenteredImageSpan(d),
                             start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
             } else if (part != null) {
@@ -105,6 +107,44 @@ public final class IconHelper {
             }
         }
         return sb;
+    }
+
+    /**
+     * ImageSpan centred on the text line. ALIGN_BASELINE puts the icon's
+     * bottom on the baseline, so stat icons floated above the digits and
+     * every cover overlay looked skewed; this centres icon and text.
+     */
+    private static final class CenteredImageSpan extends ImageSpan {
+        CenteredImageSpan(Drawable d) {
+            super(d, ALIGN_BASELINE);
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end,
+                           Paint.FontMetricsInt fm) {
+            Drawable d = getDrawable();
+            if (fm != null) {
+                Paint.FontMetricsInt pfm = paint.getFontMetricsInt();
+                fm.ascent = pfm.ascent;
+                fm.descent = pfm.descent;
+                fm.top = pfm.top;
+                fm.bottom = pfm.bottom;
+            }
+            return d.getBounds().width();
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, Paint paint) {
+            Drawable d = getDrawable();
+            Paint.FontMetricsInt fm = paint.getFontMetricsInt();
+            int textCenter = y + (fm.ascent + fm.descent) / 2;
+            int iconHeight = d.getBounds().height();
+            canvas.save();
+            canvas.translate(x, textCenter - iconHeight / 2f);
+            d.draw(canvas);
+            canvas.restore();
+        }
     }
 
     /**

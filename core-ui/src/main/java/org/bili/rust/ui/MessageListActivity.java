@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Message sub-list page: 回复与@ / 收到喜欢 / 系统通知, full-bleed rows. */
+/** Message sub-list page: 回复与@ / 收到喜欢 / 新增粉丝 / 系统通知. */
 public final class MessageListActivity extends AppCompatActivity {
     private static MessageCenterActivity.OnOpenVideo pendingOpen;
 
@@ -46,7 +46,8 @@ public final class MessageListActivity extends AppCompatActivity {
         String kind = getIntent().getStringExtra("kind");
         if (kind == null) kind = "reply_at";
         String titleText = "like".equals(kind) ? "收到喜欢"
-                : "sys".equals(kind) ? "系统通知" : "回复与@";
+                : "sys".equals(kind) ? "系统通知"
+                : "fans".equals(kind) ? "新增粉丝" : "回复与@";
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

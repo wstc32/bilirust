@@ -364,12 +364,13 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicFeed
     mut env: JNIEnv,
     _class: JClass,
     offset: JString,
-    all_types: jboolean,
+    feed_type: JString,
 ) -> jstring {
     let off = jstr_to_string(&mut env, offset);
+    let feed_type = jstr_to_string(&mut env, feed_type);
     match state()
         .rt
-        .block_on(state().client.get_dynamic_feed(&off, all_types != 0))
+        .block_on(state().client.get_dynamic_feed(&off, &feed_type))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -651,6 +652,43 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed
     let k = jstr_to_string(&mut env, kind);
     match state().rt.block_on(state().client.get_message_feed(&k)) {
         Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSessionMsgs(
+    mut env: JNIEnv,
+    _class: JClass,
+    talker_id: jlong,
+    session_type: jlong,
+    end_seqno: jlong,
+) -> jstring {
+    match state().rt.block_on(
+        state()
+            .client
+            .get_session_msgs(talker_id, session_type, end_seqno),
+    ) {
+        Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendPrivateMessage(
+    mut env: JNIEnv,
+    _class: JClass,
+    receiver_id: jlong,
+    receiver_type: jlong,
+    text: JString,
+) -> jstring {
+    let msg = jstr_to_string(&mut env, text);
+    match state().rt.block_on(
+        state()
+            .client
+            .send_private_message(receiver_id, receiver_type, &msg),
+    ) {
+        Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
 }
@@ -1179,6 +1217,60 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeUploadReplyIma
         .block_on(state().client.upload_reply_image(data, &name, &mime))
     {
         Ok(pic) => ok_json(&mut env, &pic),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePublishDynamic(
+    mut env: JNIEnv,
+    _class: JClass,
+    title: JString,
+    text: JString,
+    pics_json: JString,
+    close_comment: jboolean,
+    only_fans: jboolean,
+    timer_pub_time: i64,
+    vote_id: i64,
+    vote_title: JString,
+    at_json: JString,
+) -> jstring {
+    let title = jstr_to_string(&mut env, title);
+    let text = jstr_to_string(&mut env, text);
+    let pics_json = jstr_to_string(&mut env, pics_json);
+    let vote_title = jstr_to_string(&mut env, vote_title);
+    let at_json = jstr_to_string(&mut env, at_json);
+    match state().rt.block_on(state().client.publish_dynamic(
+        &title,
+        &text,
+        &pics_json,
+        close_comment != 0,
+        only_fans != 0,
+        timer_pub_time,
+        vote_id,
+        &vote_title,
+        &at_json,
+    )) {
+        Ok(dyn_id) => ok_json(&mut env, &dyn_id),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCreateVote(
+    mut env: JNIEnv,
+    _class: JClass,
+    title: JString,
+    options_json: JString,
+) -> jstring {
+    let title = jstr_to_string(&mut env, title);
+    let options_json = jstr_to_string(&mut env, options_json);
+    let options: Vec<String> = serde_json::from_str(&options_json).unwrap_or_default();
+    match state()
+        .rt
+        .block_on(state().client.create_vote(&title, &options))
+    {
+        Ok(vote_id) => ok_json(&mut env, &vote_id),
         Err(e) => err_json(&mut env, e),
     }
 }

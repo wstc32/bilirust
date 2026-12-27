@@ -70,7 +70,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private int livePage = 1;
     private String dynamicOffset = "";
     private boolean dynamicHasMore = true;
-    private boolean dynamicVideoOnly = false;
+    private String dynamicFeedType = "all";
     private boolean loadingMore = false;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
@@ -179,8 +179,8 @@ public final class TabletMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
-        dynamicAdapter.setOnFeedTabListener(videoOnly -> {
-            dynamicVideoOnly = videoOnly;
+        dynamicAdapter.setOnFeedTabListener(tab -> {
+            dynamicFeedType = tab;
             dynamicOffset = "";
             dynamicHasMore = true;
             reloadCurrent();
@@ -766,6 +766,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         swipeRefresh.setVisibility(View.VISIBLE);
         if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
         rvVideos.setAdapter(videoAdapter);
+        applyTopBarForPage();
         loader.run();
     }
 
@@ -799,6 +800,38 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Differentiated top bar per page (search box only on home/popular):
+     * dynamic/live = title + refresh; mine = title + bell + login;
+     * search results / sublists = title only. Bar height stays 60dp.
+     */
+    private void applyTopBarForPage() {
+        boolean homeFamily = (currentTab == R.id.rail_home
+                || currentTab == R.id.rail_popular)
+                && !viewingSearch && !viewingMineSublist;
+        // dynamic = category tabs + plus (feed header is the top);
+        // mine = icon row + account block; live = title only.
+        boolean ownTop = (currentTab == R.id.rail_mine || currentTab == R.id.rail_dynamic)
+                && !viewingSearch && !viewingMineSublist;
+        View topBar = findViewById(R.id.tablet_top_bar);
+        if (topBar != null) topBar.setVisibility(ownTop ? View.GONE : View.VISIBLE);
+        if (ownTop) return;
+        boolean refreshable = homeFamily;
+        View search = findViewById(R.id.et_tablet_search);
+        View mode = findViewById(R.id.btn_tablet_mode);
+        View refresh = findViewById(R.id.btn_tablet_refresh);
+        View bell = findViewById(R.id.btn_tablet_bell);
+        View qr = findViewById(R.id.btn_tablet_qr);
+        if (search != null) search.setVisibility(homeFamily ? View.VISIBLE : View.GONE);
+        if (mode != null) mode.setVisibility(homeFamily ? View.VISIBLE : View.GONE);
+        if (refresh != null) refresh.setVisibility(refreshable ? View.VISIBLE : View.GONE);
+        boolean account = homeFamily;
+        if (bell != null) bell.setVisibility(account && !viewingSearch && !viewingMineSublist
+                ? View.VISIBLE : View.GONE);
+        if (qr != null) qr.setVisibility(account && !viewingSearch && !viewingMineSublist
+                ? View.VISIBLE : View.GONE);
+    }
+
     private void updateVisibility() {
         viewingSearch = false;
         if (currentTab == R.id.rail_mine && !viewingMineSublist) {
@@ -815,9 +848,10 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
             if (currentTab == R.id.rail_home) tvHeader.setText("首页");
             else if (currentTab == R.id.rail_popular) tvHeader.setText("热门");
-            else if (currentTab == R.id.rail_dynamic) tvHeader.setText("动态");
+            else if (currentTab == R.id.rail_dynamic) tvHeader.setText("关注");
             else if (currentTab == R.id.rail_live) tvHeader.setText("直播");
         }
+        applyTopBarForPage();
         updateTabletColumnTip();
     }
 
@@ -870,7 +904,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             dynamicOffset = "";
             dynamicHasMore = true;
             rvVideos.setAdapter(dynamicAdapter);
-            repo.getDynamicFeed("", !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
@@ -920,7 +954,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 loadingMore = false;
                 return;
             }
-            repo.getDynamicFeed(dynamicOffset, !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed(dynamicOffset, org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
@@ -960,6 +994,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
         rvVideos.setAdapter(videoAdapter);
         tvHeader.setText("搜索 · " + kw);
+        applyTopBarForPage();
         if (kw.startsWith("BV") && kw.length() >= 10) {
             BiliModels.VideoCard direct = new BiliModels.VideoCard();
             direct.bvid = kw;

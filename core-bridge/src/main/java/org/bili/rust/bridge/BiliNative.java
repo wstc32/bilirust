@@ -34,7 +34,11 @@ public final class BiliNative {
     public static native String nativeGetWatchLater();
     public static native String nativeGetFavFolders(long mid);
     public static native String nativeGetFavResources(long mediaId, int pn, int ps);
-    public static native String nativeGetDynamicFeed(String offset, boolean allTypes);
+    public static native String nativeGetDynamicFeed(String offset, String feedType);
+    public static native String nativePublishDynamic(String title, String text, String picsJson,
+            boolean closeComment, boolean onlyFans, long timerPubTime,
+            long voteId, String voteTitle, String atJson);
+    public static native String nativeCreateVote(String title, String optionsJson);
     public static native String nativeGetDynamicDetail(String idStr);
     public static native String nativeGetArticleDetail(long id);
     public static native String nativeGetRepliesTyped(long oid, int replyType, String nextOffset, int mode);
@@ -60,6 +64,8 @@ public final class BiliNative {
     public static native String nativePostReply(long aid, String message, long root, long parent);
     public static native String nativeGetMessageFeed(String kind);
     public static native String nativeGetMessageSessions();
+    public static native String nativeGetSessionMsgs(long talkerId, long sessionType, long endSeqno);
+    public static native String nativeSendPrivateMessage(long receiverId, long receiverType, String text);
 
     public static native String nativeQrGenerate();
     public static native String nativeQrPoll(String qrcodeKey);

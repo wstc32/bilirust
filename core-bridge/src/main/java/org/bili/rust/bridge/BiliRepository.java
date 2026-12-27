@@ -253,14 +253,37 @@ public final class BiliRepository {
 
     /** Video-only dynamic feed (TV grid keeps its existing behaviour). */
     public void getDynamicFeed(String offset, Callback<BiliModels.DynamicFeedPage> cb) {
-        getDynamicFeed(offset, false, cb);
+        getDynamicFeed(offset, "video", cb);
     }
 
-    /** Full mixed dynamic feed (图文/转发/专栏/直播/视频) for Phone & Tablet. */
-    public void getDynamicFeed(String offset, boolean allTypes, Callback<BiliModels.DynamicFeedPage> cb) {
+    /** Dynamic feed by official type: all/video/pgc/article (UP = all + client filter). */
+    public void getDynamicFeed(String offset, String feedType, Callback<BiliModels.DynamicFeedPage> cb) {
         final String off = offset != null ? offset : "";
+        final String type = feedType != null ? feedType : "all";
         runAsync(() -> parseDynamicFeedPage(
-                (JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off, allTypes))), cb);
+                (JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off, type))), cb);
+    }
+
+    /** Publish a 图文/文字 dynamic; picsJson=[{url,width,height,size_kb}], atJson=[{name,uid}]. */
+    public void publishDynamic(String title, String text, String picsJson,
+                               boolean closeComment, boolean onlyFans, long timerPubTime,
+                               long voteId, String voteTitle, String atJson,
+                               Callback<String> cb) {
+        runAsync(() -> String.valueOf(unwrapData(BiliNative.nativePublishDynamic(
+                title != null ? title : "", text != null ? text : "",
+                picsJson != null ? picsJson : "[]", closeComment, onlyFans, timerPubTime,
+                voteId, voteTitle != null ? voteTitle : "",
+                atJson != null ? atJson : "[]"))), cb);
+    }
+
+    /** Create a text vote to attach to a dynamic; returns vote_id. */
+    public void createVote(String title, java.util.List<String> options, Callback<Long> cb) {
+        runAsync(() -> {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (String o : options) arr.put(o);
+            Object data = unwrapData(BiliNative.nativeCreateVote(title, arr.toString()));
+            return data instanceof Number ? ((Number) data).longValue() : 0L;
+        }, cb);
     }
 
     public void getDynamicDetail(String idStr, Callback<BiliModels.DynamicItem> cb) {
@@ -456,6 +479,18 @@ public final class BiliRepository {
 
     public void getMessageSessions(Callback<List<BiliModels.MessageSession>> cb) {
         runAsync(() -> parseMessageSessions((JSONArray) unwrapData(BiliNative.nativeGetMessageSessions())), cb);
+    }
+
+    public void getSessionMsgs(long talkerId, long sessionType, long endSeqno,
+                               Callback<List<BiliModels.PrivateMessage>> cb) {
+        runAsync(() -> parsePrivateMessages((JSONArray) unwrapData(
+                BiliNative.nativeGetSessionMsgs(talkerId, sessionType, endSeqno))), cb);
+    }
+
+    public void sendPrivateMessage(long receiverId, long receiverType, String text,
+                                   Callback<Boolean> cb) {
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(
+                BiliNative.nativeSendPrivateMessage(receiverId, receiverType, text))), cb);
     }
 
     public void searchVideosOrdered(String keyword, int page, String order, Callback<List<BiliModels.VideoCard>> cb) {
@@ -959,6 +994,29 @@ public final class BiliRepository {
         return out;
     }
 
+    static List<BiliModels.PrivateMessage> parsePrivateMessages(JSONArray arr) throws Exception {
+        List<BiliModels.PrivateMessage> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.getJSONObject(i);
+            BiliModels.PrivateMessage m = new BiliModels.PrivateMessage();
+            m.seqno = o.optLong("seqno");
+            m.senderUid = o.optLong("sender_uid");
+            m.senderName = o.optString("sender_name", "");
+            m.senderFace = o.optString("sender_face", "");
+            m.msgType = o.optLong("msg_type");
+            m.text = o.optString("text", "");
+            m.imageUrl = o.optString("image_url", "");
+            m.bvid = o.optString("bvid", "");
+            m.uri = o.optString("uri", "");
+            m.timestamp = o.optLong("timestamp");
+            m.isSelf = o.optBoolean("is_self", false);
+            m.recalled = o.optBoolean("recalled", false);
+            out.add(m);
+        }
+        return out;
+    }
+
     private static List<BiliModels.FavFolder> parseFavFolders(JSONArray arr) throws Exception {
         List<BiliModels.FavFolder> out = new ArrayList<>();
         for (int i = 0; i < arr.length(); i++) {
@@ -1262,6 +1320,7 @@ public final class BiliRepository {
             r.sign = o.optString("sign", "");
             r.attribute = o.optInt("attribute", 0);
             r.officialType = o.optLong("official_type", -1);
+            r.mtime = o.optLong("mtime", 0);
             out.add(r);
         }
         return out;
@@ -1274,7 +1333,8 @@ public final class BiliRepository {
         c.at = o.optLong("at", 0);
         c.like = o.optLong("like", 0);
         c.sysMsg = o.optLong("sys_msg", 0);
-        c.total = o.optLong("total", c.reply + c.at + c.like + c.sysMsg);
+        c.chat = o.optLong("chat", 0);
+        c.total = o.optLong("total", c.reply + c.at + c.like + c.sysMsg + c.chat);
         return c;
     }
 }

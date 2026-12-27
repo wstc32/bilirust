@@ -46,6 +46,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
     private LinearLayout sessionBox;
     private TextView replyDot;
     private TextView likeDot;
+    private TextView fansDot;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,8 +91,14 @@ public final class MessageCenterActivity extends AppCompatActivity {
                 v -> MessageListActivity.launch(this, "reply_at", pendingOpen));
         likeDot = addEntry(entries, R.drawable.ic_line_thumb, 0xFFFB7299, "收到喜欢",
                 v -> MessageListActivity.launch(this, "like", pendingOpen));
-        addEntry(entries, R.drawable.ic_line_person, 0xFF00A1D6, "新增粉丝",
-                v -> RelationListActivity.launch(this, true, pendingOpen));
+        fansDot = addEntry(entries, R.drawable.ic_line_person, 0xFF00A1D6, "新增粉丝",
+                v -> {
+                    getSharedPreferences("msg_center", MODE_PRIVATE).edit()
+                            .putLong("fans_seen_sec", System.currentTimeMillis() / 1000)
+                            .apply();
+                    setDot(fansDot, 0);
+                    MessageListActivity.launch(this, "fans", pendingOpen);
+                });
         root.addView(entries);
 
         View div = new View(this);
@@ -162,6 +169,27 @@ public final class MessageCenterActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
+        // 新增粉丝未读: followers newer than the last time the entry was
+        // opened (msgfeed/unread has no fans field; mtime is real data).
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("msg_center", MODE_PRIVATE);
+        long fansSeen = prefs.getLong("fans_seen_sec", 0);
+        if (fansSeen <= 0) {
+            prefs.edit().putLong("fans_seen_sec",
+                    System.currentTimeMillis() / 1000).apply();
+        } else {
+            repo.getMessageFeed("fans", new BiliRepository.Callback<List<BiliModels.MessageItem>>() {
+                @Override public void onSuccess(List<BiliModels.MessageItem> data) {
+                    if (isFinishing() || data == null) return;
+                    long n = 0;
+                    for (BiliModels.MessageItem m : data) {
+                        if (m.timeSec > fansSeen) n++;
+                    }
+                    setDot(fansDot, n);
+                }
+                @Override public void onError(String message) {}
+            });
+        }
         sessionBox.removeAllViews();
         TextView loading = tv("正在加载会话…", 13f, ThemeHelper.textSecondary(this), false);
         loading.setGravity(Gravity.CENTER);
@@ -306,15 +334,8 @@ public final class MessageCenterActivity extends AppCompatActivity {
         wrap.addView(div, divLp);
 
         row.setOnClickListener(v -> {
-            if (s.systemMsgType > 0) {
-                MessageListActivity.launch(this, "sys", pendingOpen);
-            } else if (s.sessionType == 2) {
-                Toast.makeText(this, "应援团会话详情暂未实现", Toast.LENGTH_SHORT).show();
-            } else if (s.talkerId > 0) {
-                Toast.makeText(this, "私信会话详情暂未实现，先打开对方主页",
-                        Toast.LENGTH_SHORT).show();
-                UpSpaceDialog.show(this, s.talkerId, s.name, s.face,
-                        card -> { if (pendingOpen != null && card != null) pendingOpen.onOpenBvid(card.bvid, card.title); });
+            if (s.talkerId > 0) {
+                PrivateChatActivity.launch(this, s, pendingOpen);
             }
         });
         return wrap;

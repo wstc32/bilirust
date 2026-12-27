@@ -189,7 +189,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             }
             h.coverStats.setVisibility(stats.isEmpty() ? View.GONE : View.VISIBLE);
             h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(),
-                    0xFFFFFFFF, 13, stats.toArray()));
+                    0xFFFFFFFF, 12.5f, stats.toArray()));
         }
         if (h.badge != null) {
             if (card.duration > 0) {

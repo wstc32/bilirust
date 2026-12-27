@@ -287,6 +287,23 @@ pub struct MessageSession {
     pub live_status: i64,
 }
 
+/// One private-message bubble (svr_sync fetch_session_msgs).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PrivateMessage {
+    pub seqno: i64,
+    pub sender_uid: i64,
+    pub sender_name: String,
+    pub sender_face: String,
+    pub msg_type: i64,
+    pub text: String,
+    pub image_url: String,
+    pub bvid: String,
+    pub uri: String,
+    pub timestamp: i64,
+    pub is_self: bool,
+    pub recalled: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FavFolder {
     pub id: i64,
@@ -606,6 +623,9 @@ pub struct RelationUser {
     pub attribute: i32,
     /// official_verify.type (-1 none, 0 personal, 1 org); -1 when absent.
     pub official_type: i64,
+    /// Follow time (sec) for follower lists; 0 when absent.
+    #[serde(default)]
+    pub mtime: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -623,6 +643,9 @@ pub struct UnreadCount {
     pub at: i64,
     pub like: i64,
     pub sys_msg: i64,
+    /// Unread private messages (session_svr single_unread follow+unfollow).
+    #[serde(default)]
+    pub chat: i64,
     pub total: i64,
 }
 
@@ -1610,19 +1633,22 @@ impl BiliClient {
     }
 
     /// Fetch the logged-in user's followed-users dynamic feed.
-    /// `all_types=true` asks the official feed for every dynamic kind
-    /// (`type=all`: 图文/转发/专栏/直播推荐/视频, Phone & Tablet);
-    /// `false` keeps the video-only feed (`type=video`, TV grid).
-    /// Requires the login cookie (unauthenticated requests return code -101);
+    /// Official feed/all `type`: all=全部（含图文） video=投稿 pgc=番剧
+    /// article=专栏. The UP tab has no server type; hosts fetch `all` and
+    /// filter PGC items out client-side. Requires the login cookie;
     /// pagination is the opaque `offset` cursor from the previous page.
     pub async fn get_dynamic_feed(
         &self,
         offset: &str,
-        all_types: bool,
+        feed_type: &str,
     ) -> Result<DynamicFeedPage, NetError> {
+        let feed_type = match feed_type {
+            "video" | "pgc" | "article" => feed_type,
+            _ => "all",
+        };
         let mut url = format!(
             "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type={}",
-            if all_types { "all" } else { "video" }
+            feed_type
         );
         if !offset.trim().is_empty() {
             url.push_str("&offset=");
@@ -2205,6 +2231,138 @@ impl BiliClient {
     }
 
     /// Fetch sub-replies (楼中楼) for a root comment.
+    /// Create a text vote for attaching to a dynamic (vote_svr create_vote).
+    pub async fn create_vote(
+        &self,
+        title: &str,
+        options: &[String],
+    ) -> Result<i64, NetError> {
+        let title = title.trim();
+        let options: Vec<&str> = options.iter().map(|o| o.trim()).filter(|o| !o.is_empty()).collect();
+        if title.is_empty() || options.len() < 2 {
+            return Err(NetError::Invalid("投票需要标题和至少两个选项".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let mut fields: Vec<(&str, String)> = vec![
+            ("info[title]", title.to_string()),
+            ("info[desc]", String::new()),
+            ("info[type]", "0".into()),
+            ("info[choice_cnt]", "1".into()),
+            ("info[duration]", "604800".into()),
+            ("csrf", csrf),
+        ];
+        let option_keys: Vec<String> = (0..options.len())
+            .map(|i| format!("info[options][{}][desc]", i))
+            .collect();
+        for (key, opt) in option_keys.iter().zip(options.iter()) {
+            fields.push((key.as_str(), opt.to_string()));
+        }
+        let json = self
+            .post_form_authed(
+                "https://api.vc.bilibili.com/vote_svr/v1/vote_svr/create_vote",
+                &fields,
+            )
+            .await?;
+        let vote_id = json["data"]["vote_id"].as_i64().unwrap_or(0);
+        if vote_id <= 0 {
+            return Err(NetError::Invalid("投票创建未返回 vote_id".into()));
+        }
+        Ok(vote_id)
+    }
+
+    /// Publish a 图文/文字 dynamic via x/dynamic/feed/create/dyn.
+    /// `pics_json`: [{url,width,height,size_kb}] already uploaded through
+    /// upload_bfs. `at_json`: [{name,uid}] mentions present in `text` as
+    /// "@name". `timer_pub_time`: unix sec, 0 = publish now
+    /// (option.timer_pub_time). Returns dyn_id_str.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn publish_dynamic(
+        &self,
+        title: &str,
+        text: &str,
+        pics_json: &str,
+        close_comment: bool,
+        only_fans: bool,
+        timer_pub_time: i64,
+        vote_id: i64,
+        vote_title: &str,
+        at_json: &str,
+    ) -> Result<String, NetError> {
+        let text = text.trim();
+        let pics: Vec<Value> = serde_json::from_str(pics_json).unwrap_or_default();
+        if text.is_empty() && pics.is_empty() && vote_id <= 0 {
+            return Err(NetError::Invalid("写点什么或选张图吧".into()));
+        }
+        if pics.len() > 9 {
+            return Err(NetError::Invalid("最多添加 9 张图片".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let self_mid = self.session.read().await.mid;
+        let ats: Vec<Value> = serde_json::from_str(at_json).unwrap_or_default();
+        let mut contents = build_dyn_contents(text, &ats);
+        if vote_id > 0 {
+            contents.push(serde_json::json!({
+                "raw_text": if vote_title.trim().is_empty() { "投票" } else { vote_title.trim() },
+                "type": 4,
+                "biz_id": vote_id.to_string(),
+            }));
+        }
+        let mut content = serde_json::json!({ "contents": contents });
+        if !title.trim().is_empty() {
+            content["title"] = Value::String(title.trim().chars().take(20).collect());
+        }
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut option = serde_json::json!({});
+        if close_comment {
+            option["close_comment"] = Value::from(1);
+        }
+        if only_fans {
+            option["only_fans"] = Value::from(1);
+        }
+        if timer_pub_time > timestamp {
+            option["timer_pub_time"] = Value::from(timer_pub_time);
+        }
+        let dyn_req = serde_json::json!({
+            "content": content,
+            "scene": if pics.is_empty() { 1 } else { 2 },
+            "pics": pics.iter().map(|p| serde_json::json!({
+                "img_src": p["url"].as_str().unwrap_or(""),
+                "img_width": p["width"].as_i64().unwrap_or(0),
+                "img_height": p["height"].as_i64().unwrap_or(0),
+                "img_size": p["size_kb"].as_f64().unwrap_or(0.0),
+            })).collect::<Vec<_>>(),
+            "option": option,
+            "meta": { "app_meta": { "from": "create.dynamic.web", "mobi_app": "web" } },
+            "upload_id": format!("{}_{}_{}", self_mid, timestamp, timestamp % 10000),
+        });
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .post(format!(
+                "https://api.bilibili.com/x/dynamic/feed/create/dyn?csrf={}",
+                urlencoding::encode(&csrf)
+            ))
+            .headers(headers)
+            .json(&serde_json::json!({ "dyn_req": dyn_req, "csrf": csrf }))
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let dyn_id = json["data"]["dyn_id_str"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| json["data"]["dyn_id"].as_i64().unwrap_or(0).to_string());
+        if dyn_id.is_empty() || dyn_id == "0" {
+            return Err(NetError::Invalid("发布未返回动态 id".into()));
+        }
+        Ok(dyn_id)
+    }
+
     pub async fn get_sub_replies(
         &self,
         aid: i64,
@@ -2372,7 +2530,7 @@ impl BiliClient {
         let json: Value = self
             .http
             .get("https://api.bilibili.com/x/msgfeed/unread")
-            .headers(headers)
+            .headers(headers.clone())
             .send()
             .await?
             .json()
@@ -2380,7 +2538,20 @@ impl BiliClient {
         if check_api_code(&json).is_err() {
             return Ok(UnreadCount::default());
         }
-        Ok(parse_unread_count(&json))
+        let mut count = parse_unread_count(&json);
+        // msgfeed/unread has no private-message count; merge single_unread.
+        let chat_url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread?unread_type=0&show_unfollow_list=1&build=0&mobi_app=web";
+        if let Ok(resp) = self.http.get(chat_url).headers(headers).send().await {
+            if let Ok(chat_json) = resp.json::<Value>().await {
+                if check_api_code(&chat_json).is_ok() {
+                    let d = &chat_json["data"];
+                    count.chat = d["follow_unread"].as_i64().unwrap_or(0).max(0)
+                        + d["unfollow_unread"].as_i64().unwrap_or(0).max(0);
+                    count.total += count.chat;
+                }
+            }
+        }
+        Ok(count)
     }
 
     /// Delete a single video from watch history.
@@ -2451,6 +2622,26 @@ impl BiliClient {
                     message: "请先登录账号查看消息通知".into(),
                 });
             }
+        }
+        if kind == "fans" {
+            // 新增粉丝: newest followers first (relation list by follow time).
+            let fans = self.get_relations(0, "followers", 1, 50).await?;
+            return Ok(fans
+                .into_iter()
+                .map(|u| MessageItem {
+                    id: u.mid,
+                    kind: "fans".into(),
+                    sender_mid: u.mid,
+                    sender_name: u.uname,
+                    sender_avatar: u.face,
+                    content: "关注了你".into(),
+                    target_title: u.sign,
+                    bvid: String::new(),
+                    dynamic_id: String::new(),
+                    uri: String::new(),
+                    time_sec: u.mtime,
+                })
+                .collect());
         }
         let headers = self.build_authed_headers().await;
         let url = match kind {
@@ -2618,6 +2809,138 @@ impl BiliClient {
             }
         }
         Ok(sessions)
+    }
+
+    /// Private-message history for one session (user or fans group),
+    /// oldest-first for bubble rendering. Opening the newest page marks
+    /// the session read (update_ack, best-effort like the official client).
+    pub async fn get_session_msgs(
+        &self,
+        talker_id: i64,
+        session_type: i64,
+        end_seqno: i64,
+    ) -> Result<Vec<PrivateMessage>, NetError> {
+        let (self_mid, csrf) = {
+            let sess = self.session.read().await;
+            if sess.sessdata.is_empty() {
+                return Err(NetError::Api {
+                    code: -101,
+                    message: "请先登录账号查看私信".into(),
+                });
+            }
+            (sess.mid, sess.bili_jct.clone())
+        };
+        let mut url = format!(
+            "https://api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs?talker_id={}&session_type={}&size=50&sender_device_id=1&build=0&mobi_app=web",
+            talker_id,
+            if session_type == 2 { 2 } else { 1 }
+        );
+        if end_seqno > 0 {
+            url.push_str(&format!("&end_seqno={}", end_seqno));
+        }
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers.clone())
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let mut msgs = parse_session_msgs(&json, self_mid);
+        // Fans-group senders carry no name/face; batch-fill via user cards.
+        let uids: Vec<String> = msgs
+            .iter()
+            .filter(|m| m.sender_name.is_empty() && !m.is_self && m.sender_uid > 0)
+            .map(|m| m.sender_uid.to_string())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+        if !uids.is_empty() {
+            let cards_url = format!(
+                "https://api.vc.bilibili.com/account/v1/user/cards?uids={}",
+                uids.join(",")
+            );
+            if let Ok(resp) = self.http.get(cards_url).headers(headers).send().await {
+                if let Ok(cards) = resp.json::<Value>().await {
+                    if let Some(arr) = cards["data"].as_array() {
+                        for card in arr {
+                            let mid = card["mid"].as_i64().unwrap_or(0);
+                            for m in msgs.iter_mut().filter(|m| m.sender_uid == mid) {
+                                m.sender_name =
+                                    card["name"].as_str().unwrap_or("").to_string();
+                                m.sender_face =
+                                    normalize_url(card["face"].as_str().unwrap_or(""));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if end_seqno <= 0 && !csrf.is_empty() {
+            if let Some(max_seqno) = msgs.iter().map(|m| m.seqno).max() {
+                let _ = self
+                    .post_form_authed(
+                        "https://api.vc.bilibili.com/session_svr/v1/session_svr/update_ack",
+                        &[
+                            ("talker_id", talker_id.to_string()),
+                            ("session_type", if session_type == 2 { "2".into() } else { "1".into() }),
+                            ("ack_seqno", max_seqno.to_string()),
+                            ("csrf", csrf.clone()),
+                            ("csrf_token", csrf),
+                            ("build", "0".into()),
+                            ("mobi_app", "web".into()),
+                        ],
+                    )
+                    .await;
+            }
+        }
+        Ok(msgs)
+    }
+
+    /// Send a text private message (web_im send_msg). receiver_type:
+    /// 1 = user, 2 = fans group.
+    pub async fn send_private_message(
+        &self,
+        receiver_id: i64,
+        receiver_type: i64,
+        text: &str,
+    ) -> Result<bool, NetError> {
+        let text = text.trim();
+        if text.is_empty() || receiver_id <= 0 {
+            return Err(NetError::Api {
+                code: -400,
+                message: "消息内容不能为空".into(),
+            });
+        }
+        let csrf = self.require_csrf().await?;
+        let self_mid = self.session.read().await.mid;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let content = serde_json::json!({ "content": text }).to_string();
+        self.post_form_authed(
+            "https://api.vc.bilibili.com/web_im/v1/web_im/send_msg",
+            &[
+                ("msg[sender_uid]", self_mid.to_string()),
+                ("msg[receiver_id]", receiver_id.to_string()),
+                ("msg[receiver_type]", if receiver_type == 2 { "2".into() } else { "1".into() }),
+                ("msg[msg_type]", "1".into()),
+                ("msg[msg_status]", "0".into()),
+                ("msg[dev_id]", dev_uuid()),
+                ("msg[timestamp]", timestamp.to_string()),
+                ("msg[new_face_version]", "1".into()),
+                ("msg[content]", content),
+                ("csrf", csrf.clone()),
+                ("csrf_token", csrf),
+                ("build", "0".into()),
+                ("mobi_app", "web".into()),
+            ],
+        )
+        .await?;
+        Ok(true)
     }
 
     /// Fetch BilibiliSponsorBlock segments for auto-skipping sponsor/intro/outro.
@@ -4650,6 +4973,177 @@ fn session_summary(last: &Value) -> String {
     }
 }
 
+/// UUID v4-shaped device id for web_im send_msg (msg[dev_id]).
+fn dev_uuid() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut x = (nanos as u64) ^ ((nanos >> 64) as u64) ^ 0x9e3779b97f4a7c15;
+    let mut bytes = [0u8; 16];
+    for b in bytes.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *b = (x & 0xff) as u8;
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+}
+
+/// Split dynamic body text into create/dyn contents, turning "@name"
+/// mentions (from the @ picker) into type=2 nodes with biz_id=uid.
+pub fn build_dyn_contents(text: &str, ats: &[Value]) -> Vec<Value> {
+    let mut mentions: Vec<(String, i64)> = ats
+        .iter()
+        .filter_map(|a| {
+            let name = a["name"].as_str()?.trim().to_string();
+            let uid = a["uid"].as_i64()?;
+            if name.is_empty() || uid <= 0 {
+                None
+            } else {
+                Some((format!("@{}", name), uid))
+            }
+        })
+        .collect();
+    mentions.sort_by_key(|(m, _)| std::cmp::Reverse(m.len()));
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut best: Option<(usize, &str, i64)> = None;
+        for (needle, uid) in &mentions {
+            if let Some(pos) = rest.find(needle.as_str()) {
+                if best.map(|(bp, _, _)| pos < bp).unwrap_or(true) {
+                    best = Some((pos, needle.as_str(), *uid));
+                }
+            }
+        }
+        match best {
+            Some((pos, needle, uid)) => {
+                if pos > 0 {
+                    out.push(serde_json::json!({
+                        "raw_text": &rest[..pos], "type": 1, "biz_id": ""
+                    }));
+                }
+                out.push(serde_json::json!({
+                    "raw_text": needle, "type": 2, "biz_id": uid.to_string()
+                }));
+                rest = &rest[pos + needle.len()..];
+            }
+            None => {
+                out.push(serde_json::json!({
+                    "raw_text": rest, "type": 1, "biz_id": ""
+                }));
+                break;
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(serde_json::json!({ "raw_text": "", "type": 1, "biz_id": "" }));
+    }
+    out
+}
+
+/// Parse fetch_session_msgs: API returns newest-first; bubbles want
+/// oldest-first. Recalled messages never expose their original content.
+pub fn parse_session_msgs(json: &Value, self_mid: i64) -> Vec<PrivateMessage> {
+    let mut out: Vec<PrivateMessage> = json["data"]["messages"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|m| {
+                    let msg_type = m["msg_type"].as_i64().unwrap_or(0);
+                    let recalled = m["msg_status"].as_i64().unwrap_or(0) == 1 || msg_type == 5;
+                    let content = m["content"].as_str().unwrap_or("");
+                    let inner: Value =
+                        serde_json::from_str(content).unwrap_or(Value::Null);
+                    let mut text = String::new();
+                    let mut image_url = String::new();
+                    let mut bvid = String::new();
+                    let mut uri = String::new();
+                    if recalled {
+                        text = "消息已撤回".into();
+                    } else {
+                        match msg_type {
+                            1 | 18 => {
+                                text = inner["content"]
+                                    .as_str()
+                                    .unwrap_or(content)
+                                    .to_string();
+                            }
+                            2 => {
+                                image_url = normalize_url(
+                                    inner["url"].as_str().unwrap_or(""),
+                                );
+                                if image_url.is_empty() {
+                                    text = "[图片]".into();
+                                }
+                            }
+                            10 => {
+                                let title = inner["title"].as_str().unwrap_or("");
+                                let body = inner["text"].as_str().unwrap_or("");
+                                text = if title.is_empty() {
+                                    body.to_string()
+                                } else if body.is_empty() {
+                                    title.to_string()
+                                } else {
+                                    format!("{}\n{}", title, body)
+                                };
+                                uri = inner["jump_uri"]
+                                    .as_str()
+                                    .filter(|s| !s.is_empty())
+                                    .or_else(|| inner["jump_uri_config"]["all_uri"].as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                            }
+                            11 | 12 | 7 => {
+                                text = inner["title"]
+                                    .as_str()
+                                    .filter(|s| !s.is_empty())
+                                    .or_else(|| inner["desc"].as_str())
+                                    .unwrap_or("[分享]")
+                                    .to_string();
+                                bvid = inner["bvid"].as_str().unwrap_or("").to_string();
+                                if bvid.is_empty() {
+                                    bvid = extract_bvid_from_str(
+                                        inner["jump_uri"].as_str().unwrap_or(""),
+                                    )
+                                    .unwrap_or_default();
+                                }
+                            }
+                            _ => {
+                                text = session_summary(m);
+                            }
+                        }
+                    }
+                    let sender_uid = m["sender_uid"].as_i64().unwrap_or(0);
+                    PrivateMessage {
+                        seqno: m["msg_seqno"].as_i64().unwrap_or(0),
+                        sender_uid,
+                        sender_name: String::new(),
+                        sender_face: String::new(),
+                        msg_type,
+                        text,
+                        image_url,
+                        bvid,
+                        uri,
+                        timestamp: m["timestamp"].as_i64().unwrap_or(0),
+                        is_self: self_mid > 0 && sender_uid == self_mid,
+                        recalled,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|m| (m.timestamp, m.seqno));
+    out
+}
+
 pub fn parse_message_sessions(json: &Value) -> Vec<MessageSession> {
     json["data"]["session_list"]
         .as_array()
@@ -4736,6 +5230,7 @@ fn parse_relation_users(json: &Value) -> Vec<RelationUser> {
                             .as_i64()
                             .or_else(|| u["official"]["type"].as_i64())
                             .unwrap_or(-1),
+                        mtime: u["mtime"].as_i64().unwrap_or(0),
                     })
                 })
                 .collect()
@@ -4754,6 +5249,7 @@ fn parse_unread_count(json: &Value) -> UnreadCount {
         at,
         like,
         sys_msg,
+        chat: 0,
         total: reply + at + like + sys_msg,
     }
 }
@@ -5114,6 +5610,49 @@ mod tests {
         let empty = parse_article_detail(&serde_json::json!({"data": {"title": "t"}}), 42);
         assert!(empty.nodes.is_empty());
         assert_eq!(empty.id, 42);
+    }
+
+    #[test]
+    fn build_dyn_contents_splits_mentions() {
+        let ats = vec![serde_json::json!({"name": "小明", "uid": 42})];
+        let contents = build_dyn_contents("hi @小明 看看", &ats);
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0]["raw_text"], "hi ");
+        assert_eq!(contents[1]["type"], 2);
+        assert_eq!(contents[1]["biz_id"], "42");
+        assert_eq!(contents[2]["raw_text"], " 看看");
+        let plain = build_dyn_contents("纯文本", &[]);
+        assert_eq!(plain.len(), 1);
+        assert_eq!(plain[0]["type"], 1);
+    }
+
+    #[test]
+    fn parse_session_msgs_bubbles_oldest_first() {
+        let json = serde_json::json!({"data": {"messages": [
+            {"sender_uid": 42, "msg_type": 1, "content": "{\"content\":\"第二条\"}",
+             "msg_seqno": 200, "timestamp": 2000, "msg_status": 0},
+            {"sender_uid": 7, "msg_type": 1, "content": "{\"content\":\"第一条\"}",
+             "msg_seqno": 100, "timestamp": 1000, "msg_status": 0},
+            {"sender_uid": 7, "msg_type": 2, "content": "{\"url\":\"//i0.hdslb.com/a.jpg\"}",
+             "msg_seqno": 300, "timestamp": 3000, "msg_status": 0},
+            {"sender_uid": 7, "msg_type": 1, "content": "{\"content\":\"秘密\"}",
+             "msg_seqno": 400, "timestamp": 4000, "msg_status": 1},
+            {"sender_uid": 7, "msg_type": 11,
+             "content": "{\"title\":\"分享的视频\",\"bvid\":\"BV1xx411c7mD\"}",
+             "msg_seqno": 500, "timestamp": 5000, "msg_status": 0}
+        ]}});
+        let msgs = parse_session_msgs(&json, 42);
+        assert_eq!(msgs.len(), 5);
+        assert_eq!(msgs[0].text, "第一条");
+        assert!(!msgs[0].is_self);
+        assert_eq!(msgs[1].text, "第二条");
+        assert!(msgs[1].is_self);
+        assert_eq!(msgs[2].image_url, "https://i0.hdslb.com/a.jpg");
+        assert!(msgs[3].recalled);
+        assert_eq!(msgs[3].text, "消息已撤回");
+        assert_eq!(msgs[4].bvid, "BV1xx411c7mD");
+        assert_eq!(msgs[4].text, "分享的视频");
+        assert!(parse_session_msgs(&serde_json::json!({"data": {"messages": null}}), 42).is_empty());
     }
 
     #[tokio::test]

@@ -103,7 +103,7 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
         }
         if (h.coverStats != null) {
             h.coverStats.setVisibility(room.online > 0 ? View.VISIBLE : View.GONE);
-            h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(), 0xFFFFFFFF, 13,
+            h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(), 0xFFFFFFFF, 12.5f,
                     R.drawable.ic_line_eye, " " + FormatUtils.formatCount(room.online) + "人看过"));
         }
         if (h.more != null) h.more.setVisibility(View.GONE);

@@ -87,7 +87,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private int livePage = 1;
     private String dynamicOffset = "";
     private boolean dynamicHasMore = true;
-    private boolean dynamicVideoOnly = false;
+    private String dynamicFeedType = "all";
     private boolean loadingMore = false;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
@@ -205,8 +205,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
-        dynamicAdapter.setOnFeedTabListener(videoOnly -> {
-            dynamicVideoOnly = videoOnly;
+        dynamicAdapter.setOnFeedTabListener(tab -> {
+            dynamicFeedType = tab;
             dynamicOffset = "";
             dynamicHasMore = true;
             reloadCurrentTab();
@@ -483,7 +483,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
-        findViewById(R.id.btn_menu).setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
+        findViewById(R.id.btn_menu).setOnClickListener(v -> {
+            if (viewingSearch || viewingMineSublist) {
+                viewingSearch = false;
+                viewingMineSublist = false;
+                updateTabVisibility();
+                applyResponsiveFeedLayout(cachedVideos);
+                reloadCurrentTab();
+            } else {
+                drawerLayout.openDrawer(GravityCompat.START);
+            }
+        });
+        View topAction = findViewById(R.id.btn_top_action);
+        if (topAction != null) topAction.setOnClickListener(v -> advanceAndReload());
         btnModeToggle.setOnClickListener(v -> {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
@@ -927,6 +939,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         viewingMineSublist = true;
         lastMineLoader = loader;
         tvBrand.setText(title);
+        applyTopBarForPage();
         minePanel.setVisibility(View.GONE);
         chipStrip.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
@@ -1050,6 +1063,51 @@ public final class PhoneMainActivity extends AppCompatActivity {
         return String.format(java.util.Locale.US, "%.1f", coins);
     }
 
+    /**
+     * Differentiated top bar per page (search box only on home):
+     * home = menu + search + bell + avatar (+ category chips);
+     * dynamic = menu + 关注 + refresh; live = menu + 直播 + refresh;
+     * mine = no shared bar at all (its own icon row starts the page);
+     * search results / mine sublists = back + title.
+     * Bar height stays 54dp where present, so content start never shifts
+     * between home/dynamic/live; mine reclaims the bar height.
+     */
+    private void applyTopBarForPage() {
+        View appBar = findViewById(R.id.app_bar);
+        View menu = findViewById(R.id.btn_menu);
+        View search = findViewById(R.id.btn_top_search);
+        View bell = findViewById(R.id.btn_top_bell);
+        View action = findViewById(R.id.btn_top_action);
+        // Final per-page top bars: home=search+chips, dynamic=category
+        // tabs+plus (feed header is the top), live=title only,
+        // mine=icon row + account block. No shared search bar squeezing
+        // the dynamic/mine pages down.
+        boolean ownTop = (currentTab == R.id.nav_mine || currentTab == R.id.nav_dynamic)
+                && !viewingMineSublist && !viewingSearch;
+        if (appBar != null) appBar.setVisibility(ownTop ? View.GONE : View.VISIBLE);
+        if (ownTop) return;
+        boolean home = currentTab == R.id.nav_home && !viewingSearch && !viewingMineSublist;
+        boolean titled = !home;
+        if (tvBrand != null) tvBrand.setVisibility(titled ? View.VISIBLE : View.GONE);
+        if (search != null) search.setVisibility(home ? View.VISIBLE : View.GONE);
+        if (bell != null) bell.setVisibility(home ? View.VISIBLE : View.GONE);
+        if (btnTopAvatar != null) btnTopAvatar.setVisibility(home ? View.VISIBLE : View.GONE);
+        if (action != null) action.setVisibility(View.GONE);
+        if (menu instanceof ImageView) {
+            boolean back = viewingSearch || viewingMineSublist;
+            ((ImageView) menu).setImageResource(back
+                    ? org.bili.rust.ui.R.drawable.ic_line_chevron_left
+                    : org.bili.rust.ui.R.drawable.ic_bili_menu);
+            if (back) {
+                ((ImageView) menu).setColorFilter(
+                        org.bili.rust.ui.ThemeHelper.textPrimary(this));
+            } else {
+                ((ImageView) menu).clearColorFilter();
+            }
+            menu.setContentDescription(back ? "返回" : "打开菜单");
+        }
+    }
+
     private void updateTabVisibility() {
         viewingSearch = false;
         if (currentTab == R.id.nav_mine && !viewingMineSublist) {
@@ -1063,9 +1121,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
             swipeRefresh.setVisibility(View.VISIBLE);
             chipStrip.setVisibility(currentTab == R.id.nav_home ? View.VISIBLE : View.GONE);
             if (currentTab == R.id.nav_home) tvBrand.setText("发现");
-            else if (currentTab == R.id.nav_dynamic) tvBrand.setText("关注动态");
-            else if (currentTab == R.id.nav_live) tvBrand.setText("热门直播");
+            else if (currentTab == R.id.nav_dynamic) tvBrand.setText("关注");
+            else if (currentTab == R.id.nav_live) tvBrand.setText("直播");
         }
+        applyTopBarForPage();
         updateColumnTipUi();
     }
 
@@ -1124,7 +1183,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             dynamicHasMore = true;
             rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
             rvVideos.setAdapter(dynamicAdapter);
-            repo.getDynamicFeed("", !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
@@ -1178,7 +1237,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 loadingMore = false;
                 return;
             }
-            repo.getDynamicFeed(dynamicOffset, !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed(dynamicOffset, org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
@@ -1219,6 +1278,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         applyResponsiveFeedLayout(cachedVideos);
         rvVideos.setAdapter(videoAdapter);
         tvBrand.setText("搜索 · " + kw);
+        chipStrip.setVisibility(View.GONE);
+        applyTopBarForPage();
         if (kw.startsWith("BV") && kw.length() >= 10) {
             BiliModels.VideoCard direct = new BiliModels.VideoCard();
             direct.bvid = kw;

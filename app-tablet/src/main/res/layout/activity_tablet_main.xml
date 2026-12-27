@@ -366,8 +366,9 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- YouTube Tablet Top Centered Search Capsule Bar -->
+        <!-- Per-page top bar: search only on home/popular -->
         <LinearLayout
+            android:id="@+id/tablet_top_bar"
             android:layout_width="match_parent"
             android:layout_height="60dp"
             android:background="@color/yt_surface_root"

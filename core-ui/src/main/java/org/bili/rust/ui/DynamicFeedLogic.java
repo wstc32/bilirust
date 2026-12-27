@@ -89,6 +89,23 @@ public final class DynamicFeedLogic {
         return new BodyPlan(showTitle, showBody, showImages, kind);
     }
 
+    /** Feed tabs: all=全部 video=投稿 pgc=番剧 article=专栏 up=UP主动态. */
+    public static String serverTypeForTab(String tab) {
+        if ("video".equals(tab) || "pgc".equals(tab) || "article".equals(tab)) return tab;
+        return "all"; // all + up (up has no server type, filtered client-side)
+    }
+
+    /** UP主动态 excludes PGC （番剧） cards; everything else is UP-authored. */
+    public static boolean isUpDynamic(BiliModels.DynamicItem d) {
+        if (d == null) return false;
+        String kind = d.kind == null ? "" : d.kind.toLowerCase(java.util.Locale.ROOT);
+        return !kind.contains("pgc");
+    }
+
+    public static boolean matchesTab(BiliModels.DynamicItem d, String tab) {
+        return !"up".equals(tab) || isUpDynamic(d);
+    }
+
     /** Topic segment text without the surrounding # for search. */
     public static String topicKeyword(String text) {
         if (text == null) return "";

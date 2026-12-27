@@ -54,8 +54,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     public interface OnLiveClickListener { void onLiveClick(long roomId, String title, String uname); }
     public interface OnAuthorClickListener { void onAuthorClick(BiliModels.DynamicItem item); }
     public interface OnDetailClickListener { void onDetailClick(BiliModels.DynamicItem item); }
-    /** 全部 (videoOnly=false) / 视频 (true); host refetches type=all|video. */
-    public interface OnFeedTabListener { void onFeedTab(boolean videoOnly); }
+    /** Tab key: all/video/pgc/article/up; host refetches the feed. */
+    public interface OnFeedTabListener { void onFeedTab(String tab); }
     public interface OnLiveListListener { void onLiveList(); }
     /** Host runs the unfollow API; call done.run() on success to drop the UP. */
     public interface OnUnfollowListener { void onUnfollow(BiliModels.DynamicItem item, Runnable done); }
@@ -76,7 +76,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private final List<BiliModels.DynamicItem> items = new ArrayList<>();
     private final List<BiliModels.DynamicUp> upList = new ArrayList<>();
     private boolean upExpanded;
-    private boolean videoOnlyTab;
+    private String feedTab = "all";
     private long liveUpCount;
 
     private final OnVideoClickListener videoListener;
@@ -91,12 +91,13 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         this.authorListener = authorListener;
     }
 
-    public boolean isVideoOnlyTab() { return videoOnlyTab; }
+    public String getFeedTab() { return feedTab; }
 
     /** Sync tab UI without firing the listener (host-driven switch). */
-    public void setVideoOnlyTab(boolean videoOnly) {
-        if (videoOnlyTab != videoOnly) {
-            videoOnlyTab = videoOnly;
+    public void setFeedTab(String tab) {
+        String next = tab != null ? tab : "all";
+        if (!next.equals(feedTab)) {
+            feedTab = next;
             notifyItemChanged(0);
         }
     }
@@ -119,7 +120,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         boolean showPaid = prefs != null && prefs.isShowPaidContent();
         Set<Long> blocked = prefs != null ? prefs.getBlockedMids() : new HashSet<>();
         for (BiliModels.DynamicItem d : raw) {
-            if (DynamicFeedLogic.isVisible(d, showPaid, blocked)) out.add(d);
+            if (DynamicFeedLogic.isVisible(d, showPaid, blocked)
+                    && DynamicFeedLogic.matchesTab(d, feedTab)) out.add(d);
         }
         return out;
     }
@@ -215,18 +217,49 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout tabs = new LinearLayout(ctx);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setGravity(Gravity.CENTER_VERTICAL);
-        tabs.addView(buildTab(ctx, "全部", !videoOnlyTab, false));
-        tabs.addView(buildTab(ctx, "视频", videoOnlyTab, true));
+        tabs.addView(buildTab(ctx, "全部", "all"));
+        tabs.addView(buildTab(ctx, "投稿", "video"));
+        tabs.addView(buildTab(ctx, "番剧", "pgc"));
+        tabs.addView(buildTab(ctx, "专栏", "article"));
+        tabs.addView(buildTab(ctx, "UP", "up"));
+        View spacer = new View(ctx);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                0, 1, 1f));
+        tabs.addView(spacer);
+        tabs.addView(buildPublishButton(ctx));
         root.addView(tabs);
 
         if (!upList.isEmpty()) buildUpStrip(ctx, root);
     }
 
-    private View buildTab(Context ctx, String label, boolean selected, boolean videoOnly) {
+    /** Circular pink + at the right end of the tab row: publish a dynamic. */
+    private View buildPublishButton(Context ctx) {
+        android.widget.ImageView btn = new android.widget.ImageView(ctx);
+        int size = dp(ctx, 34);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.gravity = Gravity.CENTER_VERTICAL;
+        btn.setLayoutParams(lp);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ThemeHelper.brandPink(ctx));
+        btn.setBackground(bg);
+        btn.setImageResource(R.drawable.ic_line_plus);
+        btn.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        btn.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
+        btn.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        btn.setClickable(true);
+        btn.setContentDescription("发布动态");
+        btn.setOnClickListener(v -> ctx.startActivity(
+                new android.content.Intent(ctx, PublishDynamicActivity.class)));
+        return btn;
+    }
+
+    private View buildTab(Context ctx, String label, String tabKey) {
+        boolean selected = tabKey.equals(feedTab);
         LinearLayout tab = new LinearLayout(ctx);
         tab.setOrientation(LinearLayout.VERTICAL);
         tab.setGravity(Gravity.CENTER_HORIZONTAL);
-        tab.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 2));
+        tab.setPadding(dp(ctx, 11), dp(ctx, 8), dp(ctx, 11), dp(ctx, 2));
         TextView tv = text(ctx, label, selected ? 16f : 15f,
                 selected ? primary(ctx) : secondary(ctx), selected);
         tab.addView(tv);
@@ -243,10 +276,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         tab.setClickable(true);
         tab.setContentDescription(label + "动态");
         tab.setOnClickListener(v -> {
-            if (videoOnlyTab == videoOnly) return;
-            videoOnlyTab = videoOnly;
+            if (tabKey.equals(feedTab)) return;
+            feedTab = tabKey;
             notifyItemChanged(0);
-            if (tabListener != null) tabListener.onFeedTab(videoOnly);
+            if (tabListener != null) tabListener.onFeedTab(tabKey);
         });
         return tab;
     }
@@ -892,6 +925,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         bg.setColor(0x80000000);
         bg.setCornerRadius(dp(ctx, 6));
         tv.setBackground(bg);
+        tv.setGravity(Gravity.CENTER);
+        tv.setIncludeFontPadding(false);
         tv.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -918,7 +953,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         }
         if (!stats.isEmpty()) {
             coverWrap.addView(overlayText(ctx,
-                    IconHelper.inline(ctx, 0xFFFFFFFF, 13, stats.toArray()),
+                    IconHelper.inline(ctx, 0xFFFFFFFF, 12.5f, stats.toArray()),
                     Gravity.BOTTOM | Gravity.START));
         }
         LinearLayout endRow = new LinearLayout(ctx);
