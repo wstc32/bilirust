@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared row / label / chip styles built on dimens+colors tokens.
+     Mine menu, drawer and list rows share these so they cannot drift apart. -->
+<resources>
+    <!-- Base for Bili.* dot-notation styles. -->
+    <style name="Bili" />
+    <!-- Full-bleed menu row: 24dp icon + label + chevron, 56dp, no capsule/box. -->
+    <style name="Bili.MenuRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/menu_row_height</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingStart">@dimen/page_padding</item>
+        <item name="android:paddingEnd">@dimen/page_padding</item>
+    </style>
+
+    <style name="Bili.MenuRowIcon">
+        <item name="android:layout_width">@dimen/icon_size</item>
+        <item name="android:layout_height">@dimen/icon_size</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:tint">@color/bili_icon</item>
+    </style>
+
+    <style name="Bili.MenuRowLabel">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">@dimen/menu_icon_gap</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:textColor">@color/cinema_text_primary</item>
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+
+    <style name="Bili.MenuRowLabelDanger" parent="Bili.MenuRowLabel">
+        <item name="android:textColor">@color/bili_danger</item>
+    </style>
+
+    <style name="Bili.MenuRowChevron">
+        <item name="android:layout_width">@dimen/chevron_size</item>
+        <item name="android:layout_height">@dimen/chevron_size</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:src">@drawable/ic_line_chevron_right</item>
+        <item name="android:tint">@color/cinema_text_tertiary</item>
+    </style>
+
+    <style name="Bili.MenuDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">@dimen/divider_height</item>
+        <item name="android:background">@color/cinema_divider</item>
+    </style>
+
+    <!-- Drawer / sidebar row: same anatomy, slightly denser. -->
+    <style name="Bili.DrawerRow" parent="Bili.MenuRow">
+        <item name="android:layout_height">@dimen/drawer_row_height</item>
+        <item name="android:paddingStart">@dimen/space_18</item>
+    </style>
+
+    <style name="Bili.SectionTitle">
+        <item name="android:textColor">@color/cinema_text_primary</item>
+        <item name="android:textSize">@dimen/text_section</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Small pill action (稍后再看 / 全部收藏夹): one height, one type size. -->
+    <style name="Bili.ChipButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">@dimen/chip_height</item>
+        <item name="android:background">@drawable/bg_ghost_pill</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">@dimen/space_12</item>
+        <item name="android:paddingEnd">@dimen/space_12</item>
+        <item name="android:textColor">@color/cinema_text_secondary</item>
+        <item name="android:textSize">@dimen/text_caption</item>
+    </style>
+
+    <style name="Bili.IconButton">
+        <item name="android:layout_width">@dimen/touch_target</item>
+        <item name="android:layout_height">@dimen/touch_target</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">@dimen/space_10</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:tint">@color/bili_icon</item>
+    </style>
+    <!-- Player action pill （点赞/投币/收藏/投屏…): one height, padding, type. -->
+    <style name="Bili.ActionPill">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:background">@drawable/bg_ghost_pill</item>
+        <item name="android:drawablePadding">@dimen/space_6</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">@dimen/space_14</item>
+        <item name="android:paddingEnd">@dimen/space_14</item>
+        <item name="android:textColor">@color/cinema_text_primary</item>
+        <item name="android:textSize">@dimen/text_body_small</item>
+    </style>
+</resources>

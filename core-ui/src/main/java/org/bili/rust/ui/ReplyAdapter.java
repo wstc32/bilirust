@@ -180,7 +180,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         if (h.ivAvatar != null) h.ivAvatar.setVisibility(View.VISIBLE);
         if (h.replyAction != null) h.replyAction.setVisibility(View.VISIBLE);
         String uname = item.uname != null && !item.uname.isEmpty() ? item.uname : "用户";
-        h.user.setText(row.isSub ? "↳ " + uname : uname);
+        h.user.setText(uname);
         String rawMsg = item.message != null ? item.message : "";
         SpannableString ss = new SpannableString(rawMsg);
         boolean matched = false;

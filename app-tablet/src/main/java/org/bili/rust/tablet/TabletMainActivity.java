@@ -314,6 +314,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                     ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
         });
         View tabletSpace = findViewById(R.id.btn_tablet_space);
+        if (tabletSpace instanceof TextView) org.bili.rust.ui.IconHelper.compoundEnd((TextView) tabletSpace, org.bili.rust.ui.R.drawable.ic_line_chevron_right, ThemeHelper.textSecondary(this), 16);
         if (tabletSpace != null) tabletSpace.setOnClickListener(v -> {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess != null && sess.mid > 0) {
@@ -349,22 +350,19 @@ public final class TabletMainActivity extends AppCompatActivity {
                 i.putExtra("title", t != null ? t : bv);
                 startActivity(i);
             }));
-            if (btnTabletMessages.getParent() instanceof android.widget.LinearLayout) {
-                android.widget.LinearLayout parent = (android.widget.LinearLayout) btnTabletMessages.getParent();
-                int idx = parent.indexOfChild(btnTabletMessages);
-                TextView btnRel = new TextView(this);
-                btnRel.setText("关注与粉丝  ›");
-                btnRel.setTextColor(ThemeHelper.textPrimary(this));
-                btnRel.setGravity(android.view.Gravity.CENTER);
-                btnRel.setTextSize(13.5f);
-                btnRel.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
-                float d = getResources().getDisplayMetrics().density;
-                android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
-                        0, (int) (48 * d), 1f);
-                rlp.setMarginEnd((int) (10 * d));
-                btnRel.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
-                parent.addView(btnRel, idx + 1, rlp);
-            }
+            View btnTabletRelations = findViewById(R.id.btn_tablet_relations);
+            if (btnTabletRelations != null) btnTabletRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
+            View btnTabletLogout = findViewById(R.id.btn_tablet_logout);
+            if (btnTabletLogout != null) btnTabletLogout.setOnClickListener(v ->
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("退出登录")
+                            .setMessage("确定要退出当前账号吗？")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("确定退出", (di, w) -> {
+                                repo.clearSession();
+                                refreshAccountUi();
+                                Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
+                            }).show());
         }
 
         etSearch.setFocusable(false);

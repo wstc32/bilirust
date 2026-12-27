@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.SeekBar;
@@ -45,6 +46,32 @@ public final class CastSenderDialog {
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_DIM = 0xFF9AA0A6;
     private static final int DANGER = 0xFFFF6B6B;
+
+    // ic_line_* artwork is white; always tint (same family as core-ui icons,
+    // duplicated here because core-cast does not depend on core-ui).
+    private static android.graphics.drawable.Drawable lineIcon(
+            Context ctx, int resId, int tint, float sizeDp) {
+        android.graphics.drawable.Drawable d =
+                androidx.core.content.ContextCompat.getDrawable(ctx, resId);
+        if (d == null) return null;
+        d = androidx.core.graphics.drawable.DrawableCompat.wrap(d.mutate());
+        androidx.core.graphics.drawable.DrawableCompat.setTint(d, tint);
+        int s = dp(ctx, sizeDp);
+        d.setBounds(0, 0, s, s);
+        return d;
+    }
+
+    private static void compoundStart(TextView tv, int resId, int tint, float sizeDp) {
+        tv.setCompoundDrawablesRelative(
+                lineIcon(tv.getContext(), resId, tint, sizeDp), null, null, null);
+        tv.setCompoundDrawablePadding(dp(tv.getContext(), 6));
+    }
+
+    private static void compoundEnd(TextView tv, int resId, int tint, float sizeDp) {
+        tv.setCompoundDrawablesRelative(
+                null, null, lineIcon(tv.getContext(), resId, tint, sizeDp), null);
+        tv.setCompoundDrawablePadding(dp(tv.getContext(), 6));
+    }
 
     private static int dp(Context ctx, float v) {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
@@ -382,7 +409,8 @@ public final class CastSenderDialog {
         BiliRepository repo = BiliRepository.get(ctx);
         LinearLayout root = darkRoot(ctx);
 
-        TextView header = text(ctx, "📺 电视遥控器 · " + dev.name, 13, PINK, true);
+        TextView header = text(ctx, "电视遥控器 · " + dev.name, 13, PINK, true);
+        compoundStart(header, R.drawable.ic_line_tv, PINK, 18);
         root.addView(header);
         TextView tvTitle = text(ctx, "正在同步电视播放状态...", 17, TEXT, true);
         tvTitle.setMaxLines(2);
@@ -429,16 +457,20 @@ public final class CastSenderDialog {
         transportLp.topMargin = dp(ctx, 10);
         transport.setLayoutParams(transportLp);
 
-        TextView btnBack = chip(ctx, "⏪ 15s", TEXT);
-        TextView btnPlay = text(ctx, "⏸", 30, TEXT, true);
-        btnPlay.setGravity(Gravity.CENTER);
+        TextView btnBack = chip(ctx, "15s", TEXT);
+        compoundStart(btnBack, R.drawable.ic_line_rewind, TEXT, 20);
+        ImageView btnPlay = new ImageView(ctx);
+        btnPlay.setImageDrawable(lineIcon(ctx, R.drawable.ic_line_pause, TEXT, 34));
+        btnPlay.setPadding(dp(ctx, 21), dp(ctx, 21), dp(ctx, 21), dp(ctx, 21));
+        btnPlay.setContentDescription("播放或暂停");
         btnPlay.setBackground(circle(PINK));
         btnPlay.setClickable(true);
         LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(ctx, 76), dp(ctx, 76));
         playLp.setMarginStart(dp(ctx, 14));
         playLp.setMarginEnd(dp(ctx, 14));
         btnPlay.setLayoutParams(playLp);
-        TextView btnFwd = chip(ctx, "15s ⏩", TEXT);
+        TextView btnFwd = chip(ctx, "15s", TEXT);
+        compoundEnd(btnFwd, R.drawable.ic_line_fast_forward, TEXT, 20);
         transport.addView(btnBack, chipLp(ctx, 1f));
         transport.addView(btnPlay);
         transport.addView(btnFwd, chipLp(ctx, 1f));
@@ -469,7 +501,8 @@ public final class CastSenderDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         volLp.topMargin = dp(ctx, 14);
         volumeRow.setLayoutParams(volLp);
-        TextView tvVolume = text(ctx, "🔊 音量 --", 13, TEXT_DIM, false);
+        TextView tvVolume = text(ctx, "音量 --", 13, TEXT_DIM, false);
+        compoundStart(tvVolume, R.drawable.ic_line_volume, TEXT_DIM, 18);
         tvVolume.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 92), ViewGroup.LayoutParams.WRAP_CONTENT));
         SeekBar volumeBar = new SeekBar(ctx);
         volumeBar.setMax(100);
@@ -524,7 +557,7 @@ public final class CastSenderDialog {
             BiliModels.CastCommand c = new BiliModels.CastCommand();
             c.cmd = playing[0] ? "pause" : "resume";
             playing[0] = !playing[0];
-            btnPlay.setText(playing[0] ? "⏸" : "▶");
+            btnPlay.setImageDrawable(lineIcon(ctx, playing[0] ? R.drawable.ic_line_pause : R.drawable.ic_line_play, TEXT, 34));
             send.accept(c);
         });
         btnBack.setOnClickListener(v -> {
@@ -628,7 +661,7 @@ public final class CastSenderDialog {
         volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser) tvVolume.setText("🔊 音量 " + progress + "%");
+                if (fromUser) tvVolume.setText("音量 " + progress + "%");
             }
 
             @Override
@@ -662,7 +695,7 @@ public final class CastSenderDialog {
                         durationMs[0] = st.durationMs;
                         speed[0] = st.speed > 0 ? st.speed : 1.0f;
                         qn[0] = st.qn;
-                        btnPlay.setText(st.playing ? "⏸" : "▶");
+                        btnPlay.setImageDrawable(lineIcon(ctx, st.playing ? R.drawable.ic_line_pause : R.drawable.ic_line_play, TEXT, 34));
                         tvTitle.setText(st.title != null && !st.title.isEmpty() ? st.title : st.bvid);
                         String state = st.live ? "直播中" : (st.playing ? "播放中" : "已暂停");
                         String dm = st.danmakuEnabled ? "弹幕开" : "弹幕关";
@@ -684,11 +717,11 @@ public final class CastSenderDialog {
                             volumeBar.setEnabled(true);
                             if (!volumeDragging[0]) {
                                 volumeBar.setProgress(Math.min(100, st.volume));
-                                tvVolume.setText("🔊 音量 " + st.volume + "%");
+                                tvVolume.setText("音量 " + st.volume + "%");
                             }
                         } else {
                             volumeBar.setEnabled(false);
-                            tvVolume.setText("🔊 音量 --");
+                            tvVolume.setText("音量 --");
                         }
                         handler.postDelayed(statusPoller[0], 1000);
                     }

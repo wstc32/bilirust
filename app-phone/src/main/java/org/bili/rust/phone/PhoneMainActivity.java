@@ -792,24 +792,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 i.putExtra("title", t != null ? t : bv);
                 startActivity(i);
             }));
-            // Add a clean "关注与粉丝" quick pill right below Messages in mine panel
-            if (btnMessages.getParent() instanceof LinearLayout) {
-                LinearLayout parent = (LinearLayout) btnMessages.getParent();
-                int idx = parent.indexOfChild(btnMessages);
-                TextView btnRelations = new TextView(this);
-                btnRelations.setText("关注与粉丝  ›");
-                btnRelations.setTextColor(ThemeHelper.textPrimary(this));
-                btnRelations.setTextSize(14f);
-                btnRelations.setTypeface(null, android.graphics.Typeface.BOLD);
-                btnRelations.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
-                float d = getResources().getDisplayMetrics().density;
-                btnRelations.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
-                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.topMargin = (int) (8 * d);
-                btnRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
-                parent.addView(btnRelations, idx + 1, rlp);
-            }
+            View btnRelations = findViewById(R.id.btn_relations);
+            if (btnRelations != null) btnRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
         }
 
         refreshAccountUi();
@@ -1023,7 +1007,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (tvStatDynamic != null) tvStatDynamic.setText(String.valueOf(s.dynamicCount));
             if (tvStatFollowing != null) tvStatFollowing.setText(String.valueOf(s.following));
             if (tvStatFollower != null) tvStatFollower.setText(String.valueOf(s.follower));
-            btnQrLogin.setText("空间 ›");
+            btnQrLogin.setText("空间");
+            org.bili.rust.ui.IconHelper.compoundEnd(btnQrLogin, org.bili.rust.ui.R.drawable.ic_line_chevron_right, ThemeHelper.textSecondary(this), 16);
             if (s.face != null && !s.face.isEmpty()) {
                 ivTopAvatar.setVisibility(View.VISIBLE);
                 tvTopAvatar.setVisibility(View.GONE);
@@ -1048,6 +1033,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (pbMineExp != null) pbMineExp.setVisibility(View.GONE);
             if (mineStatsRow != null) mineStatsRow.setVisibility(View.GONE);
             btnQrLogin.setText("登录");
+            org.bili.rust.ui.IconHelper.clearCompound(btnQrLogin);
             ivTopAvatar.setVisibility(View.GONE);
             tvTopAvatar.setVisibility(View.VISIBLE);
             tvTopAvatar.setText("游");

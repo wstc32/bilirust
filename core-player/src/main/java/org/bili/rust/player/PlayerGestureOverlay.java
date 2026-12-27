@@ -186,13 +186,13 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 if (x < w * 0.33f) {
                     long target = Math.max(0, callbacks.getCurrentPositionMs() - 10_000L);
                     callbacks.onSeekCommit(target);
-                    showCenterHud("« 快退 10 秒");
+                    showCenterHud("快退 10 秒");
                 } else if (x > w * 0.67f) {
                     long dur = callbacks.getDurationMs();
                     long target = callbacks.getCurrentPositionMs() + 10_000L;
                     if (dur > 0) target = Math.min(dur, target);
                     callbacks.onSeekCommit(target);
-                    showCenterHud("快进 10 秒 »");
+                    showCenterHud("快进 10 秒");
                 } else {
                     callbacks.onDoubleTapCenter();
                 }
@@ -207,8 +207,8 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 isLongPressSpeedActive = true;
                 callbacks.onTempSpeedStart(speed, isRight);
                 tvTopSpeedPill.setText(isRight
-                        ? ("▶▶ " + speed + "x 快倍速播放中")
-                        : ("◀◀ " + speed + "x 慢倍速播放中"));
+                        ? (speed + "x 快倍速播放中")
+                        : (speed + "x 慢倍速播放中"));
                 tvTopSpeedPill.setVisibility(VISIBLE);
             }
         });
@@ -267,9 +267,9 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         zp.topMargin = (int) ((compact ? 4 : 8) * d);
         zp.bottomMargin = (int) ((compact ? 6 : 10) * d);
-        zones.addView(makeZoneBox(ctx, d, "左半屏", "↕ 亮度\n● 长按 " + leftLongSpeed + "x"));
-        zones.addView(makeZoneBox(ctx, d, "全屏手势", "↔ 快退/快进\n⤢ 缩放与旋转"));
-        zones.addView(makeZoneBox(ctx, d, "右半屏", "↕ 音量\n● 长按 " + rightLongSpeed + "x"));
+        zones.addView(makeZoneBox(ctx, d, "左半屏", "上下滑动调亮度\n长按 " + leftLongSpeed + "x"));
+        zones.addView(makeZoneBox(ctx, d, "全屏手势", "左右滑动快退/快进\n双指缩放与旋转"));
+        zones.addView(makeZoneBox(ctx, d, "右半屏", "上下滑动调音量\n长按 " + rightLongSpeed + "x"));
         overlay.addView(zones, zp);
 
         TextView okBtn = new TextView(ctx);

@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -52,7 +53,7 @@ public final class SearchActivity extends AppCompatActivity {
     private BiliRepository repo;
     private UiPrefs prefs;
     private EditText input;
-    private TextView clearBtn;
+    private ImageView clearBtn;
     private LinearLayout hotBox;
     private LinearLayout discoverBox;
     private LinearLayout historyBox;
@@ -82,8 +83,7 @@ public final class SearchActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(12), dp(8));
-        TextView back = tv("‹", 30f, ThemeHelper.textPrimary(this), false);
-        back.setPadding(dp(10), 0, dp(8), dp(6));
+        ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
         top.addView(back);
@@ -93,7 +93,7 @@ public final class SearchActivity extends AppCompatActivity {
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setBackgroundResource(R.drawable.bg_search_pill);
         pill.setPadding(dp(12), 0, dp(6), 0);
-        TextView magnifier = tv("🔍", 14f, ThemeHelper.textSecondary(this), false);
+        ImageView magnifier = IconHelper.iconView(this, R.drawable.ic_line_search, ThemeHelper.textSecondary(this), 18);
         pill.addView(magnifier);
         input = new EditText(this);
         input.setHint("搜索视频、UP 主或 BV 号");
@@ -112,8 +112,8 @@ public final class SearchActivity extends AppCompatActivity {
         });
         pill.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        clearBtn = tv("✕", 14f, ThemeHelper.textSecondary(this), false);
-        clearBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        clearBtn = IconHelper.iconButton(this, R.drawable.ic_line_close,
+                ThemeHelper.textSecondary(this), 16, 8, "清除");
         clearBtn.setClickable(true);
         clearBtn.setVisibility(input.getText().length() > 0 ? View.VISIBLE : View.GONE);
         clearBtn.setOnClickListener(v -> input.setText(""));
@@ -144,7 +144,7 @@ public final class SearchActivity extends AppCompatActivity {
         setContentView(root);
 
         // 大家都在搜
-        content.addView(sectionHeader("大家都在搜", "完整榜单 ›",
+        content.addView(sectionHeader("大家都在搜", "完整榜单",
                 v -> { showFullBoard = !showFullBoard; renderHot(); },
                 v -> loadHot()));
         hotBox = new LinearLayout(this);
@@ -189,13 +189,17 @@ public final class SearchActivity extends AppCompatActivity {
         row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
         if (action != null) {
             TextView a = tv(action, 12.5f, ThemeHelper.textSecondary(this), false);
+            IconHelper.compoundEnd(a, R.drawable.ic_line_chevron_right,
+                    ThemeHelper.textSecondary(this), 14);
             a.setPadding(dp(8), dp(4), dp(8), dp(4));
             a.setClickable(true);
             a.setOnClickListener(actionClick);
             row.addView(a);
         }
         if (refreshClick != null) {
-            TextView r = tv("⟳ 刷新", 12.5f, ThemeHelper.textSecondary(this), false);
+            TextView r = tv("刷新", 12.5f, ThemeHelper.textSecondary(this), false);
+            IconHelper.compoundStart(r, R.drawable.ic_line_refresh,
+                    ThemeHelper.textSecondary(this), 14);
             r.setPadding(dp(8), dp(4), 0, dp(4));
             r.setClickable(true);
             r.setOnClickListener(refreshClick);

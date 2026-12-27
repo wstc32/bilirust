@@ -233,51 +233,24 @@
                         android:orientation="horizontal">
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_like"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_like"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="点赞"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="点赞" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_coin"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_coin"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="投币"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="投币" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_fav"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_fav"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="收藏"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="收藏" />
 
                         <TextView
                             android:id="@+id/btn_toview"
@@ -286,20 +259,11 @@
                             android:visibility="gone" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_cast"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_bili_cast"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="投屏"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="投屏" />
 
                         <TextView
                             android:id="@+id/btn_danmaku_toggle"
@@ -318,82 +282,38 @@
                             android:textSize="13sp" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_jump_time"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="空降跳转"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="空降跳转" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_quality"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_quality"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="画质"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="画质" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_speed"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_speed"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="1.0x"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="1.0x" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_bg_audio"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_audio"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="听视频"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="听视频" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_mini_window"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_mini"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="小窗"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="小窗" />
 
                         <TextView
                             android:id="@+id/btn_pip"
@@ -402,20 +322,11 @@
                             android:visibility="gone" />
 
                         <TextView
+                            style="@style/Bili.ActionPill"
                             android:id="@+id/btn_gesture_help"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:minHeight="40dp"
-                            android:background="@drawable/bg_ghost_pill"
                             android:drawableStart="@drawable/ic_action_more"
-                            android:drawablePadding="6dp"
-                            android:gravity="center"
-                            android:paddingStart="14dp"
-                            android:paddingEnd="14dp"
-                            android:text="更多"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="13sp" />
+                            android:text="更多" />
                     </LinearLayout>
                 </HorizontalScrollView>
 
@@ -427,7 +338,7 @@
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
                     android:paddingBottom="10dp"
-                    android:text="← 左右滑动查看更多功能"
+                    android:text="左右滑动查看更多功能"
                     android:textColor="@color/cinema_text_secondary"
                     android:textSize="11sp"
                     android:visibility="gone" />
@@ -478,7 +389,7 @@
                             android:id="@+id/btn_expand_comments"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="展开全部 ›"
+                            android:text="展开全部"
                             android:textColor="@color/bili_pink"
                             android:textSize="12sp"
                             android:textStyle="bold" />

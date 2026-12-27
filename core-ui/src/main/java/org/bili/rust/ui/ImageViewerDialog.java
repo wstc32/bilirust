@@ -111,7 +111,8 @@ public final class ImageViewerDialog {
             }
         });
 
-        TextView close = button(ctx, "✕");
+        ImageView close = IconHelper.iconButton(ctx, R.drawable.ic_line_close,
+                Color.WHITE, 24, 12, "关闭");
         FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48));
         closeLp.gravity = Gravity.TOP | Gravity.START;
         closeLp.topMargin = dp(ctx, 24);

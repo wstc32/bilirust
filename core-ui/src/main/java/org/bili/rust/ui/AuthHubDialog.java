@@ -87,11 +87,10 @@ public final class AuthHubDialog {
         banner.setPadding(bPad, (int) ((ultraCompact ? 14 : 18) * d), bPad, (int) ((ultraCompact ? 12 : 16) * d));
 
         // Top-right close pill
-        TextView btnCloseX = new TextView(ctx);
-        btnCloseX.setText("×");
-        btnCloseX.setTextColor(ThemeHelper.textSecondary(ctx));
-        btnCloseX.setTextSize(18f);
-        btnCloseX.setGravity(Gravity.CENTER);
+        ImageView btnCloseX = IconHelper.iconView(ctx, R.drawable.ic_line_close,
+                ThemeHelper.textSecondary(ctx), 18);
+        btnCloseX.setPadding((int) (7 * d), (int) (7 * d), (int) (7 * d), (int) (7 * d));
+        btnCloseX.setContentDescription("关闭");
         btnCloseX.setBackgroundResource(R.drawable.bg_ghost_pill);
         FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams((int) (32 * d), (int) (32 * d));
         closeLp.gravity = Gravity.TOP | Gravity.END;

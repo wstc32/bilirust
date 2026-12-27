@@ -254,10 +254,9 @@ public final class MineLibraryHelper {
 
         row.addView(textCol, tLp);
 
-        TextView chevron = new TextView(ctx);
-        chevron.setText("›");
-        chevron.setTextColor(ThemeHelper.textSecondary(ctx));
-        chevron.setTextSize(20f);
+        ImageView chevron = IconHelper.iconView(ctx, R.drawable.ic_line_chevron_right,
+                ThemeHelper.textSecondary(ctx), 18);
+        chevron.setContentDescription("打开");
         row.addView(chevron);
 
         container.addView(row, new LinearLayout.LayoutParams(

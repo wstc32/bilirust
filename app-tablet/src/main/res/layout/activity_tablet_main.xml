@@ -41,7 +41,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -89,7 +89,7 @@
         <LinearLayout
             android:id="@+id/side_messages"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -98,17 +98,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="✉️"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_mail"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="消息"
                 android:textColor="@color/cinema_text_primary"
@@ -140,7 +140,7 @@
         <LinearLayout
             android:id="@+id/side_history"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -149,17 +149,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="🕘"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_history"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="观看历史"
                 android:textColor="@color/cinema_text_primary"
@@ -168,7 +168,7 @@
         <LinearLayout
             android:id="@+id/side_toview"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -177,17 +177,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="⏰"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_clock"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="稍后再看"
                 android:textColor="@color/cinema_text_primary"
@@ -196,7 +196,7 @@
         <LinearLayout
             android:id="@+id/side_fav"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -205,17 +205,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="⭐"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_star"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="我的收藏"
                 android:textColor="@color/cinema_text_primary"
@@ -234,7 +234,7 @@
         <LinearLayout
             android:id="@+id/side_cast"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -243,17 +243,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="📡"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_cast"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="投屏遥控"
                 android:textColor="@color/cinema_text_primary"
@@ -262,7 +262,7 @@
         <LinearLayout
             android:id="@+id/side_quality"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -271,17 +271,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="🎚️"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_sliders"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="画质档"
                 android:textColor="@color/cinema_text_primary"
@@ -290,7 +290,7 @@
         <LinearLayout
             android:id="@+id/btn_rail_settings"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -309,7 +309,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:text="设置"
                 android:textColor="@color/cinema_text_primary"
                 android:textSize="15sp" />
@@ -327,7 +327,7 @@
         <LinearLayout
             android:id="@+id/side_incognito"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="@dimen/drawer_row_height"
             android:background="?attr/selectableItemBackground"
             android:clickable="true"
             android:focusable="true"
@@ -336,17 +336,17 @@
             android:paddingStart="18dp"
             android:paddingEnd="14dp">
 
-            <TextView
-                android:layout_width="30dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="🕶️"
-                android:textSize="17sp" />
+            <ImageView
+                android:layout_width="@dimen/icon_size"
+                android:layout_height="24dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_glasses"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="@dimen/menu_icon_gap"
                 android:layout_weight="1"
                 android:text="无痕浏览"
                 android:textColor="@color/cinema_text_primary"
@@ -449,12 +449,13 @@
                 android:contentDescription="消息"
                 android:focusable="true">
 
-                <TextView
+                <ImageView
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:text="🔔"
-                    android:textSize="19sp" />
+                            android:padding="10dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_bell"
+                            android:tint="@color/bili_icon_primary" />
 
                 <TextView
                     android:id="@+id/tv_tablet_bell_badge"
@@ -628,7 +629,7 @@
                         android:orientation="horizontal"
                         android:paddingBottom="8dp">
 
-                        <TextView
+                        <ImageView
                             android:id="@+id/btn_tablet_mine_cast"
                             android:layout_width="44dp"
                             android:layout_height="40dp"
@@ -636,11 +637,15 @@
                             android:clickable="true"
                             android:contentDescription="投屏"
                             android:focusable="true"
-                            android:gravity="center"
-                            android:text="📡"
-                            android:textSize="19sp" />
+                                android:paddingStart="10dp"
+                                android:paddingTop="8dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="8dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_cast"
+                            android:tint="@color/bili_icon" />
 
-                        <TextView
+                        <ImageView
                             android:id="@+id/btn_tablet_mine_theme"
                             android:layout_width="44dp"
                             android:layout_height="40dp"
@@ -648,11 +653,15 @@
                             android:clickable="true"
                             android:contentDescription="主题装扮"
                             android:focusable="true"
-                            android:gravity="center"
-                            android:text="👕"
-                            android:textSize="19sp" />
+                                android:paddingStart="10dp"
+                                android:paddingTop="8dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="8dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_shirt"
+                            android:tint="@color/bili_icon" />
 
-                        <TextView
+                        <ImageView
                             android:id="@+id/btn_tablet_mine_night"
                             android:layout_width="44dp"
                             android:layout_height="40dp"
@@ -660,9 +669,13 @@
                             android:clickable="true"
                             android:contentDescription="夜间模式"
                             android:focusable="true"
-                            android:gravity="center"
-                            android:text="🌙"
-                            android:textSize="19sp" />
+                                android:paddingStart="10dp"
+                                android:paddingTop="8dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="8dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_moon"
+                            android:tint="@color/bili_icon" />
 
                         <TextView
                             android:id="@+id/btn_tablet_space"
@@ -674,7 +687,7 @@
                             android:gravity="center"
                             android:paddingStart="10dp"
                             android:paddingEnd="4dp"
-                            android:text="空间 ›"
+                            android:text="空间"
                             android:textColor="@color/cinema_text_primary"
                             android:textSize="14sp" />
                     </LinearLayout>
@@ -746,13 +759,16 @@
                                     android:textStyle="bold"
                                     android:visibility="gone" />
 
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:paddingStart="8dp"
-                                    android:text="✎"
-                                    android:textColor="@color/cinema_text_secondary"
-                                    android:textSize="15sp" />
+                                <ImageView
+                                    android:layout_width="28dp"
+                                    android:layout_height="24dp"
+                                        android:paddingStart="6dp"
+                                        android:paddingTop="3dp"
+                                        android:paddingEnd="4dp"
+                                        android:paddingBottom="3dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_edit"
+                            android:tint="@color/bili_icon" />
                             </LinearLayout>
 
                             <TextView
@@ -896,20 +912,18 @@
                     android:paddingBottom="10dp">
 
                     <TextView
+                            style="@style/Bili.SectionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="历史记录"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:text="历史记录" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:layout_marginStart="6dp"
-                        android:text="›"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="22sp" />
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_line_chevron_right"
+                            android:tint="@color/cinema_text_tertiary" />
                 </LinearLayout>
 
                 <androidx.recyclerview.widget.RecyclerView
@@ -941,38 +955,22 @@
                     android:paddingBottom="8dp">
 
                     <TextView
+                            style="@style/Bili.SectionTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="收藏夹"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:text="收藏夹" />
 
                     <TextView
+                        style="@style/Bili.ChipButton"
                         android:id="@+id/btn_tablet_toview"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:background="@drawable/bg_ghost_pill"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="稍后再看"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="12sp" />
+                        android:text="稍后再看" />
 
                     <TextView
+                        style="@style/Bili.ChipButton"
                         android:id="@+id/btn_tablet_favorites"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
                         android:layout_marginStart="8dp"
-                        android:background="@drawable/bg_ghost_pill"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
-                        android:text="全部收藏夹"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="12sp" />
+                        android:text="全部收藏夹" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -983,83 +981,91 @@
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_messages"
-                    android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    style="@style/Bili.MenuRow"
                     android:layout_marginStart="-24dp"
                     android:layout_marginEnd="-24dp"
-                    android:layout_marginTop="18dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp">
+                    android:layout_marginTop="@dimen/space_16">
 
-                    <TextView
-                        android:layout_width="34dp"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="✉"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="17sp" />
+                    <ImageView
+                        style="@style/Bili.MenuRowIcon"
+                        android:contentDescription="消息中心"
+                        android:src="@drawable/ic_line_mail" />
 
                     <TextView
                         android:id="@+id/tv_tablet_messages_label"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="消息中心"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="15sp" />
+                        style="@style/Bili.MenuRowLabel"
+                        android:text="消息中心" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="›"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="20sp" />
+                    <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
                 </LinearLayout>
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
+                    style="@style/Bili.MenuDivider"
                     android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp"
-                    android:background="@color/cinema_divider" />
+                    android:layout_marginEnd="-24dp" />
+
+                <LinearLayout
+                    android:id="@+id/btn_tablet_relations"
+                    style="@style/Bili.MenuRow"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp">
+
+                    <ImageView
+                        style="@style/Bili.MenuRowIcon"
+                        android:contentDescription="关注与粉丝"
+                        android:src="@drawable/ic_line_people" />
+
+                    <TextView
+                        style="@style/Bili.MenuRowLabel"
+                        android:text="关注与粉丝" />
+
+                    <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
+                </LinearLayout>
+
+                <View
+                    style="@style/Bili.MenuDivider"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp" />
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_settings"
-                    android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    style="@style/Bili.MenuRow"
                     android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp">
+                    android:layout_marginEnd="-24dp">
+
+                    <ImageView
+                        style="@style/Bili.MenuRowIcon"
+                        android:contentDescription="设置"
+                        android:src="@drawable/ic_line_settings" />
 
                     <TextView
-                        android:layout_width="34dp"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="⚙"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="17sp" />
+                        style="@style/Bili.MenuRowLabel"
+                        android:text="设置" />
+
+                    <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
+                </LinearLayout>
+
+                <View
+                    style="@style/Bili.MenuDivider"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp" />
+
+                <LinearLayout
+                    android:id="@+id/btn_tablet_logout"
+                    style="@style/Bili.MenuRow"
+                    android:layout_marginStart="-24dp"
+                    android:layout_marginEnd="-24dp">
+
+                    <ImageView
+                        style="@style/Bili.MenuRowIcon"
+                        android:contentDescription="退出登录"
+                        android:src="@drawable/ic_line_logout" android:tint="@color/bili_danger" />
 
                     <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="设置"
-                        android:textColor="@color/cinema_text_primary"
-                        android:textSize="15sp" />
+                        style="@style/Bili.MenuRowLabelDanger"
+                        android:text="退出登录" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="›"
-                        android:textColor="@color/cinema_text_secondary"
-                        android:textSize="20sp" />
+                    <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

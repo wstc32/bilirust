@@ -204,10 +204,14 @@ public final class RelationListDialog {
                                     Runnable syncBtn = () -> {
                                         if (followed[0]) {
                                             btnAct.setText(mutual[0] ? "互相关注" : "已关注");
+                                            IconHelper.compoundStart(btnAct, R.drawable.ic_line_check,
+                                                    ThemeHelper.textSecondary(ctx), 14);
                                             btnAct.setBackgroundResource(R.drawable.bg_ghost_pill);
                                             btnAct.setTextColor(ThemeHelper.textSecondary(ctx));
                                         } else {
-                                            btnAct.setText(f ? "回关" : "+ 关注");
+                                            btnAct.setText(f ? "回关" : "关注");
+                                            IconHelper.compoundStart(btnAct, R.drawable.ic_line_plus,
+                                                    ThemeHelper.brandPink(ctx), 14);
                                             btnAct.setBackgroundResource(R.drawable.bg_ghost_pill_active);
                                             btnAct.setTextColor(ThemeHelper.brandPink(ctx));
                                         }

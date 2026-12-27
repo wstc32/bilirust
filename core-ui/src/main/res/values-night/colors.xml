@@ -24,4 +24,7 @@
     <color name="live_red">#FF4D6D</color>
     <color name="cast_green">#4ADE80</color>
     <color name="focus_white">#FFFFFF</color>
+    <color name="bili_danger">#FF6B6B</color>
+    <color name="bili_icon">@color/cinema_text_secondary</color>
+    <color name="bili_icon_primary">@color/cinema_text_primary</color>
 </resources>

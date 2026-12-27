@@ -132,24 +132,29 @@ public final class UpSpaceDialog {
 
         final boolean[] isFollowing = {false};
         TextView btnFollow = new TextView(ctx);
-        btnFollow.setText("+ 关注");
+        btnFollow.setText("关注");
         btnFollow.setTextColor(ThemeHelper.ctaText(ctx));
         btnFollow.setTextSize(13f);
         btnFollow.setTypeface(null, android.graphics.Typeface.BOLD);
         btnFollow.setGravity(Gravity.CENTER);
         btnFollow.setBackgroundResource(R.drawable.bg_chip_selected);
         btnFollow.setPadding((int) (16 * d), (int) (8 * d), (int) (16 * d), (int) (8 * d));
+        IconHelper.compoundStart(btnFollow, R.drawable.ic_line_plus, ThemeHelper.ctaText(ctx), 15);
         LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         flLp.setMarginEnd((int) (8 * d));
         actRow.addView(btnFollow, flLp);
 
         Runnable syncFollowUi = () -> {
             if (isFollowing[0]) {
-                btnFollow.setText("已关注 ✓");
+                btnFollow.setText("已关注");
+                IconHelper.compoundStart(btnFollow, R.drawable.ic_line_check,
+                        ThemeHelper.brandPink(ctx), 15);
                 btnFollow.setBackgroundResource(R.drawable.bg_ghost_pill_active);
                 btnFollow.setTextColor(ThemeHelper.brandPink(ctx));
             } else {
-                btnFollow.setText("+ 关注");
+                btnFollow.setText("关注");
+                IconHelper.compoundStart(btnFollow, R.drawable.ic_line_plus,
+                        ThemeHelper.ctaText(ctx), 15);
                 btnFollow.setBackgroundResource(R.drawable.bg_chip_selected);
                 btnFollow.setTextColor(ThemeHelper.ctaText(ctx));
             }

@@ -28,7 +28,7 @@ import java.util.Set;
  * - Continuous monotonic clock interpolation between ExoPlayer ticks (zero stutter/flicker)
  * - Full-width track scheduling across both portrait and landscape (never leaves right half empty)
  * - Stable track assignment so active danmaku never flicker out mid-flight
- * - Rounded double-layer cinema outline, sakura "×N" viral merge pill, local sent sakura border
+ * - Rounded double-layer cinema outline, sakura repeat-count merge pill, local sent sakura border
  * - Bottom fixed danmaku strictly respects subtitle safeZoneRatio
  */
 public final class DanmakuOverlayView extends View {

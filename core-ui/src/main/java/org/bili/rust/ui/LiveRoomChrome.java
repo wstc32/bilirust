@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Official-style live room chrome: top bar (back, anchor avatar/name/likes,
- * follow heart, audience count, 更多直播›), bottom bar (more menu, danmaku
+ * follow heart, audience count, more-live), bottom bar (more menu, danmaku
  * input + emote, like heart). No guard/anchor-icon, gift, ticket or
  * commerce cards. Rank chips stay hidden until a rank API is verified.
  */
@@ -75,11 +75,8 @@ public final class LiveRoomChrome {
                 new int[]{0x99000000, 0x00000000});
         top.setBackground(topBg);
 
-        TextView back = label(ctx, "‹", 30f, 0xFFFFFFFF, false);
-        back.setGravity(Gravity.CENTER);
-        back.setPadding(dp(10), dp(2), dp(10), dp(6));
-        back.setClickable(true);
-        back.setContentDescription("返回");
+        ImageView back = IconHelper.iconButton(ctx, R.drawable.ic_line_chevron_left,
+                0xFFFFFFFF, 24, 10, "返回");
         back.setOnClickListener(v -> callbacks.onBack());
         top.addView(back);
 
@@ -102,7 +99,8 @@ public final class LiveRoomChrome {
         nameCol.addView(anchorSub);
         top.addView(nameCol);
 
-        followBtn = label(ctx, "♥ 关注", 12.5f, 0xFFFFFFFF, true);
+        followBtn = label(ctx, "关注", 12.5f, 0xFFFFFFFF, true);
+        IconHelper.compoundStart(followBtn, R.drawable.ic_line_heart, 0xFFFFFFFF, 15);
         GradientDrawable followBg = new GradientDrawable();
         followBg.setShape(GradientDrawable.RECTANGLE);
         followBg.setColor(ThemeHelper.brandPink(ctx));
@@ -117,7 +115,8 @@ public final class LiveRoomChrome {
         audience.setPadding(dp(10), dp(6), dp(2), dp(6));
         top.addView(audience);
 
-        TextView moreLive = label(ctx, "更多直播 ›", 12.5f, 0xFFFFFFFF, false);
+        TextView moreLive = label(ctx, "更多直播", 12.5f, 0xFFFFFFFF, false);
+        IconHelper.compoundEnd(moreLive, R.drawable.ic_line_chevron_right, 0xFFFFFFFF, 15);
         moreLive.setPadding(dp(6), dp(8), dp(2), dp(8));
         moreLive.setClickable(true);
         moreLive.setOnClickListener(v -> showMoreLive());
@@ -129,20 +128,18 @@ public final class LiveRoomChrome {
         playerContainer.addView(top, topLp);
 
         // Bottom bar augmentation around the existing danmaku input.
-        likeBtn = label(ctx, "♥", 22f, ThemeHelper.brandPink(ctx), false);
+        likeBtn = label(ctx, "", 13f, ThemeHelper.brandPink(ctx), false);
+        IconHelper.compoundStart(likeBtn, R.drawable.ic_line_heart,
+                ThemeHelper.brandPink(ctx), 22);
         if (input != null && input.getParent() instanceof LinearLayout) {
             LinearLayout bar = (LinearLayout) input.getParent();
-            TextView more = label(ctx, "☰", 19f, ThemeHelper.textSecondary(ctx), false);
-            more.setPadding(dp(10), dp(8), dp(10), dp(8));
-            more.setClickable(true);
-            more.setContentDescription("更多菜单");
+            ImageView more = IconHelper.iconButton(ctx, R.drawable.ic_line_danmaku,
+                    ThemeHelper.textSecondary(ctx), 24, 10, "更多菜单");
             more.setOnClickListener(v -> showMoreMenu());
             bar.addView(more, 0);
 
-            TextView emote = label(ctx, "😊", 19f, ThemeHelper.textSecondary(ctx), false);
-            emote.setPadding(dp(10), dp(8), dp(6), dp(8));
-            emote.setClickable(true);
-            emote.setContentDescription("表情");
+            ImageView emote = IconHelper.iconButton(ctx, R.drawable.ic_line_emote,
+                    ThemeHelper.textSecondary(ctx), 24, 10, "表情");
             emote.setOnClickListener(v -> EmotePickerDialog.show(emote, token -> {
                 int pos = Math.max(0, input.getSelectionStart());
                 input.getText().insert(pos, token);
@@ -186,19 +183,21 @@ public final class LiveRoomChrome {
         anchorSub.setText(sub.toString());
         anchorSub.setVisibility(sub.length() > 0 ? View.VISIBLE : View.GONE);
         audience.setText(info.online > 0
-                ? "👥 " + FormatUtils.formatCount(info.online) : "");
-        followBtn.setText(following ? "♥ 已关注" : "♥ 关注");
+                ? FormatUtils.formatCount(info.online) : "");
+        if (info.online > 0) IconHelper.compoundStart(audience,
+                R.drawable.ic_line_people, 0xFFFFFFFF, 16);
+        else IconHelper.clearCompound(audience);
+        followBtn.setText(following ? "已关注" : "关注");
         refreshLike();
     }
 
     public void setFollowing(boolean following) {
-        followBtn.setText(following ? "♥ 已关注" : "♥ 关注");
+        followBtn.setText(following ? "已关注" : "关注");
     }
 
     private void refreshLike() {
-        likeBtn.setText(likeCount > 0
-                ? "♥ " + FormatUtils.formatCount(likeCount) : "♥");
-        likeBtn.setTextSize(likeCount > 0 ? 13f : 22f);
+        likeBtn.setText(likeCount > 0 ? FormatUtils.formatCount(likeCount) : "");
+        likeBtn.setTextSize(13f);
     }
 
     /**

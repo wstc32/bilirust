@@ -1,0 +1,7 @@
+<!-- 24dp line icon, 1.8 stroke, round caps. White artwork: always tint at use site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:pathData="M10.2,4.6L11.1,4.5L10.8,1.9L13.2,1.9L12.9,4.5L13.8,4.6L15.9,5.5L16.7,6.0L18.3,4.0L20.0,5.7L18.0,7.3L18.5,8.1L19.4,10.2L19.5,11.1L22.1,10.8L22.1,13.2L19.5,12.9L19.4,13.8L18.5,15.9L18.0,16.7L20.0,18.3L18.3,20.0L16.7,18.0L15.9,18.5L13.8,19.4L12.9,19.5L13.2,22.1L10.8,22.1L11.1,19.5L10.2,19.4L8.1,18.5L7.3,18.0L5.7,20.0L4.0,18.3L6.0,16.7L5.5,15.9L4.6,13.8L4.5,12.9L1.9,13.2L1.9,10.8L4.5,11.1L4.6,10.2L5.5,8.1L6.0,7.3L4.0,5.7L5.7,4.0L7.3,6.0L8.1,5.5z" android:strokeWidth="1.8" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:fillColor="@android:color/transparent" android:pathData="M8.8,12a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" android:strokeWidth="1.8" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

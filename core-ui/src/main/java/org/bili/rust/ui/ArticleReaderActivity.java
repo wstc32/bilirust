@@ -75,7 +75,9 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(6), dp(16), dp(6));
-        TextView back = text("‹ 返回", 16f, ThemeHelper.textPrimary(this), true);
+        TextView back = text("返回", 16f, ThemeHelper.textPrimary(this), true);
+        IconHelper.compoundStart(back, R.drawable.ic_line_chevron_left,
+                ThemeHelper.textPrimary(this), 18);
         back.setPadding(dp(8), dp(8), dp(12), dp(8));
         back.setOnClickListener(v -> finish());
         top.addView(back);

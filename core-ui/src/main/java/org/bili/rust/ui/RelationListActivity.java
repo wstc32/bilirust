@@ -62,8 +62,7 @@ public final class RelationListActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(16), dp(4));
-        TextView back = tv("‹", 30f, ThemeHelper.textPrimary(this), false);
-        back.setPadding(dp(10), 0, dp(10), dp(6));
+        ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
         top.addView(back);
@@ -205,8 +204,9 @@ public final class RelationListActivity extends AppCompatActivity {
         if (u.face != null && !u.face.isEmpty()) ImageLoader.loadCircle(avatar, u.face);
         avatarWrap.addView(avatar, new FrameLayout.LayoutParams(dp(50), dp(50)));
         if (u.officialType == 0 || u.officialType == 1) {
-            TextView bolt = tv("⚡", 10f, 0xFFFFFFFF, true);
-            bolt.setGravity(Gravity.CENTER);
+            ImageView bolt = IconHelper.iconView(this, R.drawable.ic_line_bolt, 0xFFFFFFFF, 11);
+            bolt.setPadding(dp(3), dp(3), dp(3), dp(3));
+            bolt.setContentDescription("认证");
             GradientDrawable bb = new GradientDrawable();
             bb.setShape(GradientDrawable.OVAL);
             bb.setColor(u.officialType == 0 ? 0xFFF5A623 : 0xFF00AEEC);

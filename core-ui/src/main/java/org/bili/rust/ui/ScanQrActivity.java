@@ -14,6 +14,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -73,8 +74,7 @@ public final class ScanQrActivity extends AppCompatActivity
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(36), dp(16), dp(10));
-        TextView back = tv("‹", 30f, 0xFFFFFFFF, false);
-        back.setPadding(dp(10), 0, dp(10), dp(6));
+        ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, 0xFFFFFFFF, 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
         top.addView(back);

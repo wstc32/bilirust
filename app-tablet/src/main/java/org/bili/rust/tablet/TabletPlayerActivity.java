@@ -1202,7 +1202,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         String[] labels = new String[qns.size()];
         for (int i = 0; i < qns.size(); i++) {
             int q = qns.get(i);
-            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? " ✓" : "");
+            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? "（当前）" : "");
         }
         new AlertDialog.Builder(this)
                 .setTitle("选择直播清晰度")
@@ -1219,7 +1219,11 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private void updateFollowButtonUi() {
         if (btnFollowUp == null) return;
         btnFollowUp.setVisibility(currentOwnerMid > 0 ? View.VISIBLE : View.GONE);
-        btnFollowUp.setText(isFollowingUp ? "已关注" : "+ 关注");
+        btnFollowUp.setText(isFollowingUp ? "已关注" : "关注");
+        org.bili.rust.ui.IconHelper.compoundStart(btnFollowUp,
+                isFollowingUp ? org.bili.rust.ui.R.drawable.ic_line_check
+                        : org.bili.rust.ui.R.drawable.ic_line_plus,
+                isFollowingUp ? ThemeHelper.textSecondary(this) : ThemeHelper.ctaText(this), 15);
         btnFollowUp.setBackgroundResource(isFollowingUp
                 ? org.bili.rust.ui.R.drawable.bg_ghost_pill
                 : org.bili.rust.ui.R.drawable.bg_white_cta);
@@ -1461,7 +1465,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
                 tvTitle.setText(detail.title);
                 tvStats.setText(detail.ownerName + " · " + FormatUtils.formatCount(detail.view) + "次观看 · "
-                        + FormatUtils.formatCount(detail.danmaku) + "弹幕 · " + FormatUtils.formatCount(detail.like) + "赞  ›");
+                        + FormatUtils.formatCount(detail.danmaku) + "弹幕 · " + FormatUtils.formatCount(detail.like) + "赞");
+                org.bili.rust.ui.IconHelper.compoundEnd(tvStats, org.bili.rust.ui.R.drawable.ic_line_chevron_right, org.bili.rust.ui.ThemeHelper.textSecondary(TabletPlayerActivity.this), 16);
                 tvStats.setOnClickListener(v -> openUpSpace());
                 if (tvUpName != null) tvUpName.setText(detail.ownerName);
                 if (ivUpAvatar != null && detail.ownerFace != null && !detail.ownerFace.isEmpty()) {

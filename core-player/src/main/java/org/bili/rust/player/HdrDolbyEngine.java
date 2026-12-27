@@ -102,13 +102,13 @@ public final class HdrDolbyEngine {
                 sb.append(displayWideColor ? "DCI-P3 广色域 SDR" : "标准 SDR");
             }
             sb.append("\n视频硬解：");
-            sb.append(decoderDolbyVision ? "杜比视界✓ " : "杜比视界- ");
-            sb.append(decoderHevc10Bit ? "HEVC 10-bit✓ " : "HEVC 8-bit ");
-            sb.append(decoderAv110Bit ? "AV1 10-bit✓" : "");
+            sb.append(decoderDolbyVision ? "杜比视界（支持） " : "杜比视界- ");
+            sb.append(decoderHevc10Bit ? "HEVC 10-bit（支持） " : "HEVC 8-bit ");
+            sb.append(decoderAv110Bit ? "AV1 10-bit（支持）" : "");
             sb.append("\n音频引擎：");
-            sb.append(audioDolbyAtmos ? "杜比全景声(Atmos)✓ " : (audioDolbyDigital ? "杜比音效(DD+)✓ " : "立体声 "));
-            if (spatialAudioReady) sb.append("空间音频✓ ");
-            if (audioFlacHiRes) sb.append("Hi-Res 无损✓");
+            sb.append(audioDolbyAtmos ? "杜比全景声(Atmos)（支持） " : (audioDolbyDigital ? "杜比音效(DD+)（支持） " : "立体声 "));
+            if (spatialAudioReady) sb.append("空间音频（支持） ");
+            if (audioFlacHiRes) sb.append("Hi-Res 无损（支持）");
             return sb.toString().trim();
         }
     }

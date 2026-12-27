@@ -12,7 +12,7 @@
             <item android:bottom="2.5dp" android:left="2.5dp" android:right="2.5dp" android:top="2.5dp">
                 <shape android:shape="rectangle">
                     <solid android:color="#141414" />
-                    <corners android:radius="8dp" />
+                    <corners android:radius="@dimen/radius_sm" />
                 </shape>
             </item>
         </layer-list>

@@ -65,16 +65,15 @@ public final class MessageCenterActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(8), dp(8));
-        TextView back = tv("‹", 30f, ThemeHelper.textPrimary(this), false);
-        back.setPadding(dp(10), 0, dp(10), dp(6));
+        ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
         top.addView(back);
         TextView title = tv("消息", 19f, ThemeHelper.textPrimary(this), true);
         top.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView more = tv("⋮", 22f, ThemeHelper.textPrimary(this), false);
-        more.setPadding(dp(12), dp(4), dp(12), dp(8));
+        ImageView more = IconHelper.iconButton(this, R.drawable.ic_line_more_vert,
+                ThemeHelper.textPrimary(this), 24, 10, "更多");
         more.setClickable(true);
         more.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setItems(new String[]{"系统通知", "刷新"}, (dlg, which) -> {
@@ -87,11 +86,11 @@ public final class MessageCenterActivity extends AppCompatActivity {
         LinearLayout entries = new LinearLayout(this);
         entries.setOrientation(LinearLayout.HORIZONTAL);
         entries.setPadding(dp(8), dp(6), dp(8), dp(10));
-        replyDot = addEntry(entries, "💬", 0xFF2ECC71, "回复与@",
+        replyDot = addEntry(entries, R.drawable.ic_line_chat, 0xFF2ECC71, "回复与@",
                 v -> MessageListActivity.launch(this, "reply_at", pendingOpen));
-        likeDot = addEntry(entries, "👍", 0xFFFB7299, "收到喜欢",
+        likeDot = addEntry(entries, R.drawable.ic_line_thumb, 0xFFFB7299, "收到喜欢",
                 v -> MessageListActivity.launch(this, "like", pendingOpen));
-        addEntry(entries, "👤", 0xFF00A1D6, "新增粉丝",
+        addEntry(entries, R.drawable.ic_line_person, 0xFF00A1D6, "新增粉丝",
                 v -> RelationListActivity.launch(this, true, pendingOpen));
         root.addView(entries);
 
@@ -111,7 +110,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
         loadAll();
     }
 
-    private TextView addEntry(LinearLayout parent, String icon, int color, String label,
+    private TextView addEntry(LinearLayout parent, int icon, int color, String label,
                               View.OnClickListener click) {
         FrameLayout cell = new FrameLayout(this);
         cell.setClickable(true);
@@ -121,8 +120,9 @@ public final class MessageCenterActivity extends AppCompatActivity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.setPadding(0, dp(8), 0, dp(8));
-        TextView ic = tv(icon, 22f, 0xFFFFFFFF, false);
-        ic.setGravity(Gravity.CENTER);
+        ImageView ic = IconHelper.iconView(this, icon, 0xFFFFFFFF, 26);
+        ic.setPadding(dp(13), dp(13), dp(13), dp(13));
+        ic.setContentDescription(label);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(color);
@@ -213,8 +213,9 @@ public final class MessageCenterActivity extends AppCompatActivity {
         if (s.face != null && !s.face.isEmpty()) ImageLoader.loadCircle(avatar, s.face);
         avatarWrap.addView(avatar, new FrameLayout.LayoutParams(dp(50), dp(50)));
         if (s.officialType == 0 || s.officialType == 1) {
-            TextView bolt = tv("⚡", 10f, 0xFFFFFFFF, true);
-            bolt.setGravity(Gravity.CENTER);
+            ImageView bolt = IconHelper.iconView(this, R.drawable.ic_line_bolt, 0xFFFFFFFF, 11);
+            bolt.setPadding(dp(3), dp(3), dp(3), dp(3));
+            bolt.setContentDescription("认证");
             GradientDrawable bb = new GradientDrawable();
             bb.setShape(GradientDrawable.OVAL);
             bb.setColor(s.officialType == 0 ? 0xFFF5A623 : 0xFF00AEEC);
@@ -268,9 +269,12 @@ public final class MessageCenterActivity extends AppCompatActivity {
         sumRow.addView(summary, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (s.isDnd) {
-            TextView dnd = tv("🔕", 12f, ThemeHelper.textSecondary(this), false);
-            dnd.setPadding(dp(6), 0, 0, 0);
-            sumRow.addView(dnd);
+            ImageView dnd = IconHelper.iconView(this, R.drawable.ic_line_bell_off,
+                    ThemeHelper.textSecondary(this), 16);
+            dnd.setContentDescription("免打扰");
+            LinearLayout.LayoutParams dndLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            dndLp.setMarginStart(dp(6));
+            sumRow.addView(dnd, dndLp);
         }
         if (s.unreadCount > 0) {
             TextView badge = tv(s.unreadCount > 99 ? "99+" : String.valueOf(s.unreadCount),

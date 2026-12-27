@@ -291,7 +291,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             });
             titleRow.addView(live);
         }
-        TextView more = text(ctx, upExpanded ? "收起 ‹" : "更多 ›", 12.5f, secondary(ctx), false);
+        TextView more = text(ctx, upExpanded ? "收起" : "更多", 12.5f, secondary(ctx), false);
+        IconHelper.compoundEnd(more, upExpanded ? R.drawable.ic_line_chevron_up
+                : R.drawable.ic_line_chevron_right, secondary(ctx), 14);
         more.setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
         more.setClickable(true);
         more.setOnClickListener(v -> {
@@ -388,7 +390,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return cell;
     }
 
-    /** Avatar + pendant frame overlay + official ⚡ badge; no VIP badge. */
+    /** Avatar + pendant frame overlay + official bolt badge; no VIP badge. */
     private View buildAvatar(Context ctx, String face, String pendant, int officialType,
                              int sizeDp, boolean liveRing, boolean unreadDot) {
         FrameLayout wrap = new FrameLayout(ctx);
@@ -423,8 +425,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             wrap.addView(frame);
         }
         if (officialType >= 0) {
-            TextView badge = text(ctx, "⚡", 9f, 0xFFFFFFFF, true);
-            badge.setGravity(Gravity.CENTER);
+            ImageView badge = IconHelper.iconView(ctx, R.drawable.ic_line_bolt, 0xFFFFFFFF, 10);
+            badge.setPadding(dp(ctx, 3), dp(ctx, 3), dp(ctx, 3), dp(ctx, 3));
+            badge.setContentDescription("认证");
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             // Personal verify amber, institution blue (official convention).
@@ -485,7 +488,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             row.addView(decor);
         }
         if (item.liveRoomId > 0 && item.liveStatus != 0 && !embedded) {
-            TextView chip = pill(ctx, "● 直播中", ThemeHelper.brandPink(ctx), 11f);
+            TextView chip = pill(ctx, "直播中", ThemeHelper.brandPink(ctx), 11f);
+            IconHelper.compoundStart(chip, R.drawable.ic_line_live_dot, 0xFFFFFFFF, 8);
             chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
             chip.setClickable(true);
             chip.setContentDescription("进入直播间");
@@ -497,11 +501,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             row.addView(chip);
         }
         if (!embedded) {
-            TextView menu = text(ctx, "⋮", 20f, secondary(ctx), true);
-            menu.setGravity(Gravity.CENTER);
-            menu.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
-            menu.setClickable(true);
-            menu.setContentDescription("更多操作");
+            ImageView menu = IconHelper.iconButton(ctx, R.drawable.ic_line_more_vert,
+                    secondary(ctx), 24, 8, "更多操作");
             menu.setOnClickListener(v -> showMenuSheet(ctx, item));
             row.addView(menu);
         }
@@ -526,12 +527,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setBackgroundResource(R.drawable.bg_dialog_card);
-        sheet.setPadding(dp(ctx, 8), dp(ctx, 10), dp(ctx, 8), dp(ctx, 10));
+        sheet.setPadding(0, dp(ctx, 10), 0, dp(ctx, 10));
 
         boolean isVideo = item.video != null && item.video.bvid != null
                 && !item.video.bvid.isEmpty();
         if (isVideo) {
-            sheet.addView(menuRow(ctx, "🕐", "稍后再看", () -> {
+            sheet.addView(menuRow(ctx, R.drawable.ic_line_clock, "稍后再看", () -> {
                 dialog.dismiss();
                 BiliRepository.get(ctx).addWatchLater(item.video.bvid,
                         new BiliRepository.Callback<Boolean>() {
@@ -544,12 +545,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                         });
             }));
             boolean autoplay = UiPrefs.get(ctx).isAutoplayEnabled();
-            sheet.addView(menuRow(ctx, "▶", autoplay ? "自动播放已开启" : "前往开启自动播放", () -> {
+            sheet.addView(menuRow(ctx, R.drawable.ic_line_play, autoplay ? "自动播放已开启" : "前往开启自动播放", () -> {
                 dialog.dismiss();
                 SettingsCenterDialog.show(ctx, null);
             }));
         }
-        sheet.addView(menuRow(ctx, "↗", "分享", () -> {
+        sheet.addView(menuRow(ctx, R.drawable.ic_line_share, "分享", () -> {
             dialog.dismiss();
             String title = item.video != null && item.video.title != null
                     && !item.video.title.isEmpty() ? item.video.title
@@ -566,12 +567,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             }
         }));
         if (item.authorMid > 0) {
-            sheet.addView(menuRow(ctx, "⊘", "取消关注", () -> {
+            sheet.addView(menuRow(ctx, R.drawable.ic_line_unfollow, "取消关注", () -> {
                 dialog.dismiss();
                 confirmUnfollow(ctx, item);
             }));
         }
-        sheet.addView(menuRow(ctx, "⚑", "举报", () -> {
+        sheet.addView(menuRow(ctx, R.drawable.ic_line_flag, "举报", () -> {
             dialog.dismiss();
             // No verified report API: degrade to the official dynamic page,
             // where the report entry lives. Never fake a submission.
@@ -580,14 +581,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         }));
         // Secondary (kept from earlier spec, below the official five).
         if (item.authorMid > 0) {
-            sheet.addView(menuRow(ctx, "🚫", "不看TA", () -> {
+            sheet.addView(menuRow(ctx, R.drawable.ic_line_ban, "不看TA", () -> {
                 dialog.dismiss();
                 UiPrefs.get(ctx).blockMid(item.authorMid);
                 removeByMid(item.authorMid);
                 Toast.makeText(ctx, "已屏蔽该UP主的动态", Toast.LENGTH_SHORT).show();
             }));
         }
-        sheet.addView(menuRow(ctx, "🔗", "复制链接", () -> {
+        sheet.addView(menuRow(ctx, R.drawable.ic_line_link, "复制链接", () -> {
             dialog.dismiss();
             copyText(ctx, dynamicLink(item), "链接已复制");
         }));
@@ -610,20 +611,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         dialog.show();
     }
 
-    private View menuRow(Context ctx, String icon, String label, Runnable action) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14));
-        TextView iconTv = text(ctx, icon, 17f, secondary(ctx), false);
-        iconTv.setGravity(Gravity.CENTER);
-        iconTv.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 34),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(iconTv);
-        row.addView(text(ctx, label, 15f, primary(ctx), false));
-        row.setClickable(true);
-        row.setOnClickListener(v -> action.run());
-        return row;
+    private View menuRow(Context ctx, int icon, String label, Runnable action) {
+        return IconHelper.menuRow(ctx, icon, label, false, false, v -> action.run());
     }
 
     private void confirmUnfollow(Context ctx, BiliModels.DynamicItem item) {
@@ -788,12 +777,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout.LayoutParams lp = wrapLp();
         lp.topMargin = dp(ctx, 10);
         row.setLayoutParams(lp);
+        int[] icons = {R.drawable.ic_line_share, R.drawable.ic_line_chat,
+                R.drawable.ic_line_heart};
         String[] labels = {
-                "↗ " + DynamicFeedLogic.statLabel("转发", item.forwardCount),
-                "💬 " + DynamicFeedLogic.statLabel("评论", item.commentCount),
-                "♥ " + DynamicFeedLogic.statLabel("点赞", item.likeCount)};
-        for (String label : labels) {
-            TextView tv = text(ctx, label, 12.5f, secondary(ctx), false);
+                DynamicFeedLogic.statLabel("转发", item.forwardCount),
+                DynamicFeedLogic.statLabel("评论", item.commentCount),
+                DynamicFeedLogic.statLabel("点赞", item.likeCount)};
+        for (int i = 0; i < labels.length; i++) {
+            TextView tv = text(ctx, labels[i], 12.5f, secondary(ctx), false);
+            IconHelper.compoundStart(tv, icons[i], secondary(ctx), 16);
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(0, dp(ctx, 4), 0, dp(ctx, 2));
             tv.setLayoutParams(new LinearLayout.LayoutParams(
@@ -908,8 +900,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return tv;
     }
 
-    private TextView overlayText(Context ctx, String label, int gravity) {
-        TextView tv = text(ctx, label, 11.5f, 0xFFFFFFFF, true);
+    private TextView overlayText(Context ctx, CharSequence label, int gravity) {
+        TextView tv = text(ctx, null, 11.5f, 0xFFFFFFFF, true);
+        tv.setText(label);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
         bg.setColor(0x80000000);
@@ -927,16 +920,22 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return tv;
     }
 
-    /** Cover info layer: ▶播放 ☰弹幕 bottom-start, duration + play mark bottom-end. */
+    /** Cover info layer: play/danmaku counts bottom-start, duration + play mark bottom-end. */
     private void addVideoOverlay(Context ctx, FrameLayout coverWrap, BiliModels.VideoCard card) {
-        StringBuilder stats = new StringBuilder();
-        if (card.view > 0) stats.append("▶ ").append(FormatUtils.formatCount(card.view));
-        if (card.danmaku > 0) {
-            if (stats.length() > 0) stats.append("  ");
-            stats.append("☰ ").append(FormatUtils.formatCount(card.danmaku));
+        java.util.List<Object> stats = new ArrayList<>();
+        if (card.view > 0) {
+            stats.add(R.drawable.ic_line_play);
+            stats.add(" " + FormatUtils.formatCount(card.view));
         }
-        if (stats.length() > 0) {
-            coverWrap.addView(overlayText(ctx, stats.toString(), Gravity.BOTTOM | Gravity.START));
+        if (card.danmaku > 0) {
+            if (!stats.isEmpty()) stats.add("  ");
+            stats.add(R.drawable.ic_line_danmaku);
+            stats.add(" " + FormatUtils.formatCount(card.danmaku));
+        }
+        if (!stats.isEmpty()) {
+            coverWrap.addView(overlayText(ctx,
+                    IconHelper.inline(ctx, 0xFFFFFFFF, 13, stats.toArray()),
+                    Gravity.BOTTOM | Gravity.START));
         }
         LinearLayout endRow = new LinearLayout(ctx);
         endRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -950,8 +949,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             durLp.topMargin = 0;
             endRow.addView(dur);
         }
-        TextView play = text(ctx, "▶", 12f, 0xFFFFFFFF, true);
-        play.setGravity(Gravity.CENTER);
+        ImageView play = IconHelper.iconView(ctx, R.drawable.ic_line_play, 0xFFFFFFFF, 14);
+        play.setPadding(dp(ctx, 7), dp(ctx, 7), dp(ctx, 7), dp(ctx, 7));
+        play.setContentDescription("播放");
         GradientDrawable playBg = new GradientDrawable();
         playBg.setShape(GradientDrawable.OVAL);
         playBg.setColor(0x66000000);
@@ -1023,19 +1023,24 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(title);
-        StringBuilder meta = new StringBuilder();
-        if (card.view > 0) meta.append("▶ ").append(FormatUtils.formatCount(card.view));
+        java.util.List<Object> meta = new ArrayList<>();
+        if (card.view > 0) {
+            meta.add(R.drawable.ic_line_play);
+            meta.add(" " + FormatUtils.formatCount(card.view));
+        }
         if (card.danmaku > 0) {
-            if (meta.length() > 0) meta.append("  ");
-            meta.append("☰ ").append(FormatUtils.formatCount(card.danmaku));
+            if (!meta.isEmpty()) meta.add("  ");
+            meta.add(R.drawable.ic_line_danmaku);
+            meta.add(" " + FormatUtils.formatCount(card.danmaku));
         }
         List<String> labels = displayLabels(card);
         if (!labels.isEmpty()) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(String.join(" · ", labels));
+            if (!meta.isEmpty()) meta.add(" · ");
+            meta.add(String.join(" · ", labels));
         }
-        if (meta.length() > 0) {
-            TextView metaTv = text(ctx, meta.toString(), 11.5f, secondary(ctx), false);
+        if (!meta.isEmpty()) {
+            TextView metaTv = text(ctx, null, 11.5f, secondary(ctx), false);
+            metaTv.setText(IconHelper.inline(ctx, secondary(ctx), 12, meta.toArray()));
             LinearLayout.LayoutParams mLp = wrapLp();
             mLp.topMargin = dp(ctx, 4);
             metaTv.setLayoutParams(mLp);
@@ -1057,8 +1062,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         box.setLayoutParams(lp);
         FrameLayout coverWrap = coverFrame(ctx, 190);
         coverWrap.addView(coverImage(ctx, item.images.isEmpty() ? "" : item.images.get(0)));
-        TextView badge = chipAt(ctx, "● 直播中", ThemeHelper.brandPink(ctx),
+        TextView badge = chipAt(ctx, "直播中", ThemeHelper.brandPink(ctx),
                 Gravity.TOP | Gravity.START);
+        IconHelper.compoundStart(badge, R.drawable.ic_line_live_dot, 0xFFFFFFFF, 8);
         badge.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
         badge.setClickable(true);
         badge.setContentDescription("进入直播间");

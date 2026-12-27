@@ -170,7 +170,11 @@ public final class SearchHubDialog {
             histList.setPadding(0, (int) (6 * d), 0, (int) (10 * d));
             for (String h : history) {
                 TextView row = new TextView(ctx);
-                row.setText("🕒  " + h);
+                row.setText(h);
+                IconHelper.compoundStart(row, R.drawable.ic_line_clock,
+                        ThemeHelper.textSecondary(ctx), 16);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setMinHeight((int) (48 * d));
                 row.setTextColor(ThemeHelper.textPrimary(ctx));
                 row.setTextSize(13f);
                 row.setPadding((int) (6 * d), (int) (7 * d), (int) (6 * d), (int) (7 * d));

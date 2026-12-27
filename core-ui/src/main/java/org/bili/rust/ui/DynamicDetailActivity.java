@@ -78,7 +78,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                 if (uri != null) {
                     pendingImageUri = uri;
                     if (attachChip != null) {
-                        attachChip.setText("已选图片 ✕");
+                        attachChip.setText("已选图片");
+                        IconHelper.compoundEnd(attachChip, R.drawable.ic_line_close,
+                                ThemeHelper.textSecondary(DynamicDetailActivity.this), 14);
                         attachChip.setVisibility(View.VISIBLE);
                     }
                 }
@@ -102,7 +104,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(6), dp(16), dp(6));
-        TextView back = text("‹ 返回", 16f, ThemeHelper.textPrimary(this), true);
+        TextView back = text("返回", 16f, ThemeHelper.textPrimary(this), true);
+        IconHelper.compoundStart(back, R.drawable.ic_line_chevron_left,
+                ThemeHelper.textPrimary(this), 18);
         back.setPadding(dp(8), dp(8), dp(12), dp(8));
         back.setOnClickListener(v -> finish());
         top.addView(back);
@@ -220,8 +224,10 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             View card = buildVideoCard(d.video);
             contentBox.addView(card, insertAt++);
         } else if (d.liveRoomId > 0) {
-            TextView live = text("● 直播中，点击进入直播间", 14f,
+            TextView live = text("直播中，点击进入直播间", 14f,
                     ContextCompat.getColor(this, R.color.live_red), true);
+            IconHelper.compoundStart(live, R.drawable.ic_line_live_dot,
+                    ContextCompat.getColor(this, R.color.live_red), 9);
             live.setPadding(0, dp(12), 0, dp(4));
             live.setOnClickListener(v -> {
                 if (pendingLive != null) pendingLive.onLiveClick(d.liveRoomId, d.title, d.authorName);
@@ -254,10 +260,11 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             if (d.forward.video != null) box.addView(buildVideoCard(d.forward.video));
             contentBox.addView(box, insertAt++);
         }
-        TextView stat = text("↗ 转发 " + FormatUtils.formatCount(d.forwardCount)
-                        + "    💬 评论 " + FormatUtils.formatCount(d.commentCount)
-                        + "    ♥ 点赞 " + FormatUtils.formatCount(d.likeCount),
-                12.5f, ThemeHelper.textSecondary(this), false);
+        TextView stat = text("", 12.5f, ThemeHelper.textSecondary(this), false);
+        stat.setText(IconHelper.inline(this, ThemeHelper.textSecondary(this), 15,
+                R.drawable.ic_line_share, " 转发 " + FormatUtils.formatCount(d.forwardCount) + "    ",
+                R.drawable.ic_line_chat, " 评论 " + FormatUtils.formatCount(d.commentCount) + "    ",
+                R.drawable.ic_line_heart, " 点赞 " + FormatUtils.formatCount(d.likeCount)));
         LinearLayout.LayoutParams statLp = wrapLp();
         statLp.topMargin = dp(12);
         stat.setLayoutParams(statLp);

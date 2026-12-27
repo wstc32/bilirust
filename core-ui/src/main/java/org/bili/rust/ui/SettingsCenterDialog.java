@@ -220,7 +220,7 @@ public final class SettingsCenterDialog {
                         "点亮屏幕 HDR 高亮与广色域，自动旁路 SDR 滤镜并优先杜比全景声",
                         prefs.isHdrActivationEnabled(), prefs::setHdrActivationEnabled, d);
                 addChoiceRow(ctx, host, "画质增强档位", qualityFilterLabel(prefs.getQualityFilterMode()),
-                        "自动：识别 GPU 后从 CAS 起步实测升档（FSR1→NIS/SGSR1）并记住；"
+                        "自动：识别 GPU 后从 CAS 起步实测升档（FSR1 到 NIS/SGSR1）并记住；"
                                 + "手动选档后不再覆盖。HDR/杜比自动旁路直通",
                         d, tv -> {
                             int[] modes = {-1, 0, 1, 2, 3, 4};
@@ -527,7 +527,9 @@ public final class SettingsCenterDialog {
         badge.setTextColor(ThemeHelper.textPrimary(ctx));
         badge.setTextSize(12.5f);
         badge.setBackgroundResource(R.drawable.bg_ghost_pill);
-        badge.setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
+        badge.setPadding((int) (14 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
+        IconHelper.compoundEnd(badge, R.drawable.ic_line_chevron_right,
+                ThemeHelper.textSecondary(ctx), 14);
         badge.setFocusable(true);
         View.OnClickListener trigger = v -> click.onClick(badge);
         badge.setOnClickListener(trigger);
@@ -539,6 +541,8 @@ public final class SettingsCenterDialog {
     private static void addInfoRow(Context ctx, LinearLayout host, String title, String val, float d) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight((int) (52 * d));
         row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
         TextView t = new TextView(ctx);
         t.setText(title);

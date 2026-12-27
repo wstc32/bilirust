@@ -177,14 +177,19 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         h.meta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
 
         if (h.coverStats != null) {
-            StringBuilder stats = new StringBuilder();
-            if (card.view > 0) stats.append("▶ ").append(FormatUtils.formatCount(card.view));
-            if (card.danmaku > 0) {
-                if (stats.length() > 0) stats.append("  ");
-                stats.append("☰ ").append(FormatUtils.formatCount(card.danmaku));
+            java.util.List<Object> stats = new java.util.ArrayList<>();
+            if (card.view > 0) {
+                stats.add(R.drawable.ic_line_play);
+                stats.add(" " + FormatUtils.formatCount(card.view));
             }
-            h.coverStats.setVisibility(stats.length() > 0 ? View.VISIBLE : View.GONE);
-            h.coverStats.setText(stats.toString());
+            if (card.danmaku > 0) {
+                if (!stats.isEmpty()) stats.add("  ");
+                stats.add(R.drawable.ic_line_danmaku);
+                stats.add(" " + FormatUtils.formatCount(card.danmaku));
+            }
+            h.coverStats.setVisibility(stats.isEmpty() ? View.GONE : View.VISIBLE);
+            h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(),
+                    0xFFFFFFFF, 13, stats.toArray()));
         }
         if (h.badge != null) {
             if (card.duration > 0) {
@@ -311,7 +316,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         final TextView badge;
         final TextView coverStats;
         final TextView labels;
-        final TextView more;
+        final ImageView more;
         final TextView avatar;
         final ImageView ivAvatar;
 

@@ -402,13 +402,13 @@ public final class TvMainActivity extends AppCompatActivity {
             Row row = homeRows.get(0);
             loadRecommendRow(row);
         }));
-        homeRows.add(makeRow("正在直播", -1, "全部直播 ›", v -> {
+        homeRows.add(makeRow("正在直播", -1, "全部直播", v -> {
             selectTab(Tab.LIVE);
             tabNavItems.get(Tab.LIVE.ordinal()).requestFocus();
         }));
         for (BiliRegions.Region region : homeRegions()) {
             final BiliRegions.Region r = region;
-            homeRows.add(makeRow(r.name, r.rid, "更多 ›", v -> openRegionGrid(r)));
+            homeRows.add(makeRow(r.name, r.rid, "更多", v -> openRegionGrid(r)));
         }
         for (int i = 0; i < homeRows.size(); i++) {
             final int rowIdx = i;
@@ -470,6 +470,8 @@ public final class TvMainActivity extends AppCompatActivity {
                 contentPos = -2;
             }
         });
+        if (regionRid != 0) org.bili.rust.ui.IconHelper.compoundEnd(more,
+                org.bili.rust.ui.R.drawable.ic_line_chevron_right, 0xFFD4D4D8, 16);
         more.setOnClickListener(moreClick);
         header.addView(more, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

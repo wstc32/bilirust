@@ -1183,7 +1183,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         String[] labels = new String[qns.size()];
         for (int i = 0; i < qns.size(); i++) {
             int q = qns.get(i);
-            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? " ✓" : "");
+            labels[i] = liveQnLabel(q) + (q == currentLiveQn ? "（当前）" : "");
         }
         new AlertDialog.Builder(this)
                 .setTitle("选择直播清晰度")
@@ -1200,7 +1200,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private void updateFollowButtonUi() {
         if (btnFollowUp == null) return;
         btnFollowUp.setVisibility(currentOwnerMid > 0 ? View.VISIBLE : View.GONE);
-        btnFollowUp.setText(isFollowingUp ? "已关注" : "+ 关注");
+        btnFollowUp.setText(isFollowingUp ? "已关注" : "关注");
+        org.bili.rust.ui.IconHelper.compoundStart(btnFollowUp,
+                isFollowingUp ? org.bili.rust.ui.R.drawable.ic_line_check
+                        : org.bili.rust.ui.R.drawable.ic_line_plus,
+                isFollowingUp ? ThemeHelper.textSecondary(this) : ThemeHelper.ctaText(this), 15);
         btnFollowUp.setBackgroundResource(isFollowingUp
                 ? org.bili.rust.ui.R.drawable.bg_ghost_pill
                 : org.bili.rust.ui.R.drawable.bg_white_cta);
@@ -1801,7 +1805,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
             }
         }
-        if (btnExpandComments != null) btnExpandComments.setText(commentsExpanded ? "收起 ∧" : "展开全部 ›");
+        if (btnExpandComments != null) {
+            btnExpandComments.setText(commentsExpanded ? "收起" : "展开全部");
+            org.bili.rust.ui.IconHelper.compoundEnd(btnExpandComments,
+                    commentsExpanded ? org.bili.rust.ui.R.drawable.ic_line_chevron_up
+                            : org.bili.rust.ui.R.drawable.ic_line_chevron_right,
+                    org.bili.rust.ui.ThemeHelper.textSecondary(this), 16);
+        }
         if (commentsExpanded) {
             updateCommentsFooter();
             if (currentAid > 0 && replyAdapter != null

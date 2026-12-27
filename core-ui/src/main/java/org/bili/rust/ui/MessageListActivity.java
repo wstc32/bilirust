@@ -57,8 +57,7 @@ public final class MessageListActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(16), dp(8));
-        TextView back = tv("‹", 30f, ThemeHelper.textPrimary(this), false);
-        back.setPadding(dp(10), 0, dp(10), dp(6));
+        ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
         top.addView(back);

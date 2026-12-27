@@ -164,7 +164,9 @@ public final class QualitySheetDialog {
 
     private static void addOptionRow(Context ctx, LinearLayout parent, String text, boolean active, float d, Runnable onClick) {
         TextView tv = new TextView(ctx);
-        tv.setText(active ? ("✓  " + text) : text);
+        tv.setText(text);
+        if (active) IconHelper.compoundStart(tv, R.drawable.ic_line_check,
+                ThemeHelper.brandPink(ctx), 16);
         tv.setTextColor(active ? ThemeHelper.brandPink(ctx) : ThemeHelper.textPrimary(ctx));
         tv.setTextSize(13.5f);
         tv.setMinHeight((int) (44 * d));
