@@ -809,11 +809,15 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private List<BiliModels.VideoCard> filterBlocked(List<BiliModels.VideoCard> raw) {
         if (raw == null || raw.isEmpty()) return raw;
-        java.util.Set<Long> blocked = org.bili.rust.ui.UiPrefs.get(this).getBlockedMids();
-        if (blocked.isEmpty()) return raw;
+        org.bili.rust.ui.UiPrefs prefs = org.bili.rust.ui.UiPrefs.get(this);
+        java.util.Set<Long> blocked = prefs.getBlockedMids();
+        boolean showPaid = prefs.isShowPaidContent();
+        if (blocked.isEmpty() && showPaid) return raw;
         List<BiliModels.VideoCard> out = new ArrayList<>(raw.size());
         for (BiliModels.VideoCard c : raw) {
-            if (c != null && (c.ownerMid <= 0 || !blocked.contains(c.ownerMid))) out.add(c);
+            if (c == null) continue;
+            if (c.isPaid && !showPaid) continue;
+            if (c.ownerMid <= 0 || !blocked.contains(c.ownerMid)) out.add(c);
         }
         return out;
     }

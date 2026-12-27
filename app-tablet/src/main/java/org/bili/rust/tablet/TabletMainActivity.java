@@ -70,6 +70,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private int livePage = 1;
     private String dynamicOffset = "";
     private boolean dynamicHasMore = true;
+    private boolean dynamicVideoOnly = false;
     private boolean loadingMore = false;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
@@ -178,6 +179,27 @@ public final class TabletMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
+        dynamicAdapter.setOnFeedTabListener(videoOnly -> {
+            dynamicVideoOnly = videoOnly;
+            dynamicOffset = "";
+            dynamicHasMore = true;
+            reloadCurrent();
+        });
+        dynamicAdapter.setOnLiveListListener(() -> {
+            NavigationRailView rail2 = findViewById(R.id.nav_rail);
+            if (rail2 != null) rail2.setSelectedItemId(R.id.rail_live);
+        });
+        dynamicAdapter.setOnUnfollowListener((item, done) ->
+                repo.modifyRelation(item.authorMid, 2, new BiliRepository.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean data) {
+                        Toast.makeText(TabletMainActivity.this, "已取消关注", Toast.LENGTH_SHORT).show();
+                        done.run();
+                    }
+                    @Override public void onError(String message) {
+                        Toast.makeText(TabletMainActivity.this, "取消关注失败: " + message, Toast.LENGTH_SHORT).show();
+                    }
+                }));
+        dynamicAdapter.setOnTopicListener(keyword -> performSearchOrdered(keyword, lastSearchOrder));
         dynamicAdapter.setOnDetailClickListener(item -> {
             if (item.isArticle) {
                 org.bili.rust.ui.ArticleReaderActivity.launch(this, item);
@@ -394,11 +416,13 @@ public final class TabletMainActivity extends AppCompatActivity {
         UiPrefs prefs = UiPrefs.get(this);
         java.util.Set<Long> blocked = prefs.getBlockedMids();
         boolean filterCommerce = prefs.isFilterCommerceEnabled();
-        if (blocked.isEmpty() && !filterCommerce) return raw;
+        boolean showPaid = prefs.isShowPaidContent();
+        if (blocked.isEmpty() && !filterCommerce && showPaid) return raw;
         java.util.List<BiliModels.VideoCard> out = new java.util.ArrayList<>(raw.size());
         for (BiliModels.VideoCard c : raw) {
             if (c == null) continue;
             if (c.ownerMid > 0 && blocked.contains(c.ownerMid)) continue;
+            if (c.isPaid && !showPaid) continue;
             if (filterCommerce && isCommerceCard(c)) continue;
             out.add(c);
         }
@@ -757,13 +781,13 @@ public final class TabletMainActivity extends AppCompatActivity {
             dynamicOffset = "";
             dynamicHasMore = true;
             rvVideos.setAdapter(dynamicAdapter);
-            repo.getDynamicFeed("", true, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed("", !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
-                    dynamicAdapter.setUpList(data.upList);
+                    dynamicAdapter.setUpList(data.upList, data.liveUpCount);
                     dynamicAdapter.setItems(data.dynamics);
                     if (data.dynamics.isEmpty()) {
                         Toast.makeText(TabletMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
@@ -807,7 +831,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 loadingMore = false;
                 return;
             }
-            repo.getDynamicFeed(dynamicOffset, true, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
+            repo.getDynamicFeed(dynamicOffset, !dynamicVideoOnly, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
