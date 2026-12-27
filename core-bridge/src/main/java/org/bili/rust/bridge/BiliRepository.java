@@ -235,6 +235,81 @@ public final class BiliRepository {
                 (JSONObject) unwrapData(BiliNative.nativeGetDynamicFeed(off, allTypes))), cb);
     }
 
+    public void getDynamicDetail(String idStr, Callback<BiliModels.DynamicItem> cb) {
+        runAsync(() -> parseDynamicItem(
+                (JSONObject) unwrapData(BiliNative.nativeGetDynamicDetail(idStr))), cb);
+    }
+
+    /** Replies for any thread: type 1=video, 12=article, 17=dynamic/opus. */
+    public void getRepliesTyped(long oid, int replyType, String nextOffset, int mode,
+                                Callback<BiliModels.ReplyPage> cb) {
+        final String off = nextOffset != null ? nextOffset : "";
+        runAsync(() -> parseReplyPage((JSONObject) unwrapData(
+                BiliNative.nativeGetRepliesTyped(oid, replyType, off, mode))), cb);
+    }
+
+    public void getSubRepliesTyped(long oid, int replyType, long root, int pn, int ps,
+                                   Callback<BiliModels.ReplyPage> cb) {
+        runAsync(() -> parseReplyPage((JSONObject) unwrapData(
+                BiliNative.nativeGetSubRepliesTyped(oid, replyType, root, pn, ps))), cb);
+    }
+
+    public void postReplyTyped(long oid, int replyType, String message, long root, long parent,
+                               java.util.List<BiliModels.ReplyPicture> pictures,
+                               Callback<Boolean> cb) {
+        final String picsJson = picturesToJson(pictures);
+        runAsync(() -> Boolean.TRUE.equals(unwrapData(
+                BiliNative.nativePostReplyTyped(oid, replyType, message, root, parent, picsJson))), cb);
+    }
+
+    /** Upload one picture for a picture comment; returns hosted picture. */
+    public void uploadReplyImage(byte[] bytes, String filename, String mime,
+                                 Callback<BiliModels.ReplyPicture> cb) {
+        runAsync(() -> parseReplyPicture(
+                (JSONObject) unwrapData(BiliNative.nativeUploadReplyImage(bytes, filename, mime))), cb);
+    }
+
+    private static String picturesToJson(java.util.List<BiliModels.ReplyPicture> pictures) {
+        if (pictures == null || pictures.isEmpty()) return "[]";
+        JSONArray arr = new JSONArray();
+        for (BiliModels.ReplyPicture pic : pictures) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("url", pic.url);
+                o.put("width", pic.width);
+                o.put("height", pic.height);
+                o.put("size_kb", pic.sizeKb);
+            } catch (Exception ignored) {
+            }
+            arr.put(o);
+        }
+        return arr.toString();
+    }
+
+    private static BiliModels.ReplyPicture parseReplyPicture(JSONObject o) {
+        BiliModels.ReplyPicture pic = new BiliModels.ReplyPicture();
+        if (o == null) return pic;
+        pic.url = o.optString("url", "");
+        pic.width = o.optInt("width", 0);
+        pic.height = o.optInt("height", 0);
+        pic.sizeKb = o.optLong("size_kb", 0);
+        return pic;
+    }
+
+    private static void parseSegments(JSONArray arr, java.util.List<BiliModels.RichSegment> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            BiliModels.RichSegment seg = new BiliModels.RichSegment();
+            seg.kind = o.optString("kind", "text");
+            seg.text = o.optString("text", "");
+            seg.url = o.optString("url", "");
+            seg.size = o.optInt("size", 1);
+            out.add(seg);
+        }
+    }
+
     public void getLiveRooms(int page, int pageSize, Callback<List<BiliModels.LiveRoomCard>> cb) {
         runAsync(() -> parseLiveRooms((JSONArray) unwrapData(BiliNative.nativeGetLiveRooms(page, pageSize))), cb);
     }
@@ -808,6 +883,9 @@ public final class BiliRepository {
         d.pubTs = o.optLong("pub_ts");
         d.pubTime = o.optString("pub_time", "");
         d.text = o.optString("text", "");
+        parseSegments(o.optJSONArray("segments"), d.segments);
+        d.commentOid = o.optLong("comment_oid", 0);
+        d.commentType = o.optInt("comment_type", 17);
         d.title = o.optString("title", "");
         JSONArray images = o.optJSONArray("images");
         if (images != null) {
@@ -929,6 +1007,14 @@ public final class BiliRepository {
             r.uname = o.optString("uname");
             r.avatar = o.optString("avatar");
             r.message = o.optString("message");
+            parseSegments(o.optJSONArray("segments"), r.segments);
+            JSONArray pics = o.optJSONArray("pictures");
+            if (pics != null) {
+                for (int j = 0; j < pics.length(); j++) {
+                    JSONObject po = pics.optJSONObject(j);
+                    if (po != null) r.pictures.add(parseReplyPicture(po));
+                }
+            }
             r.like = o.optLong("like");
             r.ctime = o.optLong("ctime");
             r.rcount = o.optLong("rcount");

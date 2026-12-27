@@ -1010,3 +1010,105 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeReportHeartbea
         Err(e) => err_json(&mut env, e),
     }
 }
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicDetail(
+    mut env: JNIEnv,
+    _class: JClass,
+    id_str: JString,
+) -> jstring {
+    let id = jstr_to_string(&mut env, id_str);
+    match state().rt.block_on(state().client.get_dynamic_detail(&id)) {
+        Ok(item) => ok_json(&mut env, &item),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRepliesTyped(
+    mut env: JNIEnv,
+    _class: JClass,
+    oid: jlong,
+    reply_type: jint,
+    next_offset: JString,
+    mode: jint,
+) -> jstring {
+    let offset = jstr_to_string(&mut env, next_offset);
+    match state()
+        .rt
+        .block_on(state().client.get_replies_typed(oid, reply_type, &offset, mode))
+    {
+        Ok(page) => ok_json(&mut env, &page),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSubRepliesTyped(
+    mut env: JNIEnv,
+    _class: JClass,
+    oid: jlong,
+    reply_type: jint,
+    root: jlong,
+    pn: jint,
+    ps: jint,
+) -> jstring {
+    match state()
+        .rt
+        .block_on(state().client.get_sub_replies_typed(oid, reply_type, root, pn, ps))
+    {
+        Ok(page) => ok_json(&mut env, &page),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReplyTyped(
+    mut env: JNIEnv,
+    _class: JClass,
+    oid: jlong,
+    reply_type: jint,
+    message: JString,
+    root: jlong,
+    parent: jlong,
+    pictures_json: JString,
+) -> jstring {
+    let msg = jstr_to_string(&mut env, message);
+    let pics_raw = jstr_to_string(&mut env, pictures_json);
+    let pictures: Vec<bili_net::ReplyPicture> =
+        serde_json::from_str(&pics_raw).unwrap_or_default();
+    match state().rt.block_on(state().client.post_reply_typed(
+        oid,
+        reply_type,
+        &msg,
+        root,
+        parent,
+        &pictures,
+    )) {
+        Ok(ok) => ok_json(&mut env, &ok),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeUploadReplyImage(
+    mut env: JNIEnv,
+    _class: JClass,
+    bytes: jni::objects::JByteArray,
+    filename: JString,
+    mime: JString,
+) -> jstring {
+    let data = match env.convert_byte_array(&bytes) {
+        Ok(d) => d,
+        Err(e) => return err_json(&mut env, e),
+    };
+    let name = jstr_to_string(&mut env, filename);
+    let mime = jstr_to_string(&mut env, mime);
+    match state()
+        .rt
+        .block_on(state().client.upload_reply_image(data, &name, &mime))
+    {
+        Ok(pic) => ok_json(&mut env, &pic),
+        Err(e) => err_json(&mut env, e),
+    }
+}

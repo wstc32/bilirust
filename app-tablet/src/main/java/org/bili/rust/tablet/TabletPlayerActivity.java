@@ -100,6 +100,58 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private android.widget.EditText etReplyInput;
     private BiliModels.ReplyItem replyTarget;
     private boolean replySending = false;
+    private android.net.Uri pendingReplyImageUri;
+    private final androidx.activity.result.ActivityResultLauncher<String> pickReplyImage =
+            registerForActivityResult(
+                    new androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+                    uri -> {
+                        if (uri != null) {
+                            pendingReplyImageUri = uri;
+                            if (btnReplySend != null) btnReplySend.setVisibility(View.VISIBLE);
+                            Toast.makeText(this, "已选图片，点发送发表带图评论", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+
+    private void postReplyWithOptionalImage(String text, long root, long parent,
+                                            BiliRepository.Callback<Boolean> cb) {
+        if (pendingReplyImageUri == null) {
+            repo.postReply(currentAid, text, root, parent, cb);
+            return;
+        }
+        final android.net.Uri uri = pendingReplyImageUri;
+        new Thread(() -> {
+            try {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) throw new IllegalStateException("no stream");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                        if (bos.size() > 20 * 1024 * 1024) throw new IllegalStateException("too large");
+                    }
+                }
+                String mime = getContentResolver().getType(uri);
+                if (mime == null || mime.isEmpty()) mime = "image/jpeg";
+                String name = "comment." + (mime.contains("png") ? "png" : mime.contains("gif") ? "gif" : "jpg");
+                repo.uploadReplyImage(bos.toByteArray(), name, mime,
+                        new BiliRepository.Callback<BiliModels.ReplyPicture>() {
+                            @Override public void onSuccess(BiliModels.ReplyPicture pic) {
+                                java.util.List<BiliModels.ReplyPicture> pics = new java.util.ArrayList<>();
+                                pics.add(pic);
+                                pendingReplyImageUri = null;
+                                repo.postReplyTyped(currentAid, 1, text, root, parent, pics, cb);
+                            }
+                            @Override public void onError(String message) {
+                                cb.onError("图片上传失败: " + message);
+                            }
+                        });
+            } catch (Throwable t) {
+                runOnUiThread(() -> cb.onError("读取图片失败"));
+            }
+        }).start();
+    }
+
     private boolean isLiked = false;
     private BiliModels.PlayStreamInfo lastStream;
     private List<BiliModels.VideoPage> videoPages;
@@ -181,6 +233,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         if (btnFollowUp != null) btnFollowUp.setOnClickListener(v -> toggleFollowUp());
         infoPane = findViewById(R.id.info_pane);
         tvTitle = findViewById(R.id.tv_video_title);
+        org.bili.rust.ui.RichTextHelper.makeSelectable(tvTitle);
+        org.bili.rust.ui.SmoothFeedHelper.requestHighRefreshRate(this);
         tvStats = findViewById(R.id.tv_video_stats);
         tvDesc = findViewById(R.id.tv_video_desc);
         btnDanmaku = findViewById(R.id.btn_danmaku_toggle);
@@ -1633,6 +1687,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         etReplyInput = findViewById(R.id.et_reply_input);
         btnReplyEmote = findViewById(R.id.btn_reply_emote);
         btnReplySend = findViewById(R.id.btn_reply_send);
+        View btnReplyImage = findViewById(R.id.btn_reply_image);
+        if (btnReplyImage != null) {
+            btnReplyImage.setOnClickListener(v -> pickReplyImage.launch("image/*"));
+        }
         if (etReplyInput != null) {
             etReplyInput.addTextChangedListener(new android.text.TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -1696,7 +1754,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             return;
         }
         final String text = etReplyInput.getText().toString().trim();
-        if (text.isEmpty()) return;
+        if (text.isEmpty() && pendingReplyImageUri == null) return;
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
             Toast.makeText(this, "请先登录后发表或回复评论", Toast.LENGTH_SHORT).show();
@@ -1716,7 +1774,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             btnReplySend.setVisibility(View.GONE);
             btnReplySend.setEnabled(false);
         }
-        repo.postReply(currentAid, text, root, parent, new BiliRepository.Callback<Boolean>() {
+        postReplyWithOptionalImage(text, root, parent, new BiliRepository.Callback<Boolean>() {
             @Override
             public void onSuccess(Boolean data) {
                 if (isFinishing() || isDestroyed()) return;

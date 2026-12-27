@@ -33,6 +33,11 @@ public final class BiliNative {
     public static native String nativeGetFavFolders(long mid);
     public static native String nativeGetFavResources(long mediaId, int pn, int ps);
     public static native String nativeGetDynamicFeed(String offset, boolean allTypes);
+    public static native String nativeGetDynamicDetail(String idStr);
+    public static native String nativeGetRepliesTyped(long oid, int replyType, String nextOffset, int mode);
+    public static native String nativeGetSubRepliesTyped(long oid, int replyType, long root, int pn, int ps);
+    public static native String nativePostReplyTyped(long oid, int replyType, String message, long root, long parent, String picturesJson);
+    public static native String nativeUploadReplyImage(byte[] bytes, String filename, String mime);
     public static native String nativeGetLiveRooms(int page, int pageSize);
     public static native String nativeGetLivePlayUrl(long roomId, int qn);
     public static native String nativeGetLiveRoomInfo(long roomId);

@@ -179,12 +179,43 @@ pub struct PlayStreamInfo {
     pub is_portrait: bool,
 }
 
+/// One rich-text segment: plain text or an inline emote image.
+/// Spliced collectible emotes (前部/中部/后部) arrive as consecutive
+/// emoji segments with no separator; the UI must render them gapless.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RichSegment {
+    /// "text" | "emoji"
+    pub kind: String,
+    pub text: String,
+    #[serde(default)]
+    pub url: String,
+    /// Emote display size class from the API (1=small, 2=large).
+    #[serde(default)]
+    pub size: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ReplyPicture {
+    pub url: String,
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+    /// Kilobytes, as reported by the API.
+    #[serde(default)]
+    pub size_kb: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplyItem {
     pub rpid: i64,
     pub uname: String,
     pub avatar: String,
     pub message: String,
+    #[serde(default)]
+    pub segments: Vec<RichSegment>,
+    #[serde(default)]
+    pub pictures: Vec<ReplyPicture>,
     pub like: i64,
     pub ctime: i64,
     pub rcount: i64,
@@ -231,6 +262,14 @@ pub struct DynamicItem {
     pub pub_time: String,
     /// Post body text (module_dynamic.desc), may be empty for pure video posts.
     pub text: String,
+    /// Rich body segments with inline emote images resolved.
+    #[serde(default)]
+    pub segments: Vec<RichSegment>,
+    /// Comment thread target (oid/type) for the detail page.
+    #[serde(default)]
+    pub comment_oid: i64,
+    #[serde(default)]
+    pub comment_type: i32,
     /// Article / live / common-card title when present.
     pub title: String,
     pub images: Vec<String>,
@@ -1124,17 +1163,28 @@ impl BiliClient {
         next_offset: &str,
         mode: i32,
     ) -> Result<ReplyPage, NetError> {
+        self.get_replies_typed(aid, 1, next_offset, mode).await
+    }
+
+    /// Replies for any comment thread: type 1=video, 12=article, 17=dynamic/opus.
+    pub async fn get_replies_typed(
+        &self,
+        aid: i64,
+        reply_type: i32,
+        next_offset: &str,
+        mode: i32,
+    ) -> Result<ReplyPage, NetError> {
         let sort_mode = if mode == 2 { 2 } else { 3 };
         let classic_sort = if sort_mode == 2 { 0 } else { 2 };
         let trimmed = next_offset.trim();
         if let Some(pn_str) = trimmed.strip_prefix("pn:") {
             let pn = pn_str.parse::<i32>().unwrap_or(1).max(1);
-            return self.get_replies_classic(aid, pn, classic_sort).await;
+            return self.get_replies_classic_typed(aid, reply_type, pn, classic_sort).await;
         }
 
         let mut params = BTreeMap::new();
         params.insert("oid".into(), aid.to_string());
-        params.insert("type".into(), "1".into());
+        params.insert("type".into(), reply_type.to_string());
         params.insert("mode".into(), sort_mode.to_string());
         params.insert("plat".into(), "1".into());
         // 30 is the server-side maximum for the WBI main endpoint (larger values are clamped),
@@ -1155,7 +1205,7 @@ impl BiliClient {
             if !trimmed.is_empty() || page.items.len() >= 6 {
                 return Ok(page);
             }
-            if let Ok(classic) = self.get_replies_classic(aid, 1, classic_sort).await {
+            if let Ok(classic) = self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await {
                 if classic.items.len() > page.items.len() {
                     return Ok(classic);
                 }
@@ -1163,12 +1213,19 @@ impl BiliClient {
             return Ok(page);
         }
 
-        self.get_replies_classic(aid, 1, classic_sort).await
+        self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await
     }
 
-    async fn get_replies_classic(&self, aid: i64, pn: i32, sort: i32) -> Result<ReplyPage, NetError> {
+    async fn get_replies_classic_typed(
+        &self,
+        aid: i64,
+        reply_type: i32,
+        pn: i32,
+        sort: i32,
+    ) -> Result<ReplyPage, NetError> {
         let url = format!(
-            "https://api.bilibili.com/x/v2/reply?type=1&oid={}&sort={}&pn={}&ps=20",
+            "https://api.bilibili.com/x/v2/reply?type={}&oid={}&sort={}&pn={}&ps=20",
+            reply_type,
             aid,
             sort,
             pn.max(1)
@@ -1303,6 +1360,23 @@ impl BiliClient {
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
         Ok(parse_dynamic_feed_page(&json))
+    }
+
+    /// Fetch one dynamic entry in full for the detail page.
+    pub async fn get_dynamic_detail(&self, id_str: &str) -> Result<DynamicItem, NetError> {
+        let id = id_str.trim();
+        if id.is_empty() {
+            return Err(NetError::Invalid("dynamic id is empty".into()));
+        }
+        let url = format!(
+            "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?id={}",
+            urlencoding::encode(id)
+        );
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        parse_dynamic_item(&json["data"]["item"], 0)
+            .ok_or_else(|| NetError::Invalid("dynamic detail parse failed".into()))
     }
 
     /// Fetch popular live streaming rooms (WBI-signed getListByArea with get_user_recommend fallback).
@@ -1731,14 +1805,28 @@ impl BiliClient {
         root: i64,
         parent: i64,
     ) -> Result<bool, NetError> {
+        self.post_reply_typed(aid, 1, message, root, parent, &[]).await
+    }
+
+    /// Post a comment, optionally with already-uploaded pictures.
+    /// `pictures` uses the same element shape the read side returns.
+    pub async fn post_reply_typed(
+        &self,
+        oid: i64,
+        reply_type: i32,
+        message: &str,
+        root: i64,
+        parent: i64,
+        pictures: &[ReplyPicture],
+    ) -> Result<bool, NetError> {
         let text = message.trim();
-        if text.is_empty() {
+        if text.is_empty() && pictures.is_empty() {
             return Err(NetError::Invalid("评论内容不能为空".into()));
         }
         let csrf = self.require_csrf().await?;
         let mut form = vec![
-            ("oid", aid.to_string()),
-            ("type", "1".to_string()),
+            ("oid", oid.to_string()),
+            ("type", reply_type.to_string()),
             ("message", text.to_string()),
             ("plat", "1".to_string()),
             ("csrf", csrf),
@@ -1749,9 +1837,71 @@ impl BiliClient {
         if parent > 0 {
             form.push(("parent", parent.to_string()));
         }
+        if !pictures.is_empty() {
+            let arr: Vec<Value> = pictures
+                .iter()
+                .map(|pic| {
+                    serde_json::json!({
+                        "img_src": pic.url,
+                        "img_width": pic.width,
+                        "img_height": pic.height,
+                        "img_size": pic.size_kb,
+                    })
+                })
+                .collect();
+            form.push(("pictures", Value::Array(arr).to_string()));
+        }
         self.post_form_authed("https://api.bilibili.com/x/v2/reply/add", &form)
             .await?;
         Ok(true)
+    }
+
+    /// Upload one image for a picture comment via the official BFS channel
+    /// (same channel dynamic pictures use). Returns the hosted picture.
+    pub async fn upload_reply_image(
+        &self,
+        bytes: Vec<u8>,
+        filename: &str,
+        mime: &str,
+    ) -> Result<ReplyPicture, NetError> {
+        if bytes.is_empty() {
+            return Err(NetError::Invalid("图片为空".into()));
+        }
+        if bytes.len() > 20 * 1024 * 1024 {
+            return Err(NetError::Invalid("图片超过 20MB".into()));
+        }
+        let csrf = self.require_csrf().await?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(if filename.is_empty() { "image.jpg" } else { filename }.to_string())
+            .mime_str(if mime.is_empty() { "image/jpeg" } else { mime })
+            .map_err(|e| NetError::Invalid(e.to_string()))?;
+        let form = reqwest::multipart::Form::new()
+            .part("file_up", part)
+            .text("category", "daily")
+            .text("biz", "new_dyn")
+            .text("csrf", csrf);
+        let headers = self.build_authed_headers().await;
+        let json: Value = self
+            .http
+            .post("https://api.bilibili.com/x/dynamic/feed/draw/upload_bfs")
+            .headers(headers)
+            .multipart(form)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        let d = &json["data"];
+        let url = normalize_url(d["image_url"].as_str().unwrap_or(""));
+        if url.is_empty() {
+            return Err(NetError::Invalid("图片上传未返回地址".into()));
+        }
+        Ok(ReplyPicture {
+            url,
+            width: d["image_width"].as_i64().unwrap_or(0) as i32,
+            height: d["image_height"].as_i64().unwrap_or(0) as i32,
+            size_kb: d["img_size"].as_i64().unwrap_or(0),
+        })
     }
 
     /// Fetch sub-replies (楼中楼) for a root comment.
@@ -1762,11 +1912,22 @@ impl BiliClient {
         pn: i32,
         ps: i32,
     ) -> Result<ReplyPage, NetError> {
+        self.get_sub_replies_typed(aid, 1, root, pn, ps).await
+    }
+
+    pub async fn get_sub_replies_typed(
+        &self,
+        aid: i64,
+        reply_type: i32,
+        root: i64,
+        pn: i32,
+        ps: i32,
+    ) -> Result<ReplyPage, NetError> {
         let page_num = pn.max(1);
         let page_size = ps.clamp(5, 30);
         let url = format!(
-            "https://api.bilibili.com/x/v2/reply/reply?type=1&oid={}&root={}&pn={}&ps={}",
-            aid, root, page_num, page_size
+            "https://api.bilibili.com/x/v2/reply/reply?type={}&oid={}&root={}&pn={}&ps={}",
+            reply_type, aid, root, page_num, page_size
         );
         let headers = self.build_authed_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
@@ -2553,22 +2714,105 @@ fn parse_duration_str(s: &str) -> i64 {
     }
 }
 
-fn parse_reply_page(json: &Value) -> ReplyPage {
-    let items = json["data"]["replies"]
+fn parse_reply_item(r: &Value) -> ReplyItem {
+    let message = r["content"]["message"].as_str().unwrap_or("").to_string();
+    let segments = segmentize_reply_message(&message, &r["content"]["emote"]);
+    let pictures = r["content"]["pictures"]
         .as_array()
         .map(|arr| {
             arr.iter()
-                .map(|r| ReplyItem {
-                    rpid: r["rpid"].as_i64().unwrap_or(0),
-                    uname: r["member"]["uname"].as_str().unwrap_or("").to_string(),
-                    avatar: normalize_url(r["member"]["avatar"].as_str().unwrap_or("")),
-                    message: r["content"]["message"].as_str().unwrap_or("").to_string(),
-                    like: r["like"].as_i64().unwrap_or(0),
-                    ctime: r["ctime"].as_i64().unwrap_or(0),
-                    rcount: r["rcount"].as_i64().unwrap_or(0),
+                .filter_map(|pic| {
+                    let url = normalize_url(pic["img_src"].as_str().unwrap_or(""));
+                    if url.is_empty() {
+                        None
+                    } else {
+                        Some(ReplyPicture {
+                            url,
+                            width: pic["img_width"].as_i64().unwrap_or(0) as i32,
+                            height: pic["img_height"].as_i64().unwrap_or(0) as i32,
+                            size_kb: pic["img_size"].as_i64().unwrap_or(0),
+                        })
+                    }
                 })
                 .collect()
         })
+        .unwrap_or_default();
+    ReplyItem {
+        rpid: r["rpid"].as_i64().unwrap_or(0),
+        uname: r["member"]["uname"].as_str().unwrap_or("").to_string(),
+        avatar: normalize_url(r["member"]["avatar"].as_str().unwrap_or("")),
+        message,
+        segments,
+        pictures,
+        like: r["like"].as_i64().unwrap_or(0),
+        ctime: r["ctime"].as_i64().unwrap_or(0),
+        rcount: r["rcount"].as_i64().unwrap_or(0),
+    }
+}
+
+/// Split a comment message into text/emoji segments using the content.emote
+/// map. Unknown bracket tokens stay text, except collectible-pack tokens
+/// (…表情包_前部/中部/后部) which become url-less emoji segments so the UI
+/// shows a placeholder instead of raw bracket text.
+fn segmentize_reply_message(message: &str, emote_map: &Value) -> Vec<RichSegment> {
+    let mut out: Vec<RichSegment> = Vec::new();
+    let mut rest = message;
+    while let Some(open) = rest.find('[') {
+        if let Some(close_rel) = rest[open..].find(']') {
+            let token = &rest[open..open + close_rel + 1];
+            let inner = &token[1..token.len() - 1];
+            let emote = &emote_map[token];
+            let is_pack = inner.contains("表情包_");
+            if emote.is_object() || is_pack {
+                if open > 0 {
+                    out.push(RichSegment {
+                        kind: "text".into(),
+                        text: rest[..open].to_string(),
+                        ..Default::default()
+                    });
+                }
+                let url = emote["webp_url"]
+                    .as_str()
+                    .filter(|u| !u.is_empty())
+                    .or_else(|| emote["gif_url"].as_str().filter(|u| !u.is_empty()))
+                    .or_else(|| emote["url"].as_str().filter(|u| !u.is_empty()))
+                    .unwrap_or("");
+                out.push(RichSegment {
+                    kind: "emoji".into(),
+                    text: token.to_string(),
+                    url: normalize_url(url),
+                    size: emote["meta"]["size"].as_i64().unwrap_or(1) as i32,
+                });
+                rest = &rest[open + close_rel + 1..];
+                continue;
+            }
+        }
+        // Not an emote token: keep the whole bracket token as plain text.
+        let end = rest[open..]
+            .find(']')
+            .map(|c| open + c + 1)
+            .unwrap_or(open + 1);
+        out.push(RichSegment {
+            kind: "text".into(),
+            text: rest[..end].to_string(),
+            ..Default::default()
+        });
+        rest = &rest[end..];
+    }
+    if !rest.is_empty() {
+        out.push(RichSegment {
+            kind: "text".into(),
+            text: rest.to_string(),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+fn parse_reply_page(json: &Value) -> ReplyPage {
+    let items = json["data"]["replies"]
+        .as_array()
+        .map(|arr| arr.iter().map(parse_reply_item).collect())
         .unwrap_or_default();
 
     let next_offset = json["data"]["cursor"]["pagination_reply"]["next_offset"]
@@ -2672,23 +2916,63 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
     })
 }
 
-fn dynamic_desc_text(desc: &Value) -> String {
-    if let Some(t) = desc["text"].as_str() {
-        if !t.trim().is_empty() {
-            return t.to_string();
+fn rich_segments_from_nodes(nodes: &Value) -> Vec<RichSegment> {
+    let Some(arr) = nodes.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for n in arr {
+        let node_type = n["type"].as_str().unwrap_or("");
+        let orig = n["orig_text"].as_str().or_else(|| n["text"].as_str()).unwrap_or("");
+        if node_type == "RICH_TEXT_NODE_TYPE_EMOJI" || n["emoji"].is_object() {
+            let emoji = &n["emoji"];
+            let url = emoji["webp_url"]
+                .as_str()
+                .filter(|u| !u.is_empty())
+                .or_else(|| emoji["gif_url"].as_str().filter(|u| !u.is_empty()))
+                .or_else(|| emoji["icon_url"].as_str().filter(|u| !u.is_empty()))
+                .unwrap_or("");
+            out.push(RichSegment {
+                kind: "emoji".into(),
+                text: if orig.is_empty() {
+                    emoji["text"].as_str().unwrap_or("").to_string()
+                } else {
+                    orig.to_string()
+                },
+                url: normalize_url(url),
+                size: emoji["size"].as_i64().unwrap_or(1) as i32,
+            });
+        } else if !orig.is_empty() {
+            out.push(RichSegment {
+                kind: "text".into(),
+                text: orig.to_string(),
+                ..Default::default()
+            });
         }
     }
-    // Fall back to rich text nodes (emoji/topic/at nodes carry orig_text).
-    desc["rich_text_nodes"]
-        .as_array()
-        .map(|nodes| {
-            nodes
-                .iter()
-                .filter_map(|n| n["orig_text"].as_str().or_else(|| n["text"].as_str()))
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .unwrap_or_default()
+    out
+}
+
+fn dynamic_desc_segments(desc: &Value) -> Vec<RichSegment> {
+    let segs = rich_segments_from_nodes(&desc["rich_text_nodes"]);
+    if !segs.is_empty() {
+        return segs;
+    }
+    let text = desc["text"].as_str().unwrap_or("");
+    if text.trim().is_empty() {
+        Vec::new()
+    } else {
+        // No node data: still segmentize pack tokens so UI can placeholder them.
+        segmentize_reply_message(text, &Value::Null)
+    }
+}
+
+fn dynamic_desc_text(desc: &Value) -> String {
+    dynamic_desc_segments(desc)
+        .iter()
+        .map(|seg| seg.text.as_str())
+        .collect::<Vec<_>>()
+        .join("")
 }
 
 /// Parse one dynamic entry tolerantly: unknown/missing modules degrade to
@@ -2703,7 +2987,12 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let major = &dynamic["major"];
     let stat = &modules["module_stat"];
 
-    let mut text = dynamic_desc_text(&dynamic["desc"]);
+    let mut segments = dynamic_desc_segments(&dynamic["desc"]);
+    let mut text = segments
+        .iter()
+        .map(|seg| seg.text.as_str())
+        .collect::<Vec<_>>()
+        .join("");
     let mut title = String::new();
     let mut images: Vec<String> = Vec::new();
     let mut video = None;
@@ -2716,6 +3005,33 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         for img in draw_items {
             if let Some(src) = img["src"].as_str().filter(|s| !s.is_empty()) {
                 images.push(normalize_url(src));
+            }
+        }
+    }
+    // Opus (图文) style: summary carries rich nodes, pics carry images.
+    let opus = &major["opus"];
+    if opus.is_object() {
+        if title.is_empty() {
+            title = opus["title"].as_str().unwrap_or("").to_string();
+        }
+        if segments.is_empty() {
+            segments = rich_segments_from_nodes(&opus["summary"]["rich_text_nodes"]);
+            if segments.is_empty() {
+                if let Some(t) = opus["summary"]["text"].as_str().filter(|t| !t.trim().is_empty()) {
+                    segments = segmentize_reply_message(t, &Value::Null);
+                }
+            }
+            text = segments
+                .iter()
+                .map(|seg| seg.text.as_str())
+                .collect::<Vec<_>>()
+                .join("");
+        }
+        if let Some(pics) = opus["pics"].as_array() {
+            for pic in pics {
+                if let Some(src) = pic["url"].as_str().filter(|s| !s.is_empty()) {
+                    images.push(normalize_url(src));
+                }
             }
         }
     }
@@ -2785,6 +3101,22 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         "word".to_string()
     };
 
+    // Official payload carries the exact comment target in basic.*
+    let basic_oid: i64 = item["basic"]["comment_id_str"]
+        .as_str()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| value_i64(&item["basic"]["comment_id"]));
+    let basic_type = value_i64(&item["basic"]["comment_type"]) as i32;
+    let (comment_oid, comment_type) = if basic_oid > 0 && basic_type > 0 {
+        (basic_oid, basic_type)
+    } else {
+        dynamic_comment_target(
+            &kind,
+            item["id_str"].as_str().unwrap_or(""),
+            video.as_ref().map(|v| v.aid).unwrap_or(0),
+            value_i64(&article["id"]),
+        )
+    };
     let entry = DynamicItem {
         id_str: item["id_str"].as_str().unwrap_or("").to_string(),
         kind,
@@ -2794,6 +3126,9 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         pub_ts: value_i64(&author["pub_ts"]),
         pub_time: author["pub_time"].as_str().unwrap_or("").to_string(),
         text,
+        segments,
+        comment_oid,
+        comment_type,
         title,
         images,
         video,
@@ -2814,6 +3149,18 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     } else {
         None
     }
+}
+
+/// Comment thread target for a dynamic entry.
+fn dynamic_comment_target(kind: &str, id_str: &str, video_aid: i64, article_id: i64) -> (i64, i32) {
+    if video_aid > 0 {
+        return (video_aid, 1);
+    }
+    if kind == "article" && article_id > 0 {
+        return (article_id, 12);
+    }
+    let oid = id_str.trim().parse::<i64>().unwrap_or(0);
+    (oid, 17)
 }
 
 fn parse_dynamic_feed_page(json: &Value) -> DynamicFeedPage {
@@ -3078,15 +3425,7 @@ fn parse_sub_replies_page(json: &Value, pn: i32, ps: i32) -> ReplyPage {
         .as_array()
         .map(|arr| {
             arr.iter()
-                .map(|r| ReplyItem {
-                    rpid: r["rpid"].as_i64().unwrap_or(0),
-                    uname: r["member"]["uname"].as_str().unwrap_or("用户").to_string(),
-                    avatar: normalize_url(r["member"]["avatar"].as_str().unwrap_or("")),
-                    message: r["content"]["message"].as_str().unwrap_or("").to_string(),
-                    like: r["like"].as_i64().unwrap_or(0),
-                    ctime: r["ctime"].as_i64().unwrap_or(0),
-                    rcount: r["rcount"].as_i64().unwrap_or(0),
-                })
+.map(parse_reply_item)
                 .collect()
         })
         .unwrap_or_default();
@@ -3485,6 +3824,58 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn dynamic_emoji_nodes_become_gapless_segments() {
+        let desc = serde_json::json!({
+            "text": "投票[此局归于她手 动态表情包_前部！][此局归于她手 动态表情包_中部！][此局归于她手 动态表情包_后部！]",
+            "rich_text_nodes": [
+                {"type":"RICH_TEXT_NODE_TYPE_TEXT","orig_text":"投票"},
+                {"type":"RICH_TEXT_NODE_TYPE_EMOJI","orig_text":"[此局归于她手 动态表情包_前部！]","emoji":{"icon_url":"https://i0.hdslb.com/a.png","size":2}},
+                {"type":"RICH_TEXT_NODE_TYPE_EMOJI","orig_text":"[此局归于她手 动态表情包_中部！]","emoji":{"icon_url":"https://i0.hdslb.com/b.png","size":2}},
+                {"type":"RICH_TEXT_NODE_TYPE_EMOJI","orig_text":"[此局归于她手 动态表情包_后部！]","emoji":{"webp_url":"https://i0.hdslb.com/c.webp","icon_url":"https://i0.hdslb.com/c.png","size":2}}
+            ]
+        });
+        let segs = dynamic_desc_segments(&desc);
+        assert_eq!(segs.len(), 4);
+        assert_eq!(segs[1].kind, "emoji");
+        assert_eq!(segs[1].size, 2);
+        assert!(segs[3].url.ends_with("c.webp"));
+    }
+
+    #[test]
+    fn reply_emote_map_and_pictures_parse() {
+        let json = serde_json::json!({"data":{"replies":[{
+            "rpid": 7, "like": 3, "ctime": 1, "rcount": 0,
+            "member": {"uname":"u","avatar":"//i0.hdslb.com/f.jpg"},
+            "content": {
+                "message": "好看[doge]真的[普通括号]",
+                "emote": {"[doge]": {"url":"http://i0.hdslb.com/d.png","meta":{"size":1}}},
+                "pictures": [{"img_src":"http://i0.hdslb.com/bfs/new_dyn/x.jpg","img_width":1080,"img_height":1468,"img_size":244}]
+            }
+        }],"cursor":{"is_end":true}}});
+        let page = parse_reply_page(&json);
+        let item = &page.items[0];
+        assert_eq!(item.pictures.len(), 1);
+        assert_eq!(item.pictures[0].width, 1080);
+        assert!(item.segments.iter().any(|s| s.kind=="emoji" && s.url.ends_with("d.png")));
+        assert!(item.segments.iter().any(|s| s.text.contains("[普通括号]")));
+    }
+
+    #[test]
+    fn pack_token_without_data_becomes_placeholder_segment() {
+        let segs = segmentize_reply_message("hi[某 动态表情包_中部！]bye", &Value::Null);
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[1].kind, "emoji");
+        assert!(segs[1].url.is_empty());
+    }
+
+    #[test]
+    fn dynamic_comment_targets() {
+        assert_eq!(dynamic_comment_target("av", "123", 456, 0), (456, 1));
+        assert_eq!(dynamic_comment_target("article", "123", 0, 789), (789, 12));
+        assert_eq!(dynamic_comment_target("draw", "987654321", 0, 0), (987654321, 17));
+    }
+
     fn extract_bvid_handles_utf8_cjk_and_emoji_without_panic() {
         // Multi-byte UTF-8 boundary right inside a false "BV1" prefix
         assert_eq!(extract_bvid_from_str("BV1中文测试🎉🚀"), None);

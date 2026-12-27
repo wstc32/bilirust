@@ -45,6 +45,16 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         void onAuthorClick(BiliModels.DynamicItem item);
     }
 
+    public interface OnDetailClickListener {
+        void onDetailClick(BiliModels.DynamicItem item);
+    }
+
+    private OnDetailClickListener detailListener;
+
+    public void setOnDetailClickListener(OnDetailClickListener l) {
+        this.detailListener = l;
+    }
+
     private final List<BiliModels.DynamicItem> items = new ArrayList<>();
     private final OnVideoClickListener videoListener;
     private final OnLiveClickListener liveListener;
@@ -113,6 +123,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         Context ctx = card.getContext();
         buildHeader(ctx, card, item, false);
         buildBody(ctx, card, item);
+        card.setOnClickListener(v -> {
+            if (detailListener != null) detailListener.onDetailClick(item);
+        });
         // Stat row: 转发 / 评论 / 点赞
         TextView stat = text(ctx, "↗ 转发 " + FormatUtils.formatCount(item.forwardCount)
                 + "    💬 评论 " + FormatUtils.formatCount(item.commentCount)
@@ -121,6 +134,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout.LayoutParams statLp = wrapLp();
         statLp.topMargin = dp(ctx, 10);
         stat.setLayoutParams(statLp);
+        stat.setOnClickListener(v -> {
+            if (detailListener != null) detailListener.onDetailClick(item);
+        });
         card.addView(stat);
     }
 
@@ -171,7 +187,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     private void buildBody(Context ctx, LinearLayout parent, BiliModels.DynamicItem item) {
         if (item.text != null && !item.text.trim().isEmpty()) {
-            TextView body = text(ctx, item.text.trim(), 14.5f, primary(ctx), false);
+            TextView body = text(ctx, "", 14.5f, primary(ctx), false);
+            RichTextHelper.apply(body, item.segments, item.text.trim());
+            RichTextHelper.makeSelectable(body);
             body.setLineSpacing(0, 1.25f);
             body.setMaxLines(10);
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -355,6 +373,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             iv.setLayoutParams(lp);
             roundCorners(iv, dp(ctx, 12));
             ImageLoader.load(iv, images.get(0));
+            iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, 0));
             return iv;
         }
         int cols = count == 4 ? 2 : Math.min(3, count);
@@ -374,7 +393,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             cellLp.setMargins(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
             iv.setLayoutParams(cellLp);
             roundCorners(iv, dp(ctx, 8));
-            ImageLoader.load(iv, images.get(i));
+            ImageLoader.loadSized(iv, images.get(i), dp(ctx, 140), dp(ctx, 140));
+            final int idx = i;
+            iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, idx));
             grid.addView(iv);
         }
         return grid;

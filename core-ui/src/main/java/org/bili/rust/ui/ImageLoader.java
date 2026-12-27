@@ -35,6 +35,14 @@ public final class ImageLoader {
     };
     private static final ExecutorService POOL = Executors.newFixedThreadPool(5);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final java.util.Map<String, java.util.List<java.lang.ref.WeakReference<ImageView>>>
+            IN_FLIGHT = new java.util.HashMap<>();
+    private static volatile boolean scrolling;
+
+    /** While flinging, skip fade-in churn so frames stay for scrolling. */
+    public static void setScrolling(boolean value) {
+        scrolling = value;
+    }
 
     private ImageLoader() {}
 
@@ -51,7 +59,22 @@ public final class ImageLoader {
         loadInternal(target, rawUrl, false, true);
     }
 
+    /** Sized load: asks the CDN for roughly the display size, not full HD. */
+    public static void loadSized(ImageView target, String rawUrl, int widthPx, int heightPx) {
+        loadInternal(target, rawUrl, false, false, widthPx, heightPx);
+    }
+
+    /** Full-size load for the image viewer (no CDN downscale suffix). */
+    public static void loadFull(ImageView target, String rawUrl) {
+        loadInternal(target, rawUrl, false, true);
+    }
+
     private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote) {
+        loadInternal(target, rawUrl, circle, emote, 0, 0);
+    }
+
+    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote,
+                                     int wantW, int wantH) {
         if (target == null) return;
         if (rawUrl == null || rawUrl.isEmpty()) {
             target.setTag(null);
@@ -62,10 +85,14 @@ public final class ImageLoader {
         if (!emote && url.contains("hdslb.com") && !url.contains("@")) {
             if (circle) {
                 url = url + "@128w_128h_1c.webp";
+            } else if (wantW > 0 && wantH > 0) {
+                int w = Math.max(96, Math.min(1280, wantW));
+                int h = Math.max(96, Math.min(1280, wantH));
+                url = url + "@" + w + "w_" + h + "h_1c.webp";
             } else {
-                // Request crisp HD covers matching screen density so large tablets & 4K TVs never look blurry
+                // Default cover: match typical card width instead of always HD.
                 int screenW = target.getResources().getDisplayMetrics().widthPixels;
-                url = url + (screenW >= 1600 ? "@1280w_720h_1c.webp" : "@960w_540h_1c.webp");
+                url = url + (screenW >= 1600 ? "@1024w_576h_1c.webp" : "@720w_405h_1c.webp");
             }
         }
         String cacheKey = (emote ? "e:" : circle ? "c:" : "r:") + url;
@@ -80,10 +107,28 @@ public final class ImageLoader {
         }
 
         target.setImageDrawable(null);
-        target.setAlpha(0f);
+        target.setAlpha(scrolling ? 1f : 0f);
+        synchronized (IN_FLIGHT) {
+            java.util.List<java.lang.ref.WeakReference<ImageView>> waiters = IN_FLIGHT.get(cacheKey);
+            if (waiters != null) {
+                waiters.add(new java.lang.ref.WeakReference<>(target));
+                return;
+            }
+            java.util.List<java.lang.ref.WeakReference<ImageView>> first = new java.util.ArrayList<>();
+            first.add(new java.lang.ref.WeakReference<>(target));
+            IN_FLIGHT.put(cacheKey, first);
+        }
         final String fetchUrl = url;
         POOL.execute(() -> {
             Bitmap bmp = fetchBitmap(fetchUrl, circle || emote);
+            if (bmp == null) {
+                synchronized (IN_FLIGHT) {
+                    IN_FLIGHT.remove(cacheKey);
+                }
+                MAIN.post(() -> {
+                    if (cacheKey.equals(target.getTag())) target.setAlpha(1f);
+                });
+            }
             if (bmp != null) {
                 if (circle) {
                     Bitmap circ = cropCircle(bmp);
@@ -93,9 +138,21 @@ public final class ImageLoader {
                 CACHE.put(cacheKey, bmp);
                 final Bitmap finalBmp = bmp;
                 MAIN.post(() -> {
-                    if (cacheKey.equals(target.getTag())) {
-                        target.setImageBitmap(finalBmp);
-                        target.animate().alpha(1f).setDuration(180).start();
+                    java.util.List<java.lang.ref.WeakReference<ImageView>> waiters;
+                    synchronized (IN_FLIGHT) {
+                        waiters = IN_FLIGHT.remove(cacheKey);
+                    }
+                    if (waiters == null) return;
+                    for (java.lang.ref.WeakReference<ImageView> ref : waiters) {
+                        ImageView t = ref.get();
+                        if (t != null && cacheKey.equals(t.getTag())) {
+                            t.setImageBitmap(finalBmp);
+                            if (scrolling) {
+                                t.setAlpha(1f);
+                            } else {
+                                t.animate().alpha(1f).setDuration(180).start();
+                            }
+                        }
                     }
                 });
             }

@@ -97,6 +97,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        org.bili.rust.ui.SmoothFeedHelper.requestHighRefreshRate(this);
         setContentView(R.layout.activity_phone_main);
 
         View root = findViewById(R.id.root_container);
@@ -112,6 +113,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
         swipeRefresh.setColorSchemeColors(0xFFD81B60);
+        org.bili.rust.ui.SmoothFeedHelper.apply(rvVideos);
+        org.bili.rust.ui.SmoothFeedHelper.applySwipeRefresh(swipeRefresh);
         swipeRefresh.setOnRefreshListener(this::advanceAndReload);
         searchBar = findViewById(R.id.search_bar);
         chipStrip = findViewById(R.id.chip_strip);
@@ -194,6 +197,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
+        dynamicAdapter.setOnDetailClickListener(item ->
+                org.bili.rust.ui.DynamicDetailActivity.launch(this, item, this::openPlayer,
+                        (roomId, title, uname) -> {
+                            BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
+                            room.roomId = roomId;
+                            room.title = title != null ? title : "";
+                            room.uname = uname != null ? uname : "";
+                            openLivePlayer(room);
+                        }));
         applyResponsiveFeedLayout(null);
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -347,7 +359,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         // Dynamic tab is a single-column mixed feed, not a video grid.
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
-            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
             if (dynamicAdapter != null) rvVideos.setAdapter(dynamicAdapter);
             return;
         }
@@ -370,7 +382,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (cols >= 2) {
             rvVideos.setLayoutManager(new GridLayoutManager(this, cols));
         } else {
-            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
         }
         rvVideos.setAdapter(showingLive ? liveAdapter : videoAdapter);
     }
@@ -930,7 +942,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
             dynamicOffset = "";
             dynamicHasMore = true;
-            rvVideos.setLayoutManager(new LinearLayoutManager(this));
+            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
             rvVideos.setAdapter(dynamicAdapter);
             repo.getDynamicFeed("", true, new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {

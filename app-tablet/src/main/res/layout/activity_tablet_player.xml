@@ -568,6 +568,16 @@
                     android:textColorHint="@color/cinema_text_secondary"
                     android:textSize="12.5sp" />
 
+                <TextView
+                    android:id="@+id/btn_reply_image"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="添加图片"
+                    android:gravity="center"
+                    android:text="🖼"
+                    android:textSize="16sp" />
+
                 <ImageView
                     android:id="@+id/btn_reply_emote"
                     android:layout_width="36dp"

@@ -14,15 +14,21 @@ final class EmoteSpan extends ReplacementSpan {
     private final String url;
     private final String token;
     private final float sizePx;
+    private final boolean exactSquare;
     private final WeakReference<View> host;
     private Bitmap bitmap;
     private boolean requested;
 
     EmoteSpan(String url, String token, float sizePx, View host) {
+        this(url, token, sizePx, host, false);
+    }
+
+    EmoteSpan(String url, String token, float sizePx, View host, boolean exactSquare) {
         this.url = url;
         this.token = token;
         this.sizePx = sizePx;
         this.host = new WeakReference<>(host);
+        this.exactSquare = exactSquare;
     }
 
     @Override
@@ -34,13 +40,28 @@ final class EmoteSpan extends ReplacementSpan {
             fm.top = fm.ascent;
             fm.bottom = fm.descent;
         }
-        return Math.round(sizePx * 1.15f);
+        return Math.round(exactSquare ? sizePx : sizePx * 1.15f);
     }
 
     @Override
     public void draw(Canvas canvas, CharSequence text, int start, int end, float x,
                      int top, int ascent, int descent, Paint paint) {
         if (bitmap == null) {
+            if (url == null || url.isEmpty()) {
+                // No image data (collectible pack): draw a quiet placeholder
+                // instead of leaking the raw bracket token.
+                Paint ph = new Paint(Paint.ANTI_ALIAS_FLAG);
+                ph.setColor(0xFFF3D9E4);
+                float w = exactSquare ? sizePx : sizePx * 1.15f;
+                canvas.drawRoundRect(x + 1, top + 1, x + w - 1, top + sizePx - 1,
+                        sizePx * 0.22f, sizePx * 0.22f, ph);
+                ph.setColor(0xFFFB7299);
+                ph.setTextSize(sizePx * 0.42f);
+                ph.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("表情", x + w / 2f,
+                        top + sizePx / 2f + sizePx * 0.15f, ph);
+                return;
+            }
             if (!requested) {
                 requested = true;
                 EmoteManager.fetchAsync(url, bmp -> {
@@ -57,9 +78,17 @@ final class EmoteSpan extends ReplacementSpan {
             canvas.drawText(text, start, end, x, top - ascent, paint);
             return;
         }
-        float scale = Math.min(sizePx / bitmap.getWidth(), sizePx / bitmap.getHeight());
-        int w = Math.max(1, Math.round(bitmap.getWidth() * scale));
-        int h = Math.max(1, Math.round(bitmap.getHeight() * scale));
+        int w;
+        int h;
+        if (exactSquare) {
+            // Fill the square exactly so spliced pack parts have no seam.
+            w = Math.round(sizePx);
+            h = Math.round(sizePx);
+        } else {
+            float scale = Math.min(sizePx / bitmap.getWidth(), sizePx / bitmap.getHeight());
+            w = Math.max(1, Math.round(bitmap.getWidth() * scale));
+            h = Math.max(1, Math.round(bitmap.getHeight() * scale));
+        }
         int lineHeight = Math.max(h, descent - ascent);
         int y = top + Math.max(0, (lineHeight - h) / 2);
         canvas.drawBitmap(bitmap, null,

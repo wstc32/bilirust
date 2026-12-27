@@ -7,6 +7,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -158,6 +159,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             h.avatar.setVisibility(View.GONE);
             if (h.ivAvatar != null) h.ivAvatar.setVisibility(View.GONE);
             if (h.replyAction != null) h.replyAction.setVisibility(View.GONE);
+            if (h.pictures != null) h.pictures.setVisibility(View.GONE);
             h.itemView.setOnClickListener(v -> loadMoreSubReplies(row, h.getBindingAdapterPosition()));
             h.itemView.setOnLongClickListener(null);
             return;
@@ -205,8 +207,29 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
                 }, m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        EmoteManager.getInstance().applyEmoteSpans(h.msg, ss);
-        h.msg.setText(ss);
+        if (item.segments != null && !item.segments.isEmpty()) {
+            // Rust resolved emotes (incl. collectible packs); keep timestamp spans
+            // by rendering segments first, then re-applying clickable spans is
+            // skipped for brevity when segments exist.
+            RichTextHelper.apply(h.msg, item.segments, rawMsg);
+            if (matched) {
+                android.text.SpannableString withTs =
+                        new android.text.SpannableString(h.msg.getText());
+                for (ClickableSpan span : ss.getSpans(0, ss.length(), ClickableSpan.class)) {
+                    int st = ss.getSpanStart(span);
+                    int en = ss.getSpanEnd(span);
+                    if (st >= 0 && en <= withTs.length()) {
+                        withTs.setSpan(span, st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                }
+                h.msg.setText(withTs);
+            }
+        } else {
+            EmoteManager.getInstance().applyEmoteSpans(h.msg, ss);
+            h.msg.setText(ss);
+        }
+        RichTextHelper.makeSelectable(h.msg);
+        bindPictures(h, item);
         h.msg.setTextColor(ThemeHelper.textPrimary(h.itemView.getContext()));
         h.msg.setMovementMethod(matched ? android.text.method.LinkMovementMethod.getInstance() : null);
         boolean isLiked = likedRpids.contains(item.rpid);
@@ -268,6 +291,34 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         }
         if (h.ivAvatar != null) {
             ImageLoader.loadCircle(h.ivAvatar, item.avatar);
+        }
+    }
+
+    private void bindPictures(Holder h, BiliModels.ReplyItem item) {
+        if (h.pictures == null) return;
+        h.pictures.removeAllViews();
+        if (item.pictures == null || item.pictures.isEmpty()) {
+            h.pictures.setVisibility(View.GONE);
+            return;
+        }
+        h.pictures.setVisibility(View.VISIBLE);
+        android.content.Context ctx = h.itemView.getContext();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        for (BiliModels.ReplyPicture pic : item.pictures) urls.add(pic.url);
+        int count = Math.min(urls.size(), 9);
+        for (int i = 0; i < count; i++) {
+            final int idx = i;
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            int size = Math.round((count == 1 ? 180 : 96) * d);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMarginEnd(Math.round(6 * d));
+            lp.topMargin = Math.round(4 * d);
+            iv.setLayoutParams(lp);
+            ImageLoader.loadSized(iv, urls.get(i), size, size);
+            iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, urls, idx));
+            h.pictures.addView(iv);
         }
     }
 
@@ -388,6 +439,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         final TextView msg;
         final TextView stats;
         final TextView replyAction;
+        final android.widget.LinearLayout pictures;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -397,6 +449,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
             msg = itemView.findViewById(R.id.tv_reply_msg);
             stats = itemView.findViewById(R.id.tv_reply_stats);
             replyAction = itemView.findViewById(R.id.tv_reply_action);
+            pictures = itemView.findViewById(R.id.ll_reply_pictures);
         }
     }
 }

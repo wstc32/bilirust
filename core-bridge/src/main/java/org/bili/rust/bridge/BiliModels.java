@@ -95,11 +95,28 @@ public final class BiliModels {
         public int repeatCount = 1;
     }
 
+    /** Rich text segment from Rust: kind=text|emoji, url set for emoji. */
+    public static final class RichSegment {
+        public String kind = "text";
+        public String text = "";
+        public String url = "";
+        public int size = 1;
+    }
+
+    public static final class ReplyPicture {
+        public String url = "";
+        public int width;
+        public int height;
+        public long sizeKb;
+    }
+
     public static final class ReplyItem {
         public long rpid;
         public String uname = "";
         public String avatar = "";
         public String message = "";
+        public final List<RichSegment> segments = new ArrayList<>();
+        public final List<ReplyPicture> pictures = new ArrayList<>();
         public long like;
         public long ctime;
         public long rcount;
@@ -140,6 +157,9 @@ public final class BiliModels {
         public long pubTs;
         public String pubTime = "";
         public String text = "";
+        public final List<RichSegment> segments = new ArrayList<>();
+        public long commentOid;
+        public int commentType = 17;
         public String title = "";
         public final List<String> images = new ArrayList<>();
         public VideoCard video;

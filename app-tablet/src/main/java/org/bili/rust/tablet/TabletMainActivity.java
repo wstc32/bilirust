@@ -91,6 +91,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
         swipeRefresh.setColorSchemeColors(0xFFD81B60);
+        org.bili.rust.ui.SmoothFeedHelper.requestHighRefreshRate(this);
+        org.bili.rust.ui.SmoothFeedHelper.apply(rvVideos);
+        org.bili.rust.ui.SmoothFeedHelper.applySwipeRefresh(swipeRefresh);
         swipeRefresh.setOnRefreshListener(this::advanceAndReload);
         minePanel = findViewById(R.id.tablet_mine_panel);
         tvHeader = findViewById(R.id.tv_tablet_header);
@@ -175,6 +178,15 @@ public final class TabletMainActivity extends AppCompatActivity {
                 },
                 item -> org.bili.rust.ui.UpSpaceDialog.show(
                         this, item.authorMid, item.authorName, item.authorFace, this::openPlayer));
+        dynamicAdapter.setOnDetailClickListener(item ->
+                org.bili.rust.ui.DynamicDetailActivity.launch(this, item, this::openPlayer,
+                        (roomId, title, uname) -> {
+                            BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
+                            room.roomId = roomId;
+                            room.title = title != null ? title : "";
+                            room.uname = uname != null ? uname : "";
+                            openLivePlayer(room);
+                        }));
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
         rvVideos.setLayoutManager(gridLayoutManager);
         rvVideos.setAdapter(videoAdapter);
