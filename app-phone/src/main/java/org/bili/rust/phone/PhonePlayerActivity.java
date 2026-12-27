@@ -323,7 +323,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     applyOrientationLayout();
                 } else if (liveRoomId <= 0 && isPortrait != isPortraitVideo) {
                     isPortraitVideo = isPortrait;
-                    portraitVideoFullScreen = isPortrait;
+                    // Keep the watch page (title/comments) visible; the fullscreen button toggles
+                    // immersive vertical playback on demand.
+                    portraitVideoFullScreen = false;
                     applyOrientationLayout();
                 }
             }

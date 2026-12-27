@@ -74,11 +74,58 @@ public final class BiliPlayerController {
     private BiliModels.LiveStreamInfo currentLiveStream;
     private long lastStatusDispatchMs = 0;
     private Listener listener;
+    private int lastVideoSizeW = 0;
+    private int lastVideoSizeH = 0;
+
+    /**
+     * Resolves the displayed video size (rotation applied) and notifies the listener whenever it
+     * changes. Reads the player video size first and falls back to the selected video track format,
+     * so vertical streams are still detected on devices/pipelines that never deliver
+     * Player.Listener.onVideoSizeChanged.
+     */
+    private void dispatchVideoSizeIfChanged() {
+        if (released || listener == null) return;
+        int codedW = 0;
+        int codedH = 0;
+        int rotation = 0;
+        try {
+            androidx.media3.common.VideoSize vs = player.getVideoSize();
+            if (vs != null && vs.width > 0 && vs.height > 0) {
+                codedW = vs.width;
+                codedH = vs.height;
+                rotation = vs.unappliedRotationDegrees;
+            }
+        } catch (Throwable ignored) {}
+        if (codedW <= 0 || codedH <= 0) {
+            try {
+                androidx.media3.common.Tracks tracks = player.getCurrentTracks();
+                for (androidx.media3.common.Tracks.Group group : tracks.getGroups()) {
+                    if (group.getType() != C.TRACK_TYPE_VIDEO || group.length == 0) continue;
+                    androidx.media3.common.Format format = group.getTrackFormat(0);
+                    if (format != null && format.width > 0 && format.height > 0) {
+                        codedW = format.width;
+                        codedH = format.height;
+                        rotation = format.rotationDegrees;
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (codedW <= 0 || codedH <= 0) return;
+        boolean rotated = (rotation % 180) != 0;
+        int displayWidth = rotated ? codedH : codedW;
+        int displayHeight = rotated ? codedW : codedH;
+        if (displayWidth == lastVideoSizeW && displayHeight == lastVideoSizeH) return;
+        lastVideoSizeW = displayWidth;
+        lastVideoSizeH = displayHeight;
+        listener.onVideoSizeChanged(displayWidth, displayHeight, displayHeight > displayWidth);
+    }
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
             if (released) return;
+            dispatchVideoSizeIfChanged();
             long pos = player.getCurrentPosition();
             long dur = Math.max(0, player.getDuration());
             boolean playing = player.isPlaying();
@@ -144,9 +191,19 @@ public final class BiliPlayerController {
             @Override
             public void onVideoSizeChanged(androidx.media3.common.VideoSize videoSize) {
                 if (released) return;
-                if (listener != null && videoSize.width > 0 && videoSize.height > 0) {
-                    listener.onVideoSizeChanged(videoSize.width, videoSize.height, videoSize.height > videoSize.width);
-                }
+                dispatchVideoSizeIfChanged();
+            }
+
+            @Override
+            public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                if (released) return;
+                dispatchVideoSizeIfChanged();
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (released) return;
+                dispatchVideoSizeIfChanged();
             }
 
             @Override
@@ -312,19 +369,14 @@ public final class BiliPlayerController {
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
 
-        // CRITICAL FOR TRUE HDR / DOLBY VISION / 10-BIT:
-        // Bypass 8-bit SDR OpenGL CAS shader on HDR/Dolby Vision/10-bit streams so 10-bit frames
-        // pass directly through SurfaceView -> Hardware Composer (HWC) without SDR tone-mapping loss.
-        // On SDR streams, keep AMD FidelityFX CAS sharpening active for crisp upscaling.
+        // Video effects are intentionally NOT applied: on Media3 1.4.1 an active effect pipeline
+        // (e.g. the CAS sharpen shader) suppresses video-size reporting (getVideoSize() stays 0x0 and
+        // onVideoSizeChanged never fires), which breaks portrait/vertical layout detection.
+        // Keep the pipeline empty so 10-bit/HDR frames also pass straight through SurfaceView -> HWC.
         try {
-            if (isHdr10OrDv) {
-                if (casShaderActive) {
-                    player.setVideoEffects(java.util.Collections.emptyList());
-                    casShaderActive = false;
-                }
-            } else if (!casShaderActive) {
-                player.setVideoEffects(java.util.Collections.singletonList(new CasSharpenGlEffect(0.38f)));
-                casShaderActive = true;
+            if (casShaderActive) {
+                player.setVideoEffects(java.util.Collections.emptyList());
+                casShaderActive = false;
             }
         } catch (Throwable ignored) {}
 
