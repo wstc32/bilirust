@@ -149,7 +149,7 @@ public final class QrLoginDialog {
         dialog.show();
 
         final int myToken = ++pollToken[0];
-        repo.qrGenerate(new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
+        repo.qrGenerate("android_tv", new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
             @Override
             public void onSuccess(BiliModels.QrCodeInfo qr) {
                 if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
@@ -169,7 +169,7 @@ public final class QrLoginDialog {
                     @Override
                     public void onError(String message) {}
                 });
-                pollLoop(repo, handler, qr.qrcodeKey, status, active, pollToken, myToken, dialog, listener);
+                pollLoop(repo, handler, qr.qrcodeKey, qr.flavor, status, active, pollToken, myToken, dialog, listener);
             }
 
             @Override
@@ -207,12 +207,12 @@ public final class QrLoginDialog {
     }
 
     static void pollLoop(
-            BiliRepository repo, Handler handler, String key,
+            BiliRepository repo, Handler handler, String key, String flavor,
             TextView status, boolean[] active, int[] pollToken, int myToken,
             Dialog dialog, OnLoginSuccess listener) {
         handler.postDelayed(() -> {
             if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
-            repo.qrPoll(key, new BiliRepository.Callback<BiliModels.QrPollResult>() {
+            repo.qrPoll(key, flavor, new BiliRepository.Callback<BiliModels.QrPollResult>() {
                 @Override
                 public void onSuccess(BiliModels.QrPollResult res) {
                     if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
@@ -230,14 +230,14 @@ public final class QrLoginDialog {
                         active[0] = false;
                     } else {
                         status.setText(res.code == 86090 ? "已扫码，请在手机端确认" : "等待手机扫码...");
-                        pollLoop(repo, handler, key, status, active, pollToken, myToken, dialog, listener);
+                        pollLoop(repo, handler, key, flavor, status, active, pollToken, myToken, dialog, listener);
                     }
                 }
 
                 @Override
                 public void onError(String message) {
                     if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
-                    pollLoop(repo, handler, key, status, active, pollToken, myToken, dialog, listener);
+                    pollLoop(repo, handler, key, flavor, status, active, pollToken, myToken, dialog, listener);
                 }
             });
         }, 2500);

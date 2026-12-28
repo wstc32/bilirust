@@ -71,8 +71,8 @@ public final class BiliNative {
     public static native String nativeGetSessionMsgs(long talkerId, long sessionType, long endSeqno);
     public static native String nativeSendPrivateMessage(long receiverId, long receiverType, String text);
 
-    public static native String nativeQrGenerate();
-    public static native String nativeQrPoll(String qrcodeKey);
+    public static native String nativeQrGenerate(String flavor);
+    public static native String nativeQrPoll(String qrcodeKey, String flavor);
     public static native String nativeQrRenderMatrix(String content);
     public static native String nativeRefreshProfile();
     public static native String nativeConfirmQrLogin(String qrInput);

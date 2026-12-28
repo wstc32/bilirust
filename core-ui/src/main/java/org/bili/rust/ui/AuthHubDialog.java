@@ -283,7 +283,7 @@ public final class AuthHubDialog {
             final int myToken = ++qrPollToken[0];
             handler.removeCallbacksAndMessages(null);
             qrStatus.setText("正在获取官方二维码...");
-            repo.qrGenerate(new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
+            repo.qrGenerate("android_hd", new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
                 @Override
                 public void onSuccess(BiliModels.QrCodeInfo qr) {
                     if (!qrActive[0] || !dialog.isShowing() || qrPollToken[0] != myToken) return;
@@ -298,7 +298,7 @@ public final class AuthHubDialog {
                         }
                         @Override public void onError(String message) {}
                     });
-                    QrLoginDialog.pollLoop(repo, handler, qr.qrcodeKey, qrStatus, qrActive, qrPollToken, myToken, dialog, onSuccess);
+                    QrLoginDialog.pollLoop(repo, handler, qr.qrcodeKey, qr.flavor, qrStatus, qrActive, qrPollToken, myToken, dialog, onSuccess);
                 }
                 @Override
                 public void onError(String message) {

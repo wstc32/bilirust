@@ -754,8 +754,10 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSponsorSegm
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeQrGenerate(
     mut env: JNIEnv,
     _class: JClass,
+    flavor: JString,
 ) -> jstring {
-    match state().rt.block_on(state().client.qr_generate()) {
+    let flavor = jstr_to_string(&mut env, flavor);
+    match state().rt.block_on(state().client.qr_generate(&flavor)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -766,9 +768,11 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeQrPoll(
     mut env: JNIEnv,
     _class: JClass,
     qrcode_key: JString,
+    flavor: JString,
 ) -> jstring {
     let key = jstr_to_string(&mut env, qrcode_key);
-    match state().rt.block_on(state().client.qr_poll(&key)) {
+    let flavor = jstr_to_string(&mut env, flavor);
+    match state().rt.block_on(state().client.qr_poll(&key, &flavor)) {
         Ok(res) => ok_json(&mut env, &res),
         Err(e) => err_json(&mut env, e),
     }

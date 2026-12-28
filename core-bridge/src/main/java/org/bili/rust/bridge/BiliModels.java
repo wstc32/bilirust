@@ -402,6 +402,8 @@ public final class BiliModels {
     public static final class QrCodeInfo {
         public String url = "";
         public String qrcodeKey = "";
+        public String authCode = "";
+        public String flavor = "";
     }
 
     public static final class QrMatrix {
@@ -439,6 +441,9 @@ public final class BiliModels {
         public boolean seniorMember;
         public String accessToken = "";
         public String refreshToken = "";
+        public String appAccessToken = "";
+        public String appRefreshToken = "";
+        public String buvid = "";
     }
 
     public static final class QrPollResult {

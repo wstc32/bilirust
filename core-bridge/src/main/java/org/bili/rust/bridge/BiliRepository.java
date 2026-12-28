@@ -140,6 +140,9 @@ public final class BiliRepository {
             obj.put("senior_member", session.seniorMember);
             obj.put("access_token", session.accessToken);
             obj.put("refresh_token", session.refreshToken);
+            obj.put("app_access_token", session.appAccessToken);
+            obj.put("app_refresh_token", session.appRefreshToken);
+            obj.put("buvid", session.buvid);
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
@@ -598,19 +601,21 @@ public final class BiliRepository {
         runAsync(() -> parseSponsors((JSONArray) unwrapData(BiliNative.nativeGetSponsorSegments(bvid))), cb);
     }
 
-    public void qrGenerate(Callback<BiliModels.QrCodeInfo> cb) {
+    public void qrGenerate(String flavor, Callback<BiliModels.QrCodeInfo> cb) {
         runAsync(() -> {
-            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate());
+            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate(flavor));
             BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
             info.url = obj.optString("url", "");
             info.qrcodeKey = obj.optString("qrcode_key", "");
+            info.authCode = obj.optString("auth_code", "");
+            info.flavor = obj.optString("flavor", flavor);
             return info;
         }, cb);
     }
 
-    public void qrPoll(String qrcodeKey, Callback<BiliModels.QrPollResult> cb) {
+    public void qrPoll(String qrcodeKey, String flavor, Callback<BiliModels.QrPollResult> cb) {
         runAsync(() -> {
-            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey));
+            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey, flavor));
             BiliModels.QrPollResult res = new BiliModels.QrPollResult();
             res.code = obj.optLong("code", -1);
             res.message = obj.optString("message", "");
@@ -746,6 +751,9 @@ public final class BiliRepository {
                 s.seniorMember = s.seniorMember || saved.seniorMember;
                 if (s.accessToken == null || s.accessToken.isEmpty()) s.accessToken = saved.accessToken;
                 if (s.refreshToken == null || s.refreshToken.isEmpty()) s.refreshToken = saved.refreshToken;
+                if (s.appAccessToken == null || s.appAccessToken.isEmpty()) s.appAccessToken = saved.appAccessToken;
+                if (s.appRefreshToken == null || s.appRefreshToken.isEmpty()) s.appRefreshToken = saved.appRefreshToken;
+                if (s.buvid == null || s.buvid.isEmpty()) s.buvid = saved.buvid;
             }
             if (s.mid > 0 && !s.sessdata.isEmpty()) {
                 saveSession(s);
@@ -792,6 +800,9 @@ public final class BiliRepository {
                 if (saved != null) {
                     if (full.accessToken == null || full.accessToken.isEmpty()) full.accessToken = saved.accessToken;
                     if (full.refreshToken == null || full.refreshToken.isEmpty()) full.refreshToken = saved.refreshToken;
+                    if (full.appAccessToken == null || full.appAccessToken.isEmpty()) full.appAccessToken = saved.appAccessToken;
+                    if (full.appRefreshToken == null || full.appRefreshToken.isEmpty()) full.appRefreshToken = saved.appRefreshToken;
+                    if (full.buvid == null || full.buvid.isEmpty()) full.buvid = saved.buvid;
                     if (full.sessdata == null || full.sessdata.isEmpty()) full.sessdata = saved.sessdata;
                     if (full.biliJct == null || full.biliJct.isEmpty()) full.biliJct = saved.biliJct;
                 }
@@ -887,6 +898,9 @@ public final class BiliRepository {
         s.seniorMember = o.optBoolean("senior_member", false);
         s.accessToken = o.optString("access_token");
         s.refreshToken = o.optString("refresh_token");
+        s.appAccessToken = o.optString("app_access_token");
+        s.appRefreshToken = o.optString("app_refresh_token");
+        s.buvid = o.optString("buvid");
         return s;
     }
 
