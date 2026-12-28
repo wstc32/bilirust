@@ -7,8 +7,8 @@ use bili_net::{parse_live_danmaku_event, AccountSession, BiliClient};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
-use once_cell::sync::OnceCell;
 use serde::Serialize;
+use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
 struct CoreState {
@@ -17,12 +17,14 @@ struct CoreState {
     tv_receiver: TvCastReceiver,
 }
 
-static STATE: OnceCell<CoreState> = OnceCell::new();
+static STATE: OnceLock<CoreState> = OnceLock::new();
 
 fn state() -> &'static CoreState {
     STATE.get_or_init(|| {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
+            .thread_name("bili-rust-io")
+            .thread_keep_alive(std::time::Duration::from_secs(30))
             .enable_all()
             .build()
             .expect("failed to build tokio runtime");
@@ -45,15 +47,33 @@ fn jstr_to_string(env: &mut JNIEnv, s: JString) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Serialize)]
+struct OkEnvelope<'a, T: Serialize + ?Sized> {
+    ok: bool,
+    data: &'a T,
+}
+
+#[derive(Serialize)]
+struct ErrEnvelope<'a> {
+    ok: bool,
+    error: &'a str,
+}
+
 fn ok_json<T: Serialize>(env: &mut JNIEnv, data: &T) -> jstring {
-    let payload = serde_json::json!({ "ok": true, "data": data }).to_string();
+    let payload = serde_json::to_string(&OkEnvelope { ok: true, data })
+        .unwrap_or_else(|e| format!("{{\"ok\":false,\"error\":\"{}\"}}", e));
     env.new_string(payload)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
 }
 
 fn err_json(env: &mut JNIEnv, msg: impl std::fmt::Display) -> jstring {
-    let payload = serde_json::json!({ "ok": false, "error": msg.to_string() }).to_string();
+    let err_str = msg.to_string();
+    let payload = serde_json::to_string(&ErrEnvelope {
+        ok: false,
+        error: &err_str,
+    })
+    .unwrap_or_else(|_| "{\"ok\":false,\"error\":\"serialization error\"}".to_string());
     env.new_string(payload)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
@@ -927,6 +947,18 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverPoll
     _class: JClass,
 ) -> jstring {
     let cmd = state().rt.block_on(state().tv_receiver.poll_command());
+    ok_json(&mut env, &cmd)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverWaitCommand(
+    mut env: JNIEnv,
+    _class: JClass,
+    timeout_ms: jint,
+) -> jstring {
+    let cmd = state()
+        .rt
+        .block_on(state().tv_receiver.wait_command(timeout_ms.max(0) as u64));
     ok_json(&mut env, &cmd)
 }
 

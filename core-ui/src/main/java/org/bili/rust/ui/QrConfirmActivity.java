@@ -54,7 +54,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
     private boolean authCodePath;
     private boolean busy;
     private boolean done;
-    private Boolean lastPublicEnv;
+    private Dialog envDialog;
 
     private ImageView avatar;
     private TextView nameTv;
@@ -70,7 +70,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         qrInput = getIntent().getStringExtra(EXTRA_QR);
         if (qrInput == null) qrInput = "";
-        authCodePath = qrInput.contains("auth_code");
+        authCodePath = isAuthCodeInput(qrInput);
 
         int textPrimary = ThemeHelper.textPrimary(this);
         int textSecondary = ThemeHelper.textSecondary(this);
@@ -80,9 +80,10 @@ public final class QrConfirmActivity extends AppCompatActivity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ContextCompat.getColor(this, R.color.yt_surface_root));
 
-        // 顶栏：返回 + 居中标题 + 分隔线
+        // 顶栏：返回 + 居中标题 + 分隔线（动态适配状态栏安全区）
         FrameLayout top = new FrameLayout(this);
-        top.setPadding(dp(4), dp(36), dp(4), dp(6));
+        top.setPadding(dp(4), dp(6), dp(4), dp(6));
+        DisplaySafeAreaHelper.applySafePadding(top, true, true, true, false);
         ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left,
                 textPrimary, 26, 10, "返回");
         back.setClickable(true);
@@ -193,13 +194,30 @@ public final class QrConfirmActivity extends AppCompatActivity {
         if (loggedIn()) {
             nameTv.setText(s.uname == null || s.uname.isEmpty() ? "已登录账号" : s.uname);
             uidTv.setText("UID: " + s.mid);
-            if (s.face != null && !s.face.isEmpty()) ImageLoader.loadCircle(avatar, s.face);
+            if (s.face != null && !s.face.isEmpty()) {
+                ImageLoader.loadCircle(avatar, s.face);
+            } else {
+                avatar.setImageDrawable(null);
+            }
             confirmBtn.setText(done ? "完成" : "确认");
         } else {
             nameTv.setText("未登录");
             uidTv.setText("请先在本机登录账号");
+            avatar.setImageDrawable(null);
             confirmBtn.setText("先登录");
         }
+    }
+
+    private static boolean isAuthCodeInput(String input) {
+        if (input == null || input.isEmpty()) return false;
+        int q = input.indexOf('?');
+        String query = q >= 0 ? input.substring(q + 1) : input;
+        for (String pair : query.split("&")) {
+            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 无多账号体系：切换账号如实降级为重新登录，成功后刷新账号卡。 */
@@ -221,7 +239,12 @@ public final class QrConfirmActivity extends AppCompatActivity {
 
     /** 官方环境选择弹窗：公共/安全真实传参，放弃回上一页。 */
     private void showEnvDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        if (envDialog != null && envDialog.isShowing()) {
+            envDialog.dismiss();
+        }
         Dialog dialog = new Dialog(this);
+        envDialog = dialog;
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -283,7 +306,6 @@ public final class QrConfirmActivity extends AppCompatActivity {
 
     private void authorize(boolean publicEnv) {
         busy = true;
-        lastPublicEnv = publicEnv;
         spinner.setVisibility(View.VISIBLE);
         confirmBtn.setText("正在确认…");
         confirmBtn.setAlpha(0.65f);
@@ -292,6 +314,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
         BiliRepository.get(this).confirmQrLogin(qrInput, publicEnv,
                 new BiliRepository.Callback<String>() {
                     @Override public void onSuccess(String data) {
+                        if (isFinishing() || isDestroyed()) return;
                         busy = false;
                         done = true;
                         spinner.setVisibility(View.GONE);
@@ -303,6 +326,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
                         setResult(RESULT_AUTHORIZED);
                     }
                     @Override public void onError(String message) {
+                        if (isFinishing() || isDestroyed()) return;
                         busy = false;
                         spinner.setVisibility(View.GONE);
                         confirmBtn.setAlpha(1f);
@@ -311,6 +335,15 @@ public final class QrConfirmActivity extends AppCompatActivity {
                         statusTv.setText("授权失败：" + message + "\n可点「确认」重试，或返回重新扫码");
                     }
                 });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (envDialog != null && envDialog.isShowing()) {
+            envDialog.dismiss();
+        }
+        envDialog = null;
+        super.onDestroy();
     }
 
     private View divider() {

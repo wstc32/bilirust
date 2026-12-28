@@ -5,6 +5,7 @@ plugins {
 android {
     namespace 'org.bili.rust.tv'
     compileSdk 35
+    ndkVersion '27.0.12077973'
 
     defaultConfig {
         applicationId 'org.bili.rust.tv'
@@ -12,6 +13,25 @@ android {
         targetSdk 35
         versionCode 100
         versionName '1.0.0-tv'
+        resourceConfigurations += ['zh', 'zh-rCN', 'zh-rHK', 'zh-rTW', 'en']
+        if (project.hasProperty('abiFilter')) {
+            ndk {
+                abiFilters project.property('abiFilter').toString().split(',')
+            }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                'DebugProbesKt.bin',
+                'kotlin/**',
+                'META-INF/*.kotlin_module',
+                'META-INF/*.version',
+                'META-INF/androidx.*',
+                'META-INF/com.google.android.material_*'
+            ]
+        }
     }
 
     signingConfigs {

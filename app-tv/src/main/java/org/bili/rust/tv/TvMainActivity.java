@@ -98,6 +98,8 @@ public final class TvMainActivity extends AppCompatActivity {
     private View gridEmpty;
     private TextView btnGridLogin, btnGridHome;
     private RecyclerView rvGrid, rvLiveGrid;
+    private final RecyclerView.RecycledViewPool sharedVideoRowPool = new RecyclerView.RecycledViewPool();
+    private final RecyclerView.RecycledViewPool sharedLiveRowPool = new RecyclerView.RecycledViewPool();
     private VideoCardAdapter gridAdapter;
     private LiveRoomAdapter liveGridAdapter;
     private int gridSpan = 4;
@@ -128,6 +130,8 @@ public final class TvMainActivity extends AppCompatActivity {
         }
 
         repo = BiliRepository.get(this);
+        sharedVideoRowPool.setMaxRecycledViews(0, 16);
+        sharedLiveRowPool.setMaxRecycledViews(0, 8);
         topBarScroll = findViewById(R.id.tv_top_bar_scroll);
         navSearch = findViewById(R.id.tv_nav_search);
         navSettings = findViewById(R.id.tv_nav_settings);
@@ -526,7 +530,12 @@ public final class TvMainActivity extends AppCompatActivity {
         rowsContainer.addView(header);
 
         RecyclerView rv = new RecyclerView(this);
-        rv.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        LinearLayoutManager rowLm = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        rowLm.setInitialPrefetchItemCount(5);
+        rv.setLayoutManager(rowLm);
+        rv.setHasFixedSize(true);
+        rv.setItemViewCacheSize(6);
+        rv.setRecycledViewPool(regionRid == -1 ? sharedLiveRowPool : sharedVideoRowPool);
         rv.setClipToPadding(false);
         rv.setClipChildren(false);
         rv.setPadding(dp(38), dp(8), dp(38), dp(10));

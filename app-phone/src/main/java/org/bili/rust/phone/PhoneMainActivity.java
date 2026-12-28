@@ -113,6 +113,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         tvBrand = findViewById(R.id.tv_brand);
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
+        rvVideos.setItemViewCacheSize(8);
         int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
         rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
         rvVideos.setClipToPadding(false);

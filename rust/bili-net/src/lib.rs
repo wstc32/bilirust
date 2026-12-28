@@ -759,6 +759,12 @@ impl BiliClient {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_keepalive(Duration::from_secs(45))
+            .tcp_nodelay(true)
+            .http2_keep_alive_interval(Some(Duration::from_secs(30)))
+            .http2_keep_alive_while_idle(false)
             .gzip(true)
             .user_agent(DEFAULT_UA)
             .build()?;
@@ -3400,21 +3406,6 @@ impl BiliClient {
         })
     }
 
-    async fn fetch_nav_profile(&self) -> Result<(String, String), NetError> {
-        let headers = self.build_authed_headers().await;
-        let json: Value = self
-            .http
-            .get("https://api.bilibili.com/x/web-interface/nav")
-            .headers(headers)
-            .send()
-            .await?
-            .json()
-            .await?;
-        let uname = json["data"]["uname"].as_str().unwrap_or("").to_string();
-        let face = normalize_url(json["data"]["face"].as_str().unwrap_or(""));
-        Ok((uname, face))
-    }
-
     /// Refresh logged-in user's real uname, face, level, coins, exp, and nav/stat (dynamic, following, follower).
     pub async fn refresh_profile(&self) -> Result<AccountSession, NetError> {
         let mut session = self.session.read().await.clone();
@@ -3832,9 +3823,8 @@ impl BiliClient {
 /// One original-client flavor identity: appkey/appsec, mobi_app,
 /// app-key header and BiliDroid UA always travel together, and the
 /// access_token issued under it is only valid with the same appkey.
-/// Protocol facts cross-checked against the HD client sources on the
-/// owner's 2060 machine (bv-feature/BiliPassportHttpApi + ApiSign +
-/// BiliAppConf) and the public APPKey table; reimplemented here.
+/// Client flavor identities (appkey/appsec + mobi_app + app-key header + UA)
+/// used for platform-bound passport signing across Android / HD / TV.
 struct ClientIdentity {
     name: &'static str,
     appkey: &'static str,
@@ -4865,14 +4855,6 @@ fn dynamic_desc_segments(desc: &Value) -> Vec<RichSegment> {
     }
 }
 
-fn dynamic_desc_text(desc: &Value) -> String {
-    dynamic_desc_segments(desc)
-        .iter()
-        .map(|seg| seg.text.as_str())
-        .collect::<Vec<_>>()
-        .join("")
-}
-
 fn segments_text(segs: &[RichSegment]) -> String {
     segs.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("")
 }
@@ -4988,7 +4970,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
     let mut title = String::new();
     let mut images: Vec<String> = Vec::new();
     let mut image_metas: Vec<DynamicImage> = Vec::new();
-    let mut push_image = |url: String, w: i64, h: i64,
+    let push_image = |url: String, w: i64, h: i64,
                           images: &mut Vec<String>, metas: &mut Vec<DynamicImage>| {
         if url.is_empty() || images.iter().any(|x| x == &url) {
             return;
@@ -5019,7 +5001,7 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
             title = opus["title"].as_str().unwrap_or("").to_string();
         }
         {
-            let mut summary_segments = body_segments(&opus["summary"]);
+            let summary_segments = body_segments(&opus["summary"]);
             segments = merge_body_segments(segments, summary_segments);
             text = segments_text(&segments);
         }
@@ -5421,7 +5403,7 @@ fn parse_dynamic_up_list(json: &Value) -> Vec<DynamicUp> {
 fn parse_portal_up_list(json: &Value) -> (Vec<DynamicUp>, i64) {
     let data = &json["data"];
     let mut out: Vec<DynamicUp> = Vec::new();
-    let mut push = |u: &Value, force_live: bool, out: &mut Vec<DynamicUp>| {
+    let push = |u: &Value, force_live: bool, out: &mut Vec<DynamicUp>| {
         let mid = value_i64(&u["mid"]).max(value_i64(&u["uid"]));
         if mid <= 0 { return; }
         if let Some(existing) = out.iter_mut().find(|e| e.mid == mid) {
@@ -7376,7 +7358,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn dynamic_emoji_nodes_become_gapless_segments() {
         let desc = serde_json::json!({
             "text": "投票[此局归于她手 动态表情包_前部！][此局归于她手 动态表情包_中部！][此局归于她手 动态表情包_后部！]",
@@ -7701,12 +7682,33 @@ mod tests {
         assert_eq!(feed.live_up_count, 0);
     }
 
+    #[test]
     fn extract_bvid_handles_utf8_cjk_and_emoji_without_panic() {
         // Multi-byte UTF-8 boundary right inside a false "BV1" prefix
         assert_eq!(extract_bvid_from_str("BV1中文测试🎉🚀"), None);
         assert_eq!(extract_bvid_from_str("前缀BV1🔥视频BV1xx411c7mD结尾"), Some("BV1xx411c7mD".into()));
         assert_eq!(extract_bvid_from_str("BV1short"), None);
         assert_eq!(extract_bvid_from_str("BV1xx411c7mD"), Some("BV1xx411c7mD".into()));
+    }
+
+    #[test]
+    fn parse_webmask_segment_rejects_truncated_and_negative_bounds() {
+        // Claims 500 segments on a 20-byte buffer -> must return Err, never panic
+        let mut malformed = Vec::new();
+        malformed.extend_from_slice(b"MASK");
+        malformed.extend_from_slice(&[0u8; 8]);
+        malformed.extend_from_slice(&500i32.to_be_bytes());
+        malformed.extend_from_slice(&[0u8; 4]);
+        assert!(parse_webmask_segment(&malformed, 0).is_err());
+
+        // Negative start offset -> must return Err, never wrap to huge usize
+        let mut neg = Vec::new();
+        neg.extend_from_slice(b"MASK");
+        neg.extend_from_slice(&[0u8; 8]);
+        neg.extend_from_slice(&1i32.to_be_bytes());
+        neg.extend_from_slice(&0i64.to_be_bytes());
+        neg.extend_from_slice(&(-10i64).to_be_bytes());
+        assert!(parse_webmask_segment(&neg, 0).is_err());
     }
 
     #[test]
@@ -8031,34 +8033,59 @@ pub fn parse_dm_mask(json: &Value) -> Option<DmMaskInfo> {
 pub fn parse_webmask_segment(buf: &[u8], segment_index: i64) -> Result<Vec<DmMaskFrame>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use std::io::Read;
+    const MAX_WEBMASK_RAW_BYTES: u64 = 16 * 1024 * 1024;
     if buf.len() < 16 || &buf[0..4] != b"MASK" {
         return Err("not a webmask file".into());
     }
-    let be_i32 = |o: usize| -> i64 {
-        i32::from_be_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]) as i64
+    let read_be_i32 = |o: usize| -> Result<i64, String> {
+        let slice = buf
+            .get(o..o + 4)
+            .ok_or_else(|| "webmask truncated header".to_string())?;
+        Ok(i32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]) as i64)
     };
-    let be_i64 = |o: usize| -> i64 {
-        i64::from_be_bytes(buf[o..o + 8].try_into().unwrap())
+    let read_be_i64 = |o: usize| -> Result<i64, String> {
+        let slice = buf
+            .get(o..o + 8)
+            .ok_or_else(|| "webmask truncated segment table".to_string())?;
+        let arr: [u8; 8] = slice
+            .try_into()
+            .map_err(|_| "webmask invalid i64".to_string())?;
+        Ok(i64::from_be_bytes(arr))
     };
-    let segments = be_i32(12);
-    if segment_index < 0 || segment_index >= segments {
+    let segments = read_be_i32(12)?;
+    if segments <= 0 || segment_index < 0 || segment_index >= segments {
         return Ok(Vec::new());
     }
     let idx = segment_index as usize;
-    let seg_time = be_i64(16 + idx * 16);
-    let start = be_i64(24 + idx * 16) as usize;
-    let end = if idx + 1 < segments as usize {
-        be_i64(24 + (idx + 1) * 16) as usize
+    let table_entry = 16usize
+        .checked_add(idx.checked_mul(16).ok_or("webmask index overflow")?)
+        .ok_or("webmask index overflow")?;
+    let seg_time = read_be_i64(table_entry)?;
+    let start_i64 = read_be_i64(table_entry + 8)?;
+    let end_i64 = if idx + 1 < segments as usize {
+        let next_entry = table_entry
+            .checked_add(24)
+            .ok_or("webmask index overflow")?;
+        read_be_i64(next_entry)?
     } else {
-        buf.len()
+        buf.len() as i64
     };
-    if start >= buf.len() || end > buf.len() || end <= start {
+    if start_i64 < 0 || end_i64 <= start_i64 {
+        return Err("webmask segment out of range".into());
+    }
+    let start = start_i64 as usize;
+    let end = end_i64 as usize;
+    if start >= buf.len() || end > buf.len() {
         return Err("webmask segment out of range".into());
     }
     let mut raw = Vec::new();
     flate2::read::GzDecoder::new(&buf[start..end])
+        .take(MAX_WEBMASK_RAW_BYTES + 1)
         .read_to_end(&mut raw)
         .map_err(|e| e.to_string())?;
+    if raw.len() as u64 > MAX_WEBMASK_RAW_BYTES {
+        return Err("webmask segment exceeds size limit".into());
+    }
     let marker = b"data:image/svg+xml;base64,";
     let mut frames = Vec::new();
     let mut pos = 0usize;

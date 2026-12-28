@@ -54,8 +54,13 @@ public final class ScanQrActivity extends AppCompatActivity
     private Camera camera;
     private SurfaceView preview;
     private TextView status;
-    private boolean decoding;
+    private volatile boolean decoding;
     private boolean handled;
+    private int previewW = 0;
+    private int previewH = 0;
+    private byte[] rotateBuf;
+    private final java.util.concurrent.ExecutorService decodeExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
     private final QRCodeReader reader = new QRCodeReader();
 
     @Override
@@ -160,9 +165,28 @@ public final class ScanQrActivity extends AppCompatActivity
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (!handled && camera == null && preview != null
+                && preview.getHolder().getSurface() != null
+                && preview.getHolder().getSurface().isValid()
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            startCamera(preview.getHolder());
+        }
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         stopCamera();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopCamera();
+        decodeExec.shutdownNow();
+        super.onDestroy();
     }
 
     private void startCamera(SurfaceHolder holder) {
@@ -175,7 +199,15 @@ public final class ScanQrActivity extends AppCompatActivity
             Camera.Size best = pickPreviewSize(sizes);
             if (best != null) {
                 params.setPreviewSize(best.width, best.height);
+                previewW = best.width;
+                previewH = best.height;
                 applyPreviewAspect(best.width, best.height);
+            } else {
+                Camera.Size cur = params.getPreviewSize();
+                if (cur != null) {
+                    previewW = cur.width;
+                    previewH = cur.height;
+                }
             }
             List<String> focusModes = params.getSupportedFocusModes();
             if (focusModes != null && focusModes.contains(
@@ -218,8 +250,10 @@ public final class ScanQrActivity extends AppCompatActivity
      * 盖满屏幕并居中，超出部分裁掉，绝不拉伸压缩变形。
      */
     private void applyPreviewAspect(int previewW, int previewH) {
+        if (previewW <= 0 || previewH <= 0) return;
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
+        if (screenW <= 0 || screenH <= 0) return;
         // 竖屏显示：传感器画面旋转 90°，显示宽高比 = previewH/previewW
         float displayAspect = (float) previewH / previewW;
         int viewW = screenW;
@@ -246,39 +280,48 @@ public final class ScanQrActivity extends AppCompatActivity
 
     @Override
     public void onPreviewFrame(byte[] data, Camera cam) {
-        if (handled || decoding || data == null) return;
+        if (handled || decoding || data == null || previewW <= 0 || previewH <= 0) return;
+        final int w = previewW;
+        final int h = previewH;
+        if (data.length < w * h) return;
         decoding = true;
-        Camera.Size size = cam.getParameters().getPreviewSize();
-        new Thread(() -> {
-            String text = null;
-            try {
-                // Rotate NV21 luminance 90° for portrait preview.
-                int w = size.width;
-                int h = size.height;
-                byte[] rotated = new byte[w * h];
-                for (int y = 0; y < h; y++) {
-                    for (int x = 0; x < w; x++) {
-                        rotated[x * h + (h - y - 1)] = data[y * w + x];
+        try {
+            decodeExec.execute(() -> {
+                String text = null;
+                try {
+                    if (rotateBuf == null || rotateBuf.length < w * h) {
+                        rotateBuf = new byte[w * h];
                     }
+                    byte[] rotated = rotateBuf;
+                    for (int y = 0; y < h; y++) {
+                        int row = y * w;
+                        int col = h - y - 1;
+                        for (int x = 0; x < w; x++) {
+                            rotated[x * h + col] = data[row + x];
+                        }
+                    }
+                    PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(
+                            rotated, h, w, 0, 0, h, w, false);
+                    BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
+                    text = reader.decode(bitmap).getText();
+                } catch (Exception ignored) {
+                } finally {
+                    reader.reset();
                 }
-                PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(
-                        rotated, h, w, 0, 0, h, w, false);
-                BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
-                text = reader.decode(bitmap).getText();
-            } catch (Exception ignored) {
-            } finally {
-                reader.reset();
-            }
-            final String result = text;
-            runOnUiThread(() -> {
-                decoding = false;
-                if (result != null && !result.isEmpty() && !handled) {
-                    handled = true;
-                    stopCamera();
-                    confirmAuthorize(result);
-                }
+                final String result = text;
+                runOnUiThread(() -> {
+                    decoding = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (result != null && !result.isEmpty() && !handled) {
+                        handled = true;
+                        stopCamera();
+                        confirmAuthorize(result);
+                    }
+                });
             });
-        }).start();
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            decoding = false;
+        }
     }
 
     private void showManualInput() {

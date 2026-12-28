@@ -225,6 +225,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         videoAdapter.setShowAvatar(computeColumns() == 1);
         videoAdapter.setColumns(computeColumns(), contentWidthDp());
         rvVideos.setLayoutManager(gridLayoutManager);
+        rvVideos.setItemViewCacheSize(8);
         rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(
                 Math.round(5 * getResources().getDisplayMetrics().density)));
         rvVideos.setAdapter(videoAdapter);

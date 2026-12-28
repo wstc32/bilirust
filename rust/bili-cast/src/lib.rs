@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{Mutex, Notify, RwLock};
 
 pub const BILICAST_DISCOVERY_PORT: u16 = 19088;
@@ -132,6 +132,7 @@ impl Default for TvPlaybackStatus {
 /// TV-side Cast Receiver runtime (UDP responder + HTTP JSON control server).
 pub struct TvCastReceiver {
     pending_commands: Arc<Mutex<VecDeque<CastCommand>>>,
+    cmd_notify: Arc<Notify>,
     status: Arc<RwLock<TvPlaybackStatus>>,
     running: Arc<RwLock<bool>>,
     control_port: Arc<RwLock<u16>>,
@@ -150,6 +151,7 @@ impl TvCastReceiver {
     pub fn new() -> Self {
         Self {
             pending_commands: Arc::new(Mutex::new(VecDeque::new())),
+            cmd_notify: Arc::new(Notify::new()),
             status: Arc::new(RwLock::new(TvPlaybackStatus::default())),
             running: Arc::new(RwLock::new(false)),
             control_port: Arc::new(RwLock::new(BILICAST_CONTROL_DEFAULT_PORT)),
@@ -173,7 +175,10 @@ impl TvCastReceiver {
         } else {
             port
         };
-        let listener = TcpListener::bind(("0.0.0.0", listen_port)).await?;
+        let tcp_sock = tokio::net::TcpSocket::new_v4()?;
+        let _ = tcp_sock.set_reuseaddr(true);
+        tcp_sock.bind(std::net::SocketAddr::from(([0, 0, 0, 0], listen_port)))?;
+        let listener = tcp_sock.listen(32)?;
         let bound_port = listener.local_addr()?.port();
         // Bind UDP discovery socket synchronously so failures are visible immediately
         let udp_socket = match UdpSocket::bind(("0.0.0.0", BILICAST_DISCOVERY_PORT)).await {
@@ -191,6 +196,7 @@ impl TvCastReceiver {
         *self.running.write().await = true;
 
         let cmds = self.pending_commands.clone();
+        let cmd_notify = self.cmd_notify.clone();
         let status = self.status.clone();
         let running_http = self.running.clone();
         let shutdown_http = self.shutdown.clone();
@@ -208,52 +214,78 @@ impl TvCastReceiver {
                 let Ok((mut stream, _addr)) = accepted else {
                     continue;
                 };
+                let _ = stream.set_nodelay(true);
                 let cmds_c = cmds.clone();
+                let cmd_notify_c = cmd_notify.clone();
                 let status_c = status.clone();
                 let expected_pin = pin_http.clone();
+                let shutdown_conn = shutdown_http.clone();
                 tokio::spawn(async move {
-                    let Some((first_line, body)) = read_http_request(&mut stream).await else {
-                        return;
-                    };
+                    let mut first_req = true;
+                    loop {
+                        let idle_wait = if first_req {
+                            Duration::from_secs(3)
+                        } else {
+                            Duration::from_secs(30)
+                        };
+                        first_req = false;
+                        let req_opt = tokio::select! {
+                            _ = shutdown_conn.notified() => None,
+                            r = read_http_request_ka(&mut stream, idle_wait) => r,
+                        };
+                        let Some((first_line, body, client_close)) = req_opt else {
+                            break;
+                        };
 
-                    let (status_line, resp_json) = if first_line.starts_with("GET /cast/status") {
-                        let st = status_c.read().await.clone();
-                        (
-                            "HTTP/1.1 200 OK",
-                            serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()),
-                        )
-                    } else if first_line.starts_with("POST /cast/") {
-                        match serde_json::from_str::<CastCommand>(&body) {
-                            Ok(cmd) => {
-                                if !expected_pin.is_empty() && cmd.pin != expected_pin {
-                                    (
-                                        "HTTP/1.1 403 Forbidden",
-                                        serde_json::json!({"ok": false, "error": "invalid_pin"}).to_string(),
-                                    )
-                                } else {
-                                    cmds_c.lock().await.push_back(cmd.sanitized());
-                                    ("HTTP/1.1 200 OK", serde_json::json!({"ok": true}).to_string())
+                        let (status_line, resp_json, is_ok) = if first_line.starts_with("GET /cast/status") {
+                            let st = status_c.read().await.clone();
+                            (
+                                "HTTP/1.1 200 OK",
+                                serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()),
+                                true,
+                            )
+                        } else if first_line.starts_with("POST /cast/") {
+                            match serde_json::from_str::<CastCommand>(&body) {
+                                Ok(cmd) => {
+                                    if !expected_pin.is_empty() && cmd.pin != expected_pin {
+                                        (
+                                            "HTTP/1.1 403 Forbidden",
+                                            serde_json::json!({"ok": false, "error": "invalid_pin"}).to_string(),
+                                            false,
+                                        )
+                                    } else {
+                                        cmds_c.lock().await.push_back(cmd.sanitized());
+                                        cmd_notify_c.notify_one();
+                                        ("HTTP/1.1 200 OK", serde_json::json!({"ok": true}).to_string(), true)
+                                    }
                                 }
+                                Err(e) => (
+                                    "HTTP/1.1 400 Bad Request",
+                                    serde_json::json!({"ok": false, "error": e.to_string()}).to_string(),
+                                    false,
+                                ),
                             }
-                            Err(e) => (
-                                "HTTP/1.1 400 Bad Request",
-                                serde_json::json!({"ok": false, "error": e.to_string()}).to_string(),
-                            ),
-                        }
-                    } else {
-                        (
-                            "HTTP/1.1 404 Not Found",
-                            serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
-                        )
-                    };
+                        } else {
+                            (
+                                "HTTP/1.1 404 Not Found",
+                                serde_json::json!({"ok": false, "error": "not_found"}).to_string(),
+                                false,
+                            )
+                        };
 
-                    let resp = format!(
-                        "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        status_line,
-                        resp_json.len(),
-                        resp_json
-                    );
-                    let _ = stream.write_all(resp.as_bytes()).await;
+                        let should_close = client_close || !is_ok;
+                        let conn_hdr = if should_close { "close" } else { "keep-alive" };
+                        let resp = format!(
+                            "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n{}",
+                            status_line,
+                            resp_json.len(),
+                            conn_hdr,
+                            resp_json
+                        );
+                        if stream.write_all(resp.as_bytes()).await.is_err() || should_close {
+                            break;
+                        }
+                    }
                 });
             }
         });
@@ -308,6 +340,7 @@ impl TvCastReceiver {
         let _start_guard = self.start_lock.lock().await;
         *self.running.write().await = false;
         self.shutdown.notify_waiters();
+        self.cmd_notify.notify_waiters();
         let handles: Vec<_> = {
             let mut task_guard = self.tasks.lock().await;
             task_guard.drain(..).collect()
@@ -320,6 +353,30 @@ impl TvCastReceiver {
 
     pub async fn poll_command(&self) -> Option<CastCommand> {
         self.pending_commands.lock().await.pop_front()
+    }
+
+    /// Zero-CPU wait for the next remote cast command; wakes immediately on push or stop.
+    pub async fn wait_command(&self, timeout_ms: u64) -> Option<CastCommand> {
+        let max_wait = Duration::from_millis(timeout_ms.min(30_000));
+        let deadline = tokio::time::Instant::now() + max_wait;
+        loop {
+            let notified = self.cmd_notify.notified();
+            if let Some(cmd) = self.pending_commands.lock().await.pop_front() {
+                return Some(cmd);
+            }
+            if !*self.running.read().await || timeout_ms == 0 {
+                return None;
+            }
+            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if rem.is_zero() {
+                return None;
+            }
+            tokio::select! {
+                _ = notified => continue,
+                _ = self.shutdown.notified() => return None,
+                _ = tokio::time::sleep(rem) => return None,
+            }
+        }
     }
 
     pub async fn update_status(&self, new_status: TvPlaybackStatus) {
@@ -447,17 +504,36 @@ async fn discover_dlna_renderers(wait: Duration) -> Result<Vec<CastDevice>, Cast
     Ok(found)
 }
 
+fn cast_http_client() -> Result<&'static reqwest::Client, CastError> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let built = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(3))
+        .pool_max_idle_per_host(4)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_keepalive(Duration::from_secs(30))
+        .tcp_nodelay(true)
+        .build()?;
+    let _ = CLIENT.set(built);
+    Ok(CLIENT.get().expect("cast client initialized"))
+}
+
 /// Send a command to a native BiliRust TV receiver.
 pub async fn send_bilicast_command(
     host: &str,
     port: u16,
     cmd: &CastCommand,
 ) -> Result<String, CastError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()?;
+    let client = cast_http_client()?;
     let url = format!("http://{}:{}/cast/command", host, port);
-    let resp = client.post(&url).json(cmd).send().await?;
+    let resp = client
+        .post(&url)
+        .timeout(Duration::from_secs(5))
+        .json(cmd)
+        .send()
+        .await?;
     let status = resp.status();
     let text = resp.text().await?;
     if !status.is_success() {
@@ -468,20 +544,22 @@ pub async fn send_bilicast_command(
 
 /// Query current playback status from a native BiliRust TV receiver.
 pub async fn fetch_bilicast_status(host: &str, port: u16) -> Result<TvPlaybackStatus, CastError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(4))
-        .build()?;
+    let client = cast_http_client()?;
     let url = format!("http://{}:{}/cast/status", host, port);
-    let status = client.get(&url).send().await?.json::<TvPlaybackStatus>().await?;
+    let status = client
+        .get(&url)
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await?
+        .json::<TvPlaybackStatus>()
+        .await?;
     Ok(status)
 }
 
 /// Standard DLNA AVTransport SetAVTransportURI + Play fallback for third-party TVs.
 /// Accepts either an SSDP LOCATION device description XML URL or a direct AVTransport controlURL.
 pub async fn send_dlna_play(location_or_control_url: &str, media_url: &str, title: &str) -> Result<(), CastError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .build()?;
+    let client = cast_http_client()?;
 
     let av_transport_url = resolve_if_device_description(&client, location_or_control_url).await;
 
@@ -611,14 +689,31 @@ fn resolve_relative_url(base_url: &str, target: &str) -> String {
     target.to_string()
 }
 
+#[cfg(test)]
 async fn read_http_request(stream: &mut TcpStream) -> Option<(String, String)> {
+    read_http_request_ka(stream, Duration::from_secs(3))
+        .await
+        .map(|(line, body, _)| (line, body))
+}
+
+async fn read_http_request_ka(
+    stream: &mut TcpStream,
+    first_read_timeout: Duration,
+) -> Option<(String, String, bool)> {
     const MAX_REQ_BYTES: usize = 65536;
     let mut data = Vec::with_capacity(2048);
     let mut chunk = [0u8; 2048];
     let header_end: usize;
+    let mut is_first_chunk = true;
 
     loop {
-        let n = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut chunk))
+        let wait = if is_first_chunk {
+            first_read_timeout
+        } else {
+            Duration::from_secs(3)
+        };
+        is_first_chunk = false;
+        let n = tokio::time::timeout(wait, stream.read(&mut chunk))
             .await
             .ok()?
             .ok()?;
@@ -637,6 +732,9 @@ async fn read_http_request(stream: &mut TcpStream) -> Option<(String, String)> {
 
     let header_str = String::from_utf8_lossy(&data[..header_end]).to_string();
     let first_line = header_str.lines().next().unwrap_or("").to_string();
+    let client_close = extract_header(&header_str, "connection")
+        .map(|v| v.to_lowercase().contains("close"))
+        .unwrap_or(false);
     let content_length = extract_header(&header_str, "content-length")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(0)
@@ -668,6 +766,7 @@ async fn read_http_request(stream: &mut TcpStream) -> Option<(String, String)> {
     Some((
         first_line,
         String::from_utf8_lossy(body_slice).trim().to_string(),
+        client_close,
     ))
 }
 
@@ -697,6 +796,7 @@ fn xml_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::net::TcpListener;
 
     #[tokio::test]
     async fn tv_receiver_accepts_play_command_and_serves_status() {
@@ -949,5 +1049,43 @@ mod tests {
         let bad: CastCommand =
             serde_json::from_str(r#"{"cmd":"speed","speed":0.0}"#).expect("cmd");
         assert_eq!(bad.sanitized().speed, 1.0);
+    }
+
+    #[tokio::test]
+    async fn wait_command_wakes_immediately_on_push_and_times_out_cleanly() {
+        let receiver = Arc::new(TvCastReceiver::new());
+        let port = receiver
+            .start("Wait TV".into(), "".into(), 19389)
+            .await
+            .expect("start");
+
+        // Timeout returns None cleanly without busy looping
+        let start = tokio::time::Instant::now();
+        assert!(receiver.wait_command(80).await.is_none());
+        assert!(start.elapsed() >= Duration::from_millis(70));
+
+        // Wake immediately when a command arrives
+        let r_wait = receiver.clone();
+        let waiter = tokio::spawn(async move { r_wait.wait_command(5000).await });
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let cmd = CastCommand {
+            cmd: "pause".into(),
+            bvid: String::new(),
+            cid: 0,
+            title: String::new(),
+            pos_ms: 0,
+            qn: 0,
+            danmaku: true,
+            speed: 1.0,
+            volume: -1,
+            pin: String::new(),
+        };
+        send_bilicast_command("127.0.0.1", port, &cmd)
+            .await
+            .expect("send pause");
+        let got = waiter.await.expect("join").expect("should receive cmd");
+        assert_eq!(got.cmd, "pause");
+
+        receiver.stop().await;
     }
 }

@@ -96,9 +96,20 @@ public final class ImageLoader {
     }
 
     private static ThreadPoolExecutor pool(int threads) {
-        return new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS,
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS,
                 new PriorityBlockingQueue<>());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
     }
+
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+    private static final ThreadLocal<MessageDigest> SHA256_LOCAL = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (Throwable e) {
+            return null;
+        }
+    });
     /** Covers / originals / prefetch, priority-ordered. */
     private static final ThreadPoolExecutor MAIN_POOL = pool(4);
     /** Reserved for avatars/emotes: big downloads cannot block them. */
@@ -209,13 +220,13 @@ public final class ImageLoader {
                 enqueue(previewKey, fullKey, target, false,
                         ImageLoadLogic.PRIORITY_VISIBLE, MAIN_POOL,
                         () -> fetchAndDecode(previewKey, base + "@1080w.webp",
-                                1280, 2_000_000, MAX_IMAGE_BYTES, true));
+                                1280, 2_000_000, MAX_IMAGE_BYTES, true, true));
             }
         }
         enqueue(fullKey, fullKey, target, false,
                 ImageLoadLogic.PRIORITY_VISIBLE, MAIN_POOL,
                 () -> fetchAndDecode(fullKey, base, 8192, 16_000_000,
-                        48 * 1024 * 1024, false),
+                        48 * 1024 * 1024, false, true),
                 bmp -> target.setTag(fullKey + ":done"));
     }
 
@@ -231,7 +242,7 @@ public final class ImageLoader {
         enqueue(previewKey, previewKey, null, true,
                 ImageLoadLogic.PRIORITY_PREFETCH, MAIN_POOL,
                 () -> fetchAndDecode(previewKey, base + "@1080w.webp",
-                        1280, 2_000_000, MAX_IMAGE_BYTES, true));
+                        1280, 2_000_000, MAX_IMAGE_BYTES, true, true));
     }
 
     /** Off-screen cover prefetch at the same tier it will display. */
@@ -243,7 +254,7 @@ public final class ImageLoader {
         if (CACHE.get(key) != null) return;
         int maxDim = Math.max(320, ImageLoadLogic.tierWidth(widthPx) * 5 / 4);
         enqueue(key, key, null, true, ImageLoadLogic.PRIORITY_PREFETCH, MAIN_POOL,
-                () -> fetchAndDecode(key, url, maxDim, 2_000_000, MAX_IMAGE_BYTES, true));
+                () -> fetchAndDecode(key, url, maxDim, 2_000_000, MAX_IMAGE_BYTES, true, true));
     }
 
     /** Off-screen avatar prefetch on the small lane, below visible. */
@@ -255,7 +266,7 @@ public final class ImageLoader {
         if (CACHE.get(key) != null) return;
         enqueue(key, key, null, true, ImageLoadLogic.PRIORITY_SMALL_PREFETCH, SMALL_POOL,
                 () -> {
-                    Bitmap b = fetchAndDecode(key, url, 192, 200_000, MAX_IMAGE_BYTES, true);
+                    Bitmap b = fetchAndDecode(key, url, 192, 200_000, MAX_IMAGE_BYTES, true, false);
                     return b == null ? null : cropCircle(b);
                 });
     }
@@ -352,7 +363,10 @@ public final class ImageLoader {
                 placeholder = CACHE.get(otherKey);
             }
         }
-        if (placeholder != null) {
+        boolean isHardwarePlaceholder = placeholder != null
+                && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+                && placeholder.getConfig() == Bitmap.Config.HARDWARE;
+        if (placeholder != null && (!circle || !isHardwarePlaceholder)) {
             // A cached rect tier must not show square in a circular avatar
             // and then jump to a circle when the avatar tier lands.
             target.setImageBitmap(circle ? cropCircle(placeholder) : placeholder);
@@ -370,7 +384,7 @@ public final class ImageLoader {
                 small ? SMALL_POOL : MAIN_POOL,
                 () -> {
                     Bitmap b = fetchAndDecode(cacheKey, fetchUrl, decodeMax,
-                            small ? 200_000 : 2_000_000, MAX_IMAGE_BYTES, true);
+                            small ? 200_000 : 2_000_000, MAX_IMAGE_BYTES, true, !circle);
                     if (b != null && circle) {
                         Bitmap circ = cropCircle(b);
                         if (circ != b) b.recycle();
@@ -480,10 +494,11 @@ public final class ImageLoader {
 
     /** Disk cache first, then network; decode capped by display size. */
     private static Bitmap fetchAndDecode(String cacheKey, String urlStr, int maxDim,
-                                         long maxPixels, int maxBytes, boolean useDisk) {
+                                         long maxPixels, int maxBytes, boolean useDisk,
+                                         boolean allowHardware) {
         byte[] bytes = useDisk ? readDisk(cacheKey) : null;
         if (bytes != null) {
-            Bitmap bmp = decode(bytes, maxDim, maxPixels);
+            Bitmap bmp = decode(bytes, maxDim, maxPixels, allowHardware);
             if (bmp != null) {
                 diskHits.incrementAndGet();
                 return bmp;
@@ -497,7 +512,7 @@ public final class ImageLoader {
         networkFetches.incrementAndGet();
         networkBytes.addAndGet(bytes.length);
         if (useDisk) writeDisk(cacheKey, bytes);
-        return decode(bytes, maxDim, maxPixels);
+        return decode(bytes, maxDim, maxPixels, allowHardware);
     }
 
     private static HttpURLConnection open(String urlStr) throws Exception {
@@ -524,7 +539,7 @@ public final class ImageLoader {
         }
     }
 
-    private static Bitmap decode(byte[] bytes, int maxDim, long maxPixels) {
+    private static Bitmap decode(byte[] bytes, int maxDim, long maxPixels, boolean allowHardware) {
         if (bytes == null || bytes.length == 0) return null;
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
@@ -533,8 +548,14 @@ public final class ImageLoader {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = ImageLoadLogic.sampleSize(
                 bounds.outWidth, bounds.outHeight, maxDim, maxPixels);
-        // ARGB_8888 to avoid RGB_565 colour banding on large screens.
-        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        // Hardware-backed GPU bitmaps on Android P+ keep pixel memory off the Java heap
+        // and eliminate CPU->GPU texture upload hitches during fast scrolling.
+        if (allowHardware && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            opts.inPreferredConfig = Bitmap.Config.HARDWARE;
+        } else {
+            // ARGB_8888 to avoid RGB_565 colour banding on large screens.
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
     }
 
@@ -564,11 +585,17 @@ public final class ImageLoader {
         File dir = diskDir;
         if (dir == null) return null;
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(cacheKey.getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : digest) sb.append(String.format("%02x", b));
-            return new File(dir, sb + ".img");
+            MessageDigest md = SHA256_LOCAL.get();
+            if (md == null) return null;
+            md.reset();
+            byte[] digest = md.digest(cacheKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            char[] hex = new char[digest.length * 2];
+            for (int i = 0; i < digest.length; i++) {
+                int v = digest[i] & 0xFF;
+                hex[i * 2] = HEX[v >>> 4];
+                hex[i * 2 + 1] = HEX[v & 0x0F];
+            }
+            return new File(dir, new String(hex) + ".img");
         } catch (Throwable e) {
             return null;
         }
@@ -641,6 +668,10 @@ public final class ImageLoader {
     }
 
     private static Bitmap cropCircle(Bitmap src) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+                && src.getConfig() == Bitmap.Config.HARDWARE) {
+            return src;
+        }
         int size = Math.min(src.getWidth(), src.getHeight());
         if (size <= 0) return src;
         int outSize = Math.min(size, 192);

@@ -347,11 +347,18 @@ public final class DanmakuOverlayView extends View {
             this.anchorPosMs = posMs;
             this.anchorUptimeMs = now;
         }
+        boolean prevPlaying = this.playing;
         this.playing = isPlaying;
         this.playbackSpeed = Math.max(0.25f, speed);
-        if (enabled && !items.isEmpty()) {
+        if (enabled && !items.isEmpty()
+                && (hasActiveOrUpcoming(posMs, BASE_SCROLL_DURATION_MS * 2) || prevPlaying != isPlaying)) {
             postInvalidateOnAnimation();
         }
+    }
+
+    private boolean hasActiveOrUpcoming(long posMs, int scrollDur) {
+        int idx = findFirstIndex(items, posMs - scrollDur);
+        return idx < items.size() && items.get(idx).progressMs <= posMs + 350L;
     }
 
     private long getInterpolatedPositionMs() {
@@ -404,13 +411,17 @@ public final class DanmakuOverlayView extends View {
         }
         float minGap = textPaint.getTextSize() * 1.8f;
 
+        int startIdx = findFirstIndex(items, windowStart);
+        if (startIdx >= items.size() || items.get(startIdx).progressMs > windowEnd) {
+            return;
+        }
+
         ensureMaskSegment(curPosMs);
         android.graphics.Path maskPath = currentMaskPath(curPosMs, width, height);
         int layerSave = -1;
         if (maskPath != null) {
             layerSave = canvas.saveLayer(0, 0, width, height, null);
         }
-        int startIdx = findFirstIndex(items, windowStart);
         int drawn = 0;
         for (int i = startIdx; i < items.size(); i++) {
             if (drawn >= MAX_DRAWN) break;
@@ -508,8 +519,9 @@ public final class DanmakuOverlayView extends View {
         }
         // Keep driving smooth 60/120fps animation while playing; in live
         // mode keep going while recent danmaku is still on screen.
-        if (playing || (liveMode && !items.isEmpty()
-                && curPosMs - items.get(items.size() - 1).progressMs < scrollDur + 500L)) {
+        boolean liveActive = liveMode && !items.isEmpty()
+                && curPosMs - items.get(items.size() - 1).progressMs < scrollDur + 500L;
+        if ((playing && (drawn > 0 || hasActiveOrUpcoming(curPosMs, scrollDur))) || liveActive) {
             postInvalidateOnAnimation();
         }
     }

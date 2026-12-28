@@ -471,6 +471,8 @@ public final class AuthHubDialog {
         WebSettings ws = wv.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
         ws.setUserAgentString("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
 
         CookieManager cm = CookieManager.getInstance();
@@ -487,7 +489,13 @@ public final class AuthHubDialog {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 trySyncCookies(cm, repo, synced, dialog, ctx, onSuccess);
-                return false;
+                android.net.Uri uri = request != null ? request.getUrl() : null;
+                if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return true;
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(java.util.Locale.US) : "";
+                boolean trusted = host.equals("bilibili.com") || host.endsWith(".bilibili.com")
+                        || host.endsWith(".biligame.com") || host.endsWith(".hdslb.com")
+                        || host.endsWith(".geetest.com");
+                return !trusted;
             }
         });
         wv.loadUrl("https://passport.bilibili.com/h5-app/passport/login");

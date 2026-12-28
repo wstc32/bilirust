@@ -53,6 +53,10 @@ public final class BiliPlayerController {
     private final Context appContext;
     private final ExoPlayer player;
     private final DefaultTrackSelector trackSelector;
+    private final DefaultHttpDataSource.Factory httpDataSourceFactory = new DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8000)
+            .setReadTimeoutMs(12000);
     private int activeFilterTier = 0; // 0=none 1=CAS 2=FSR1 3=NIS 4=SGSR1
     // Auto-tier calibration climb state (mode -1 only).
     private boolean autoCalibrating = false;
@@ -156,7 +160,11 @@ public final class BiliPlayerController {
                 lastStatusDispatchMs = now;
                 listener.onPositionTick(pos, dur, playing);
             }
-            handler.postDelayed(this, playing ? (audioOnlyMode ? 250 : 120) : 200);
+            if (playing) {
+                handler.postDelayed(this, audioOnlyMode ? 250 : 120);
+            } else if (player.getPlaybackState() == Player.STATE_BUFFERING) {
+                handler.postDelayed(this, 400);
+            }
         }
     };
 
@@ -219,6 +227,15 @@ public final class BiliPlayerController {
             public void onPlaybackStateChanged(int playbackState) {
                 if (released) return;
                 dispatchVideoSizeIfChanged();
+                if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
+                    startTicking();
+                }
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (released) return;
+                startTicking();
             }
 
             @Override
@@ -349,9 +366,8 @@ public final class BiliPlayerController {
         headers.put("Referer", stream.referer != null ? stream.referer : "https://www.bilibili.com/");
         headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
 
-        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(headers);
+        httpDataSourceFactory.setDefaultRequestProperties(headers);
+        DefaultHttpDataSource.Factory dsFactory = httpDataSourceFactory;
 
         MediaSource source = null;
         boolean isHdr10OrDv = false;
@@ -467,12 +483,15 @@ public final class BiliPlayerController {
         } catch (Throwable ignored) {}
     }
 
-    /** Upscale tiers need source < display; otherwise gentle CAS. */
+    /**
+     * Upscale tiers need source < display. In auto mode, when source already matches or exceeds
+     * display resolution, return 0 (bypass GL pass) so MediaCodec routes straight to HWC overlay.
+     */
     private int clampTierForSource(int tier) {
-        if (tier < 2) return tier;
+        if (tier < 1) return tier;
         int[] disp = displaySize();
         if (disp[0] > 0 && lastSourceW >= disp[0] && lastSourceH >= disp[1]) {
-            return 1;
+            return autoModeActive ? 0 : (tier >= 2 ? 1 : tier);
         }
         return tier;
     }
@@ -704,10 +723,8 @@ public final class BiliPlayerController {
         Map<String, String> headers = new HashMap<>();
         headers.put("Referer", stream.referer != null ? stream.referer : "https://www.bilibili.com/");
         headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
-        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(headers);
-        MediaSource source = new ProgressiveMediaSource.Factory(dsFactory)
+        httpDataSourceFactory.setDefaultRequestProperties(headers);
+        MediaSource source = new ProgressiveMediaSource.Factory(httpDataSourceFactory)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         player.setMediaSource(source);
         player.prepare();
@@ -826,9 +843,8 @@ public final class BiliPlayerController {
         headers.put("Referer", stream.referer != null ? stream.referer : "https://live.bilibili.com/");
         headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
 
-        DefaultHttpDataSource.Factory dsFactory = new DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(headers);
+        httpDataSourceFactory.setDefaultRequestProperties(headers);
+        DefaultHttpDataSource.Factory dsFactory = httpDataSourceFactory;
 
         MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
         MediaSource source;
@@ -898,11 +914,13 @@ public final class BiliPlayerController {
         if (released) return;
         long target = Math.max(0, player.getCurrentPosition() + deltaMs);
         player.seekTo(target);
+        startTicking();
     }
 
     public void seekTo(long posMs) {
         if (released) return;
         player.seekTo(Math.max(0, posMs));
+        startTicking();
     }
 
     public long getCurrentPosition() {

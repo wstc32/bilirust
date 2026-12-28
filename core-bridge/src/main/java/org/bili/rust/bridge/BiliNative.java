@@ -89,6 +89,7 @@ public final class BiliNative {
     public static native String nativeTvReceiverStart(String deviceName, String pin, int port);
     public static native String nativeTvReceiverStop();
     public static native String nativeTvReceiverPollCommand();
+    public static native String nativeTvReceiverWaitCommand(int timeoutMs);
     public static native String nativeTvReceiverUpdateStatus(boolean playing, String bvid,
             String title, long posMs, long durationMs, boolean danmakuEnabled, int qn,
             float speed, int volume, boolean live);

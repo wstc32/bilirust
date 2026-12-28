@@ -11,9 +11,8 @@ import org.bili.rust.bridge.BiliRepository;
 
 /**
  * TV-side BiliCast receiver controller.
- * Starts the Rust UDP/HTTP receiver, holds a Wi-Fi MulticastLock for reliable LAN discovery,
- * and supports pausePolling()/resumePolling() so foreground player activities do not race
- * with background launcher activities on the same command queue.
+ * Starts the Rust UDP/HTTP receiver, holds a Wi-Fi MulticastLock only while actively
+ * listening in the foreground, and waits on Rust Notify (zero idle polling).
  */
 public final class TvCastReceiverController {
     public interface CommandListener {
@@ -26,29 +25,9 @@ public final class TvCastReceiverController {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WifiManager.MulticastLock multicastLock;
     private CommandListener listener;
-    private boolean started = false;
-    private boolean polling = false;
-
-    private final Runnable pollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (!polling) return;
-            repo.tvReceiverPollCommand(new BiliRepository.Callback<BiliModels.CastCommand>() {
-                @Override
-                public void onSuccess(BiliModels.CastCommand cmd) {
-                    if (cmd != null && listener != null && polling) {
-                        listener.onCommand(cmd);
-                    }
-                    if (polling) handler.postDelayed(pollTask, 400);
-                }
-
-                @Override
-                public void onError(String message) {
-                    if (polling) handler.postDelayed(pollTask, 1000);
-                }
-            });
-        }
-    };
+    private volatile boolean started = false;
+    private volatile boolean polling = false;
+    private Thread waitThread;
 
     public TvCastReceiverController(Context ctx) {
         this.appContext = ctx.getApplicationContext();
@@ -74,16 +53,33 @@ public final class TvCastReceiverController {
         });
     }
 
-    public void pausePolling() {
+    public synchronized void pausePolling() {
         polling = false;
-        handler.removeCallbacks(pollTask);
+        releaseMulticastLock();
+        if (waitThread != null) {
+            waitThread.interrupt();
+            waitThread = null;
+        }
     }
 
-    public void resumePolling() {
+    public synchronized void resumePolling() {
         if (!started || polling) return;
         polling = true;
-        handler.removeCallbacks(pollTask);
-        handler.post(pollTask);
+        acquireMulticastLock();
+        final Thread t = new Thread(() -> {
+            while (polling) {
+                BiliModels.CastCommand cmd = repo.tvReceiverWaitCommandBlocking(15_000);
+                if (!polling) break;
+                if (cmd != null && listener != null) {
+                    handler.post(() -> {
+                        if (polling && listener != null) listener.onCommand(cmd);
+                    });
+                }
+            }
+        }, "BiliTvCastWait");
+        t.setDaemon(true);
+        waitThread = t;
+        t.start();
     }
 
     public void updateStatus(BiliModels.TvPlaybackStatus status) {
@@ -93,7 +89,6 @@ public final class TvCastReceiverController {
     public void stop() {
         started = false;
         pausePolling();
-        releaseMulticastLock();
         repo.tvReceiverStop();
     }
 

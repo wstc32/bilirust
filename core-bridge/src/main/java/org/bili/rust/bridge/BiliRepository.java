@@ -11,7 +11,9 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class BiliRepository {
@@ -27,8 +29,15 @@ public final class BiliRepository {
     private static final String KEY_DANMAKU_ENABLED = "danmaku_enabled";
 
     private static volatile BiliRepository instance;
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final ExecutorService executor = createIdleTimeoutPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private static ExecutorService createIdleTimeoutPool() {
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(
+                4, 4, 30L, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+        exec.allowCoreThreadTimeOut(true);
+        return exec;
+    }
     private final SharedPreferences prefs;
     private final Object nativeSessionLock = new Object();
     private final AtomicLong sessionEpoch = new AtomicLong(0);
@@ -701,22 +710,36 @@ public final class BiliRepository {
     }
 
     public void tvReceiverPollCommand(Callback<BiliModels.CastCommand> cb) {
-        runAsync(() -> {
-            Object data = unwrapData(BiliNative.nativeTvReceiverPollCommand());
-            if (data == null || data == JSONObject.NULL) return null;
-            JSONObject o = (JSONObject) data;
-            BiliModels.CastCommand cmd = new BiliModels.CastCommand();
-            cmd.cmd = o.optString("cmd");
-            cmd.bvid = o.optString("bvid");
-            cmd.cid = o.optLong("cid");
-            cmd.title = o.optString("title");
-            cmd.posMs = o.optLong("pos_ms");
-            cmd.qn = o.optInt("qn", 80);
-            cmd.danmaku = o.optBoolean("danmaku", true);
-            cmd.speed = (float) o.optDouble("speed", 1.0);
-            cmd.volume = o.optInt("volume", -1);
-            return cmd;
-        }, cb);
+        runAsync(() -> parseCastCommandEnvelope(BiliNative.nativeTvReceiverPollCommand()), cb);
+    }
+
+    /**
+     * Blocks on the Rust Notify condition until a remote command arrives or timeoutMs elapses.
+     * Call from a dedicated daemon thread (never the shared UI/network executor).
+     */
+    public BiliModels.CastCommand tvReceiverWaitCommandBlocking(int timeoutMs) {
+        try {
+            return parseCastCommandEnvelope(BiliNative.nativeTvReceiverWaitCommand(timeoutMs));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static BiliModels.CastCommand parseCastCommandEnvelope(String rawJson) throws Exception {
+        Object data = unwrapData(rawJson);
+        if (data == null || data == JSONObject.NULL) return null;
+        JSONObject o = (JSONObject) data;
+        BiliModels.CastCommand cmd = new BiliModels.CastCommand();
+        cmd.cmd = o.optString("cmd");
+        cmd.bvid = o.optString("bvid");
+        cmd.cid = o.optLong("cid");
+        cmd.title = o.optString("title");
+        cmd.posMs = o.optLong("pos_ms");
+        cmd.qn = o.optInt("qn", 80);
+        cmd.danmaku = o.optBoolean("danmaku", true);
+        cmd.speed = (float) o.optDouble("speed", 1.0);
+        cmd.volume = o.optInt("volume", -1);
+        return cmd;
     }
 
     public void tvReceiverUpdateStatus(BiliModels.TvPlaybackStatus st) {

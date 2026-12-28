@@ -59,13 +59,14 @@ public final class LiveDanmakuClient {
     private static final int OP_USER_AUTHENTICATION = 7;
     private static final int OP_CONNECT_SUCCESS = 8;
 
-    private static final long STREAM_SILENCE_MS = 15_000L;
-    private static final long HISTORY_POLL_MS = 6_000L;
+    private static final long STREAM_SILENCE_MS = 45_000L;
+    private static final long HISTORY_POLL_MS = 15_000L;
     private static final long MAX_BACKOFF_MS = 30_000L;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SecureRandom random = new SecureRandom();
     private volatile boolean running = false;
+    private volatile boolean streamAuthed = false;
     private Thread workerThread;
     private volatile Socket activeSocket;
     private volatile long lastStreamMsgAt = 0L;
@@ -79,7 +80,7 @@ public final class LiveDanmakuClient {
         public void run() {
             if (!running) return;
             long silentFor = System.currentTimeMillis() - lastStreamMsgAt;
-            if (silentFor > STREAM_SILENCE_MS && repo != null) {
+            if ((!streamAuthed || silentFor > STREAM_SILENCE_MS) && repo != null) {
                 repo.getLiveDanmakuHistory(roomId,
                         new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
                             @Override
@@ -123,6 +124,7 @@ public final class LiveDanmakuClient {
 
     public synchronized void stop() {
         running = false;
+        streamAuthed = false;
         mainHandler.removeCallbacks(historyPoller);
         Socket s = activeSocket;
         activeSocket = null;
@@ -153,6 +155,8 @@ public final class LiveDanmakuClient {
                     Log.w(TAG, (useWss ? "WSS" : "TCP") + " danmaku failed room=" + roomId
                             + " attempt=" + attempt + ": " + t);
                 }
+            } finally {
+                streamAuthed = false;
             }
             if (!running) break;
             // A connection that authenticated and lived a while resets backoff.
@@ -253,6 +257,7 @@ public final class LiveDanmakuClient {
     /** Dispatch one bili packet; returns true when auth succeeded. */
     private boolean dispatchPacket(int op, short protoVer, byte[] body) {
         if (op == OP_CONNECT_SUCCESS) {
+            streamAuthed = true;
             lastStreamMsgAt = System.currentTimeMillis();
             return true;
         }

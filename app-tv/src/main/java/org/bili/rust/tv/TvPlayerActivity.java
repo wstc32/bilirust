@@ -64,7 +64,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private TextView btnTvPages, btnTvLike, btnTvFav, btnTvFollow, btnTvRelated, btnTvComments, btnTvSleep;
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
-    private boolean pollingCast = true;
+    private volatile boolean pollingCast = true;
+    private Thread castWaitThread;
     private org.bili.rust.ui.ReplyPager tvReplyPager;
     private androidx.appcompat.app.AlertDialog tvCommentsDialog;
     private long currentReplyTotal = 0;
@@ -80,6 +81,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long entryStartElapsed = 0L;
     private boolean firstFrameLogged = false;
     private long playUrlRequestedCid = 0L;
+    private int loadGen = 0;
+    private final Runnable entryCoverTimeout = this::hideEntryCover;
     // 返回两次确认：第一次出下拉+提示，窗口内第二次才退出
     private long backConfirmDeadline = 0L;
     private static final long BACK_CONFIRM_WINDOW_MS = 2600L;
@@ -110,21 +113,24 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 .withEndAction(() -> miniProgressBar.setVisibility(View.GONE)).start();
     };
 
-    private final Runnable castPollLoop = new Runnable() {
-        @Override
-        public void run() {
-            if (!pollingCast || isFinishing() || isDestroyed()) return;
-            repo.tvReceiverPollCommand(new BiliRepository.Callback<BiliModels.CastCommand>() {
-                @Override
-                public void onSuccess(BiliModels.CastCommand cmd) {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (cmd != null && cmd.cmd != null) handleRemoteCommand(cmd);
+    private void startCastWaitLoop() {
+        if (castWaitThread != null) return;
+        castWaitThread = new Thread(() -> {
+            while (pollingCast && !isFinishing() && !isDestroyed()) {
+                BiliModels.CastCommand cmd = repo.tvReceiverWaitCommandBlocking(12_000);
+                if (!pollingCast || isFinishing() || isDestroyed()) break;
+                if (cmd != null && cmd.cmd != null) {
+                    handler.post(() -> {
+                        if (pollingCast && !isFinishing() && !isDestroyed()) {
+                            handleRemoteCommand(cmd);
+                        }
+                    });
                 }
-                @Override public void onError(String message) {}
-            });
-            handler.postDelayed(this, 350);
-        }
-    };
+            }
+        }, "BiliTvPlayerCastWait");
+        castWaitThread.setDaemon(true);
+        castWaitThread.start();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -132,9 +138,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_player);
-        showEntryCover(getIntent().getStringExtra("pic"));
-        android.util.Log.i("TvPlayerEntry", "onCreate cover shown +"
-                + (android.os.SystemClock.elapsedRealtime() - entryStartElapsed) + "ms");
         androidx.core.view.WindowInsetsControllerCompat sysCtrl =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (sysCtrl != null) {
@@ -288,7 +291,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
         handleIntent(getIntent());
         hideOsdImmediately();
-        handler.postDelayed(castPollLoop, 400);
+        startCastWaitLoop();
     }
 
     @Override
@@ -352,15 +355,22 @@ public final class TvPlayerActivity extends AppCompatActivity {
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                             android.view.ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        entryCover.animate().cancel();
         entryCover.setVisibility(View.VISIBLE);
         entryCover.setAlpha(1f);
         if (pic != null && !pic.isEmpty()) {
             org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, pic, 960, 540);
+        } else {
+            entryCoverImg.setImageDrawable(null);
         }
+        handler.removeCallbacks(entryCoverTimeout);
+        handler.postDelayed(entryCoverTimeout, 6000L);
     }
 
     private void hideEntryCover() {
+        handler.removeCallbacks(entryCoverTimeout);
         if (entryCover == null || entryCover.getVisibility() != View.VISIBLE) return;
+        entryCover.animate().cancel();
         entryCover.animate().alpha(0f).setDuration(220)
                 .withEndAction(() -> entryCover.setVisibility(View.GONE)).start();
     }
@@ -409,6 +419,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         firstFrameLogged = false;
         playUrlRequestedCid = 0L;
         backConfirmDeadline = 0L;
+        loadGen++;
         entryStartElapsed = android.os.SystemClock.elapsedRealtime();
         showEntryCover(intent.getStringExtra("pic"));
         if (liveRoomId > 0) loadLive(liveRoomId);
@@ -416,13 +427,14 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void loadLive(long roomId) {
+        final int gen = loadGen;
         if (danmakuView != null) danmakuView.setLiveMode(true);
         if (btnTvPages != null) btnTvPages.setVisibility(View.GONE);
         if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
         repo.getLiveRoomInfo(roomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveRoomInfo info) {
-                if (isFinishing() || isDestroyed() || info == null) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen || info == null) return;
                 currentOwnerMid = info.uid;
                 currentOwnerName = info.uname != null ? info.uname : "";
                 String area = (info.areaName != null && !info.areaName.isEmpty()) ? ("[" + info.areaName + "] ") : "";
@@ -436,17 +448,18 @@ public final class TvPlayerActivity extends AppCompatActivity {
         });
         repo.getLivePlayUrl(roomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
             @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 controller.playLiveStream(stream);
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                hideEntryCover();
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
         if (liveDanmakuClient == null) liveDanmakuClient = new org.bili.rust.ui.LiveDanmakuClient();
         liveDanmakuClient.start(repo, roomId, list -> {
-            if (isFinishing() || isDestroyed() || list == null || danmakuView == null || !danmakuView.isDanmakuEnabled()) return;
+            if (isFinishing() || isDestroyed() || gen != loadGen || list == null || danmakuView == null || !danmakuView.isDanmakuEnabled()) return;
             for (BiliModels.LiveDanmakuMsg m : list) {
                 if (m == null || m.text == null || m.text.isEmpty()) continue;
                 String display = (m.uname != null && !m.uname.isEmpty()) ? (m.uname + ": " + m.text) : m.text;
@@ -456,6 +469,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void loadVideo(long seekMs) {
+        final int gen = loadGen;
+        if (danmakuView != null) danmakuView.setLiveMode(false);
         final long effectiveSeekMs = seekMs > 0 ? seekMs : prefs.getVideoProgress(bvid);
         // cid 已知时取流与详情并行，不串行等详情回来才拉流（进入卡一下主因）。
         if (currentCid > 0 && playUrlRequestedCid != currentCid) {
@@ -466,7 +481,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 currentAid = detail.aid;
                 currentReplyTotal = Math.max(0, detail.reply);
                 currentOwnerMid = detail.ownerMid;
@@ -493,23 +508,24 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 }
                 // 弹幕/防挡/推广段非首帧必需：延后加载，首帧与解码优先。
                 handler.postDelayed(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
                     loadDmMask(targetCid);
-                    loadDanmakuDeferred(detail, targetCid);
+                    loadDanmakuDeferred(detail, targetCid, gen);
                 }, 1400L);
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                hideEntryCover();
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
 
-    private void loadDanmakuDeferred(BiliModels.VideoDetail detail, long targetCid) {
+    private void loadDanmakuDeferred(BiliModels.VideoDetail detail, long targetCid, int gen) {
         repo.getDanmaku(detail.aid, targetCid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
             @Override
             public void onSuccess(List<BiliModels.DanmakuItem> data) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 danmakuView.setDanmakuList(data);
                 heatmapView.setDanmakuData(data, detail.duration * 1000L);
             }
@@ -519,7 +535,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
                 @Override
                 public void onSuccess(List<BiliModels.SponsorSegment> segs) {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
                     controller.setSponsorSegments(segs);
                 }
                 @Override public void onError(String message) {}
@@ -556,10 +572,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
     }
 
     private void fetchPlayUrl(long cid, long seekMs) {
+        final int gen = loadGen;
         repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 lastStream = stream;
                 if (stream.quality > 0) {
                     currentQn = stream.quality;
@@ -569,7 +586,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 controller.setSpeed(currentSpeed);
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                hideEntryCover();
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
@@ -1324,6 +1342,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         if (osdVisible && osdFocused) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_BACK) {
+                backConfirmDeadline = 0L;
                 hideOsdImmediately();
                 return true;
             }
@@ -1393,6 +1412,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         pollingCast = false;
+        if (castWaitThread != null) {
+            castWaitThread.interrupt();
+            castWaitThread = null;
+        }
         cancelTvReplyPager();
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();
