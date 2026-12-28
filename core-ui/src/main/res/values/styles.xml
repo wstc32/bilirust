@@ -187,9 +187,19 @@
         <item name="shapeAppearance">@style/ShapeAppearance.Bili.Large</item>
         <item name="android:backgroundTint">@color/cinema_surface_1</item>
     </style>
+    <!-- Title/body styles are applied as view style= in m3_alert_dialog and must
+         supply layout params via the MaterialAlertDialog widget parents;
+         pointing them at bare TextAppearances crashes inflate (no layout_width). -->
+    <style name="Widget.Bili.AlertDialog.Title" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="Widget.Bili.AlertDialog.Body" parent="MaterialAlertDialog.Material3.Body.Text">
+        <item name="android:textSize">@dimen/text_body_small</item>
+    </style>
     <style name="ThemeOverlay.Bili.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
-        <item name="materialAlertDialogTitleTextStyle">@style/TextAppearance.Bili.TitleMedium</item>
-        <item name="materialAlertDialogBodyTextStyle">@style/TextAppearance.Bili.BodyMedium</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/Widget.Bili.AlertDialog.Title</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/Widget.Bili.AlertDialog.Body</item>
     </style>
     <style name="Widget.Bili.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
         <item name="boxCornerRadiusTopStart">@dimen/radius_md</item>
