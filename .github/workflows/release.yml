@@ -136,9 +136,14 @@ jobs:
       - name: Collect multi-format release artifacts & SHA256SUMS
         run: |
           mkdir -p release-assets
-          cp app-phone/build/outputs/apk/release/app-phone-release.apk release-assets/BiliRust-Go-universal-release.apk
-          cp app-tablet/build/outputs/apk/release/app-tablet-release.apk release-assets/BiliRust-HD-universal-release.apk
-          cp app-tv/build/outputs/apk/release/app-tv-release.apk release-assets/BiliRust-TV-universal-release.apk
+          # dist-ci holds the true universal build saved before the slim
+          # abiFilter passes overwrote build/outputs (armv7-only APKs were
+          # being shipped as "universal", breaking arm64 devices/native QR).
+          cp dist-ci/BiliRust-Go-release.apk release-assets/BiliRust-Go-universal-release.apk
+          cp dist-ci/BiliRust-HD-release.apk release-assets/BiliRust-HD-universal-release.apk
+          cp dist-ci/BiliRust-TV-release.apk release-assets/BiliRust-TV-universal-release.apk
+          cp dist-ci/BiliRust-Go-arm64-release.apk dist-ci/BiliRust-HD-arm64-release.apk dist-ci/BiliRust-TV-arm64-release.apk release-assets/
+          cp dist-ci/BiliRust-Go-armv7-release.apk dist-ci/BiliRust-HD-armv7-release.apk dist-ci/BiliRust-TV-armv7-release.apk release-assets/
           cp app-phone/build/outputs/bundle/release/app-phone-release.aab release-assets/BiliRust-Go-release.aab
           cp app-tablet/build/outputs/bundle/release/app-tablet-release.aab release-assets/BiliRust-HD-release.aab
           cp app-tv/build/outputs/bundle/release/app-tv-release.aab release-assets/BiliRust-TV-release.aab
