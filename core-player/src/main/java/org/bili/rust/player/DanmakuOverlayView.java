@@ -37,7 +37,8 @@ public final class DanmakuOverlayView extends View {
     private static final int MAX_TRACKS = 16;
     // Hard cap on simultaneously drawn items: dense rooms on weak
     // tablet GPUs (Mali-G57) must not turn into a text-raster storm.
-    private static final int MAX_DRAWN = 72;
+    // Paired with uniform hash thinning so dense anime never cuts off the right half.
+    private static final int MAX_DRAWN = 108;
 
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -412,9 +413,12 @@ public final class DanmakuOverlayView extends View {
         float minGap = textPaint.getTextSize() * 1.8f;
 
         int startIdx = findFirstIndex(items, windowStart);
-        if (startIdx >= items.size() || items.get(startIdx).progressMs > windowEnd) {
+        int endIdx = findFirstIndex(items, windowEnd + 1);
+        if (startIdx >= items.size() || startIdx >= endIdx) {
             return;
         }
+        int windowCount = endIdx - startIdx;
+        boolean needThinning = windowCount > MAX_DRAWN;
 
         ensureMaskSegment(curPosMs);
         android.graphics.Path maskPath = currentMaskPath(curPosMs, width, height);
@@ -423,7 +427,7 @@ public final class DanmakuOverlayView extends View {
             layerSave = canvas.saveLayer(0, 0, width, height, null);
         }
         int drawn = 0;
-        for (int i = startIdx; i < items.size(); i++) {
+        for (int i = startIdx; i < endIdx; i++) {
             if (drawn >= MAX_DRAWN) break;
             BiliModels.DanmakuItem d = items.get(i);
             if (d.progressMs < windowStart) continue;
@@ -433,6 +437,12 @@ public final class DanmakuOverlayView extends View {
             if (elapsed < 0) continue;
 
             long key = d.id != 0 ? d.id : (((long) d.progressMs << 20) ^ i);
+            if (needThinning && assignedTracks.get(key) == null && !selfSentIds.contains(d.id)) {
+                // Spread the MAX_DRAWN budget uniformly across the whole scroll window
+                // instead of starving newer items on the right side of the screen.
+                long h = ((key ^ (key >>> 30)) * 2654435761L) >>> 32;
+                if ((h % windowCount) >= MAX_DRAWN) continue;
+            }
             String text = d.content != null ? d.content : "";
             int rgb = d.color & 0xFFFFFF;
             textPaint.setColor((danmakuAlpha << 24) | (rgb == 0 ? 0xFFFFFF : rgb));

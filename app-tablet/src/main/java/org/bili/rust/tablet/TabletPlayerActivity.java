@@ -170,6 +170,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private String pgcSeasonTitle = "";
     private List<BiliModels.BangumiEpisode> pgcEpisodes;
     private int currentPgcIndex = -1;
+    private View episodeOverlayBar;
+    private TextView btnEpOverlayPick;
+    private View watchEpisodeBar;
+    private TextView tvWatchEpTitle;
     private long initialSeekMs = 0L;
 
     @Override
@@ -307,6 +311,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             if (btnBack != null) btnBack.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
             if (btnLock != null) btnLock.setVisibility(shown ? View.VISIBLE : View.GONE);
             if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (episodeOverlayBar != null) {
+                episodeOverlayBar.setVisibility((shown && !locked && hasMultipleEpisodes()) ? View.VISIBLE : View.GONE);
+            }
             if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
                 heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
             }
@@ -874,6 +881,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         if (btnSendDm != null) {
             btnSendDm.setOnClickListener(v -> openSendDanmakuDialog());
         }
+        setupProminentEpisodeControls();
         setupActionBarSwipeHint();
         View btnJump = findViewById(R.id.btn_jump_time);
         if (btnJump != null) {
@@ -1088,6 +1096,157 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 .show();
     }
 
+    private boolean hasMultipleEpisodes() {
+        if (liveRoomId > 0) return false;
+        return (pgcEpisodes != null && pgcEpisodes.size() > 1)
+                || (videoPages != null && videoPages.size() > 1);
+    }
+
+    private String currentEpisodeBadgeText() {
+        if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
+            return "选集 (" + pgcEpisodes.size() + "集)";
+        }
+        if (videoPages != null && videoPages.size() > 1) {
+            return "选集 (" + videoPages.size() + "P)";
+        }
+        return "选集";
+    }
+
+    private void setupProminentEpisodeControls() {
+        float d = getResources().getDisplayMetrics().density;
+        int accent = org.bili.rust.ui.ThemeHelper.paletteById(prefs.getThemePalette()).accentColor;
+        if (tabletPlayerContainer instanceof android.widget.FrameLayout && episodeOverlayBar == null) {
+            android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
+            bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xB8101218);
+            bg.setCornerRadius(17 * d);
+            bg.setStroke((int) Math.max(1, d * 0.7f), 0x33FFFFFF);
+            bar.setBackground(bg);
+            bar.setPadding((int) (6 * d), 0, (int) (6 * d), 0);
+
+            TextView btnPrev = makeOverlayEpPill("上一集", 0xFFEAECEF, d);
+            btnPrev.setOnClickListener(v -> playPrevEpisode());
+            btnEpOverlayPick = makeOverlayEpPill("选集", accent, d);
+            btnEpOverlayPick.setTypeface(null, android.graphics.Typeface.BOLD);
+            btnEpOverlayPick.setOnClickListener(v -> showEpisodeSelector());
+            TextView btnNext = makeOverlayEpPill("下一集", 0xFFEAECEF, d);
+            btnNext.setOnClickListener(v -> playNextEpisode());
+
+            bar.addView(btnPrev);
+            bar.addView(makeOverlaySep(d));
+            bar.addView(btnEpOverlayPick);
+            bar.addView(makeOverlaySep(d));
+            bar.addView(btnNext);
+
+            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (34 * d),
+                    android.view.Gravity.BOTTOM | android.view.Gravity.END);
+            lp.setMarginEnd((int) (12 * d));
+            lp.bottomMargin = (int) (66 * d);
+            ((android.widget.FrameLayout) tabletPlayerContainer).addView(bar, lp);
+            bar.setVisibility(View.GONE);
+            episodeOverlayBar = bar;
+        }
+        if (tvStats != null && tvStats.getParent() instanceof android.widget.LinearLayout && watchEpisodeBar == null) {
+            android.widget.LinearLayout parent = (android.widget.LinearLayout) tvStats.getParent();
+            int insertIdx = parent.indexOfChild(tvStats) + 1;
+            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+            card.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            card.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            boolean night = org.bili.rust.ui.ThemeHelper.isNightActive(this);
+            android.graphics.drawable.GradientDrawable cBg = new android.graphics.drawable.GradientDrawable();
+            cBg.setColor(night ? 0xFF1E2026 : 0xFFF4F5F7);
+            cBg.setCornerRadius(10 * d);
+            card.setBackground(cBg);
+            card.setPadding((int) (12 * d), (int) (9 * d), (int) (10 * d), (int) (9 * d));
+
+            tvWatchEpTitle = new TextView(this);
+            tvWatchEpTitle.setText("选集");
+            tvWatchEpTitle.setTextColor(org.bili.rust.ui.ThemeHelper.textPrimary(this));
+            tvWatchEpTitle.setTextSize(13f);
+            tvWatchEpTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            card.addView(tvWatchEpTitle, new android.widget.LinearLayout.LayoutParams(
+                    0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView btnNextInline = new TextView(this);
+            btnNextInline.setText("下一集");
+            btnNextInline.setTextSize(12f);
+            btnNextInline.setTextColor(accent);
+            btnNextInline.setTypeface(null, android.graphics.Typeface.BOLD);
+            android.graphics.drawable.GradientDrawable nBg = new android.graphics.drawable.GradientDrawable();
+            nBg.setColor((accent & 0x00FFFFFF) | 0x1F000000);
+            nBg.setCornerRadius(12 * d);
+            btnNextInline.setBackground(nBg);
+            btnNextInline.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+            btnNextInline.setOnClickListener(v -> playNextEpisode());
+            card.addView(btnNextInline);
+
+            TextView btnAll = new TextView(this);
+            btnAll.setText("全部 >");
+            btnAll.setTextSize(12f);
+            btnAll.setTextColor(org.bili.rust.ui.ThemeHelper.textSecondary(this));
+            btnAll.setPadding((int) (10 * d), (int) (4 * d), (int) (2 * d), (int) (4 * d));
+            card.addView(btnAll);
+
+            card.setOnClickListener(v -> showEpisodeSelector());
+            android.widget.LinearLayout.LayoutParams clp = new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.topMargin = (int) (8 * d);
+            clp.bottomMargin = (int) (4 * d);
+            parent.addView(card, insertIdx, clp);
+            card.setVisibility(View.GONE);
+            watchEpisodeBar = card;
+        }
+        refreshEpisodeUi();
+    }
+
+    private TextView makeOverlayEpPill(String text, int color, float d) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(color);
+        tv.setTextSize(12f);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setPadding((int) (8 * d), 0, (int) (8 * d), 0);
+        tv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        return tv;
+    }
+
+    private View makeOverlaySep(float d) {
+        View v = new View(this);
+        v.setBackgroundColor(0x38FFFFFF);
+        v.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                (int) Math.max(1, d * 0.7f), (int) (14 * d)));
+        return v;
+    }
+
+    private void refreshEpisodeUi() {
+        boolean show = hasMultipleEpisodes();
+        String badge = currentEpisodeBadgeText();
+        if (btnEpOverlayPick != null) btnEpOverlayPick.setText(badge);
+        if (episodeOverlayBar != null) {
+            boolean ctrlShown = playerView != null && playerView.isControllerFullyVisible();
+            boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
+            episodeOverlayBar.setVisibility((show && ctrlShown && !locked) ? View.VISIBLE : View.GONE);
+        }
+        if (watchEpisodeBar != null) {
+            watchEpisodeBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show && tvWatchEpTitle != null) {
+                if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
+                    syncCurrentPgcIndex();
+                    String cur = currentPgcIndex >= 0 ? pgcEpisodes.get(currentPgcIndex).title : "1";
+                    tvWatchEpTitle.setText("选集 · 第 " + cur + " 集 / 共 " + pgcEpisodes.size() + " 集");
+                } else if (videoPages != null && videoPages.size() > 1) {
+                    tvWatchEpTitle.setText("分P · 共 " + videoPages.size() + " P");
+                }
+            }
+        }
+    }
+
     private void syncCurrentPgcIndex() {
         currentPgcIndex = -1;
         if (pgcEpisodes == null) return;
@@ -1123,6 +1282,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         String num = ep.title != null && !ep.title.isEmpty() ? ep.title : String.valueOf(idx + 1);
         String lt = ep.longTitle != null && !ep.longTitle.isEmpty() ? (" " + ep.longTitle) : "";
         tvTitle.setText((pgcSeasonTitle.isEmpty() ? "" : pgcSeasonTitle + " ") + "第" + num + "集" + lt);
+        refreshEpisodeUi();
         controller.resetDanmakuSegments();
         fetchPlayUrl(currentCid, 0L);
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
@@ -1188,52 +1348,42 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private void showEpisodeSelector() {
         if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
             syncCurrentPgcIndex();
-            String[] names = new String[pgcEpisodes.size()];
-            for (int i = 0; i < pgcEpisodes.size(); i++) {
-                BiliModels.BangumiEpisode ep = pgcEpisodes.get(i);
-                String num = ep.title != null && !ep.title.isEmpty() ? ep.title : String.valueOf(i + 1);
-                String lt = ep.longTitle != null && !ep.longTitle.isEmpty() ? ("  " + ep.longTitle) : "";
-                names[i] = "第" + num + "集" + lt;
-            }
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("选择剧集（共 " + pgcEpisodes.size() + " 集）")
-                    .setSingleChoiceItems(names, Math.max(0, currentPgcIndex), (dialog, which) -> {
-                        dialog.dismiss();
-                        switchToPgcEpisode(which);
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
+            org.bili.rust.ui.EpisodePickerDrawer.showPgc(this, pgcEpisodes, currentPgcIndex,
+                    new org.bili.rust.ui.EpisodePickerDrawer.Listener() {
+                        @Override public void onSelect(int index) { switchToPgcEpisode(index); }
+                        @Override public void onPrev() { playPrevEpisode(); }
+                        @Override public void onNext() { playNextEpisode(); }
+                    });
             return;
         }
         if (videoPages == null || videoPages.size() <= 1) return;
-        String[] names = new String[videoPages.size()];
         int checked = 0;
         for (int i = 0; i < videoPages.size(); i++) {
-            BiliModels.VideoPage p = videoPages.get(i);
-            names[i] = "P" + p.page + "  " + (p.part != null && !p.part.isEmpty() ? p.part : ("分P " + p.page));
-            if (p.cid == currentCid) checked = i;
+            if (videoPages.get(i).cid == currentCid) { checked = i; break; }
         }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("选择分P")
-                .setSingleChoiceItems(names, checked, (dialog, which) -> {
-                    BiliModels.VideoPage chosen = videoPages.get(which);
-                    currentCid = chosen.cid;
-                    controller.resetDanmakuSegments();
-                    fetchPlayUrl(chosen.cid, 0L);
-                    if (currentAid > 0) {
-                        repo.getDanmaku(currentAid, chosen.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
-                            @Override public void onSuccess(List<BiliModels.DanmakuItem> data) {
-                                if (isFinishing() || isDestroyed()) return;
-                                danmakuView.setDanmakuList(data);
-                            }
-                            @Override public void onError(String message) {}
-                        });
+        org.bili.rust.ui.EpisodePickerDrawer.showPages(this, videoPages, checked,
+                new org.bili.rust.ui.EpisodePickerDrawer.Listener() {
+                    @Override public void onSelect(int which) {
+                        BiliModels.VideoPage chosen = videoPages.get(which);
+                        currentCid = chosen.cid;
+                        controller.resetDanmakuSegments();
+                        fetchPlayUrl(chosen.cid, 0L);
+                        if (currentAid > 0) {
+                            repo.getDanmaku(currentAid, chosen.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                                @Override public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    danmakuView.setDanmakuList(data);
+                                }
+                                @Override public void onError(String message) {}
+                            });
+                        }
+                        refreshEpisodeUi();
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                "已切换到 P" + chosen.page + " " + chosen.part, Toast.LENGTH_SHORT).show();
                     }
-                    org.bili.rust.ui.M3Feedback.snackbar(this, "已切换到 " + names[which], Toast.LENGTH_SHORT).show();
-                    dialog.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                    @Override public void onPrev() { playPrevEpisode(); }
+                    @Override public void onNext() { playNextEpisode(); }
+                });
     }
 
     private long currentOwnerMid = 0;
@@ -1988,6 +2138,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     pgcSeasonTitle = bd.title != null ? bd.title : "";
                     pgcEpisodes = bd.episodes;
                     syncCurrentPgcIndex();
+                    refreshEpisodeUi();
                 }
                 @Override public void onError(String message) {}
             });
@@ -1999,6 +2150,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 currentAid = detail.aid;
                 currentCid = detail.cid;
                 videoPages = detail.pages;
+                refreshEpisodeUi();
                 currentOwnerMid = detail.ownerMid;
                 currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
                 currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
