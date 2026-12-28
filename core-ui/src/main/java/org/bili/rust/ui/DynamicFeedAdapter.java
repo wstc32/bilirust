@@ -13,6 +13,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -206,6 +207,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         buildAuthorRow(ctx, root, item, false);
         buildBody(ctx, root, item, false);
         root.setOnClickListener(v -> openItem(item));
+        root.setLongClickable(true);
+        root.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            showMenuSheet(ctx, item);
+            return true;
+        });
         root.addView(buildStatRow(ctx, item));
     }
 
@@ -552,7 +559,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             ImageView decor = new ImageView(ctx);
             decor.setScaleType(ImageView.ScaleType.FIT_END);
             LinearLayout.LayoutParams decorLp =
-                    new LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 38));
+                    new LinearLayout.LayoutParams(dp(ctx, 120), dp(ctx, 54));
             decorLp.setMarginStart(dp(ctx, 6));
             decor.setLayoutParams(decorLp);
             decor.setElevation(dp(ctx, 4));
@@ -573,12 +580,6 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             });
             row.addView(chip);
         }
-        if (!embedded) {
-            ImageView menu = IconHelper.iconButton(ctx, R.drawable.ic_line_more_vert,
-                    secondary(ctx), 24, 8, "更多操作");
-            menu.setOnClickListener(v -> showMenuSheet(ctx, item));
-            row.addView(menu);
-        }
         for (int i = 0; i < row.getChildCount(); i++) {
             View child = row.getChildAt(i);
             if (child instanceof ImageView && child.getElevation() >= dp(ctx, 4)) {
@@ -588,6 +589,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         if (authorListener != null && item.authorMid > 0) {
             row.setClickable(true);
             row.setOnClickListener(v -> authorListener.onAuthorClick(item));
+        }
+        if (!embedded) {
+            row.setLongClickable(true);
+            row.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                showMenuSheet(ctx, item);
+                return true;
+            });
         }
         parent.addView(row);
     }
