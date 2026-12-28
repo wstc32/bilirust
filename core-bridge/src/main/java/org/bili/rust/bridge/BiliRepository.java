@@ -180,8 +180,43 @@ public final class BiliRepository {
         runAsync(() -> parseBangumiSections((JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(seasonType))), cb);
     }
 
+    public void getBangumiDetail(long seasonId, long epId, Callback<BiliModels.BangumiDetail> cb) {
+        runAsync(() -> parseBangumiDetail((JSONObject) unwrapData(
+                BiliNative.nativeGetBangumiDetail(seasonId, epId))), cb);
+    }
+
+    private BiliModels.BangumiDetail parseBangumiDetail(JSONObject obj) {
+        BiliModels.BangumiDetail d = new BiliModels.BangumiDetail();
+        if (obj == null) return d;
+        d.seasonId = obj.optLong("season_id"); d.title = obj.optString("title");
+        d.cover = obj.optString("cover"); d.evaluate = obj.optString("evaluate");
+        d.indexShow = obj.optString("index_show");
+        JSONArray eps = obj.optJSONArray("episodes");
+        if (eps != null) for (int i = 0; i < eps.length(); i++) {
+            JSONObject e = eps.optJSONObject(i); if (e == null) continue;
+            BiliModels.BangumiEpisode ep = new BiliModels.BangumiEpisode();
+            ep.epId = e.optLong("ep_id"); ep.bvid = e.optString("bvid");
+            ep.cid = e.optLong("cid"); ep.title = e.optString("title");
+            ep.longTitle = e.optString("long_title"); ep.badge = e.optString("badge");
+            if (!ep.bvid.isEmpty()) d.episodes.add(ep);
+        }
+        return d;
+    }
+
     public void resolveBangumiEp(long epId, Callback<String> cb) {
         runAsync(() -> unwrapData(BiliNative.nativeResolveBangumiEp(epId)).toString(), cb);
+    }
+
+    public void searchSuggest(String term, Callback<List<String>> cb) {
+        runAsync(() -> {
+            List<String> out = new ArrayList<>();
+            JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeSearchSuggest(term));
+            if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                String v = arr.optString(i);
+                if (v != null && !v.isEmpty()) out.add(v);
+            }
+            return out;
+        }, cb);
     }
 
     public void searchVideos(String keyword, int page, Callback<List<BiliModels.VideoCard>> cb) {

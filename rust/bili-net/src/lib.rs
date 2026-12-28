@@ -126,6 +126,26 @@ pub struct BangumiItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BangumiEpisode {
+    pub ep_id: i64,
+    pub bvid: String,
+    pub cid: i64,
+    pub title: String,
+    pub long_title: String,
+    pub badge: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BangumiDetail {
+    pub season_id: i64,
+    pub title: String,
+    pub cover: String,
+    pub evaluate: String,
+    pub index_show: String,
+    pub episodes: Vec<BangumiEpisode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BangumiSection {
     pub title: String,
     pub items: Vec<BangumiItem>,
@@ -1066,7 +1086,61 @@ impl BiliClient {
             .ok_or_else(|| NetError::Api { code: -1, message: "剧集无可播分集".into() })
     }
 
+    /// Season detail + full episode list (pgc/view/web/season).
+    /// Rank/index items often carry only season_id (episode_id null),
+    /// so detail must resolve by season_id, falling back to ep_id.
+    pub async fn get_bangumi_detail(&self, season_id: i64, ep_id: i64)
+        -> Result<BangumiDetail, NetError> {
+        let query = if season_id > 0 {
+            format!("season_id={}", season_id)
+        } else {
+            format!("ep_id={}", ep_id)
+        };
+        let json = self.pgc_json(&format!(
+            "https://api.bilibili.com/pgc/view/web/season?{}", query)).await
+            .ok_or_else(|| NetError::Api { code: -1, message: "番剧详情加载失败".into() })?;
+        let r = &json["result"];
+        let episodes = r["episodes"].as_array().map(|a| a.iter().filter_map(|ep| {
+            let bvid = ep["bvid"].as_str().filter(|v| !v.is_empty())?.to_string();
+            let badge_raw = ep["badge"].as_str().unwrap_or("");
+            Some(BangumiEpisode {
+                ep_id: value_i64(&ep["id"]),
+                bvid,
+                cid: value_i64(&ep["cid"]),
+                title: ep["title"].as_str().unwrap_or("").to_string(),
+                long_title: ep["long_title"].as_str().unwrap_or("").to_string(),
+                badge: if badge_raw.contains("独家") { "独家".into() } else { String::new() },
+            })
+        }).collect()).unwrap_or_default();
+        Ok(BangumiDetail {
+            season_id: value_i64(&r["season_id"]),
+            title: r["title"].as_str().unwrap_or("").to_string(),
+            cover: normalize_url(r["cover"].as_str().unwrap_or("")),
+            evaluate: r["evaluate"].as_str().unwrap_or("").to_string(),
+            index_show: r["new_ep"]["index_show"].as_str().unwrap_or("").to_string(),
+            episodes,
+        })
+    }
+
     /// Search videos using public WBI search API.
+    /// Search suggestions; understands pinyin initials (JMQS -> 假面骑士…).
+    pub async fn search_suggest(&self, term: &str) -> Result<Vec<String>, NetError> {
+        let url = format!(
+            "https://s.search.bilibili.com/main/suggest?term={}",
+            urlencoding::encode(term.trim()));
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        let mut out = Vec::new();
+        if let Some(tags) = json["result"]["tag"].as_array() {
+            for t in tags {
+                if let Some(v) = t["value"].as_str().filter(|v| !v.is_empty()) {
+                    if !out.contains(&v.to_string()) { out.push(v.to_string()); }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn search_videos(&self, keyword: &str, page: i32) -> Result<Vec<VideoCard>, NetError> {
         self.search_videos_ordered(keyword, page, "totalrank").await
     }

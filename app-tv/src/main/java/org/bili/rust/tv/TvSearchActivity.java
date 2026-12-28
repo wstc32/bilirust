@@ -55,6 +55,7 @@ public final class TvSearchActivity extends AppCompatActivity {
     private boolean loading;
     private boolean hasMore = true;
     private String searchedQuery = "";
+    private String resolvedKeyword = "";
     private View firstKey;
 
     private final Runnable autoSearch = () -> {
@@ -230,15 +231,58 @@ public final class TvSearchActivity extends AppCompatActivity {
             tvStatus.setText("BV 号已识别，按「搜索」直接打开视频");
             return;
         }
+        if (firstPage && isPinyinInitials(kw)) {
+            searchedQuery = kw;
+            tvStatus.setText("正在联想「" + kw + "」…");
+            repo.searchSuggest(kw, new BiliRepository.Callback<List<String>>() {
+                @Override public void onSuccess(List<String> suggestions) {
+                    if (isFinishing() || isDestroyed() || !kw.equals(searchedQuery)) return;
+                    java.util.List<String> merged = new java.util.ArrayList<>(
+                            org.bili.rust.ui.PinyinInitials.match(kw));
+                    if (suggestions != null) for (String sg : suggestions) {
+                        if (!merged.contains(sg)) merged.add(sg);
+                    }
+                    showSuggestions(kw, merged);
+                    resolvedKeyword = !merged.isEmpty() ? merged.get(0) : kw;
+                    doSearchResolved(kw, true);
+                }
+                @Override public void onError(String message) {
+                    java.util.List<String> local =
+                            org.bili.rust.ui.PinyinInitials.match(kw);
+                    showSuggestions(kw, local);
+                    resolvedKeyword = !local.isEmpty() ? local.get(0) : kw;
+                    doSearchResolved(kw, true);
+                }
+            });
+            return;
+        }
+        doSearchResolved(kw, firstPage);
+    }
+
+    private static boolean isPinyinInitials(String kw) {
+        return kw.length() >= 2 && kw.matches("[A-Za-z]+");
+    }
+
+    private void showSuggestions(String kw, List<String> suggestions) {
+        chipsContainer.removeAllViews();
+        tvChipsLabel.setText("拼音联想「" + kw + "」");
+        if (suggestions != null) {
+            for (String s : suggestions) chipsContainer.addView(makeChip(s));
+        }
+    }
+
+    private void doSearchResolved(String kw, boolean firstPage) {
+        String effective = resolvedKeyword == null || resolvedKeyword.isEmpty()
+                ? kw : resolvedKeyword;
         loading = true;
         if (firstPage) {
             page = 1;
             hasMore = true;
             searchedQuery = kw;
-            tvStatus.setText("正在搜索「" + kw + "」…");
+            tvStatus.setText("正在搜索「" + effective + "」…");
         }
         final int requestPage = page;
-        repo.searchVideosOrdered(kw, requestPage, order,
+        repo.searchVideosOrdered(effective, requestPage, order,
                 new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                     @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                         loading = false;
@@ -248,9 +292,9 @@ public final class TvSearchActivity extends AppCompatActivity {
                             adapter.setItems(data);
                             if (data == null || data.isEmpty()) {
                                 hasMore = false;
-                                tvStatus.setText("没有搜到「" + kw + "」，换个关键词试试");
+                                tvStatus.setText("没有搜到「" + effective + "」，换个关键词试试");
                             } else {
-                                tvStatus.setText("「" + kw + "」的搜索结果");
+                                tvStatus.setText("「" + effective + "」的搜索结果");
                                 page = requestPage + 1;
                             }
                         } else {
@@ -301,6 +345,7 @@ public final class TvSearchActivity extends AppCompatActivity {
         chip.setOnClickListener(v -> {
             query.setLength(0);
             query.append(keyword);
+            resolvedKeyword = keyword;
             renderQuery();
             prefs.addSearchHistory(keyword);
             doSearch(true);

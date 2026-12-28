@@ -33,6 +33,7 @@
             <TextView android:id="@+id/tv_nav_popular" style="@style/TvNavItem" android:text="热门" />
             <TextView android:id="@+id/tv_nav_dynamic" style="@style/TvNavItem" android:text="动态" />
             <TextView android:id="@+id/tv_nav_live" style="@style/TvNavItem" android:text="直播" />
+            <TextView android:id="@+id/tv_nav_bangumi" style="@style/TvNavItem" android:text="番剧" />
             <TextView android:id="@+id/tv_nav_history" style="@style/TvNavItem" android:text="历史" />
             <TextView android:id="@+id/tv_nav_toview" style="@style/TvNavItem" android:text="稍后" />
             <TextView android:id="@+id/tv_nav_favorites" style="@style/TvNavItem" android:text="收藏" />

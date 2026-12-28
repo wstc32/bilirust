@@ -42,6 +42,8 @@ public final class TabletMainActivity extends AppCompatActivity {
     private DynamicFeedAdapter dynamicAdapter;
     private SwipeRefreshLayout swipeRefresh;
     private RecyclerView rvVideos;
+    private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
+    private int bangumiSubTab = 0;
     private View minePanel;
     private TextView tvHeader;
     private TextView tvAccount;
@@ -1015,6 +1017,76 @@ public final class TabletMainActivity extends AppCompatActivity {
         updateTabletColumnTip();
     }
 
+    private void loadBangumiTablet(final int gen) {
+        if (bangumiAdapter == null) {
+            bangumiAdapter = new org.bili.rust.ui.BangumiAdapter(
+                    new org.bili.rust.ui.BangumiAdapter.Listener() {
+                @Override public void onSubTab(int index) {
+                    bangumiSubTab = index; bangumiAdapter.setSubTab(index);
+                    loadBangumiTablet(++feedRequestGen);
+                }
+                @Override public void onEntry(String label) {}
+                @Override public void onItem(BiliModels.BangumiItem item) {
+                    if (item.epId <= 0 && item.score != null && item.score.startsWith("BV")) {
+                        BiliModels.VideoCard c = new BiliModels.VideoCard();
+                        c.bvid = item.score; c.title = item.title; c.pic = item.cover;
+                        openPlayer(c); return;
+                    }
+                    org.bili.rust.ui.BangumiDetailDialog.show(TabletMainActivity.this, item,
+                            c -> openPlayer(c));
+                }
+            });
+        }
+        bangumiAdapter.setSubTab(bangumiSubTab);
+        androidx.recyclerview.widget.GridLayoutManager glm =
+                new androidx.recyclerview.widget.GridLayoutManager(this, 5);
+        glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+            @Override public int getSpanSize(int position) {
+                return bangumiAdapter.isFullSpan(position) ? 5 : 1;
+            }
+        });
+        rvVideos.setLayoutManager(glm);
+        rvVideos.setAdapter(bangumiAdapter);
+        if (bangumiSubTab == 2 || bangumiSubTab == 3) {
+            if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", bangumiUpCallback(gen));
+            else repo.getRegionFeed(1, 1, 24, bangumiUpCallback(gen));
+            return;
+        }
+        repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1,
+                new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
+            @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                bangumiAdapter.setSections(data);
+            }
+            @Override public void onError(String message) {
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this,
+                        "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> bangumiUpCallback(final int gen) {
+        return new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                BiliModels.BangumiSection sec = new BiliModels.BangumiSection();
+                sec.title = bangumiSubTab == 3 ? "少儿" : "UP动画";
+                if (data != null) for (BiliModels.VideoCard v : data) {
+                    BiliModels.BangumiItem b = new BiliModels.BangumiItem();
+                    b.title = v.title; b.cover = v.pic; b.stat = v.ownerName; b.score = v.bvid;
+                    sec.items.add(b);
+                }
+                bangumiAdapter.setSections(java.util.Collections.singletonList(sec));
+            }
+            @Override public void onError(String message) {
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+            }
+        };
+    }
+
     private void advanceAndReload() {
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid == -2) popularPage = (popularPage % 15) + 1;
@@ -1041,6 +1113,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
         }
         if (currentTab == R.id.rail_home) {
+            if (selectedRegionRid == 13) { loadBangumiTablet(gen); return; }
             rvVideos.setAdapter(videoAdapter);
             if (selectedRegionRid == -2) {
                 repo.getPopular(popularPage, 24, newVideoCallback(gen));

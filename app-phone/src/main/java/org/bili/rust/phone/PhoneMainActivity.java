@@ -1610,23 +1610,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
                         openPlayer(c);
                         return;
                     }
-                    if (item.epId <= 0) {
-                        org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this,
-                                "该剧暂无可播分集", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    repo.resolveBangumiEp(item.epId, new BiliRepository.Callback<String>() {
-                        @Override public void onSuccess(String bvid) {
-                            if (isFinishing() || isDestroyed()) return;
-                            BiliModels.VideoCard c = new BiliModels.VideoCard();
-                            c.bvid = bvid; c.title = item.title; c.pic = item.cover;
-                            openPlayer(c);
-                        }
-                        @Override public void onError(String message) {
-                            org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this,
-                                    "剧集解析失败: " + message, Toast.LENGTH_SHORT).show();
-                        }
-                    });
+                    org.bili.rust.ui.BangumiDetailDialog.show(PhoneMainActivity.this, item,
+                            c -> openPlayer(c));
                 }
             });
         }

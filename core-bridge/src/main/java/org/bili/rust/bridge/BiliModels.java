@@ -33,6 +33,15 @@ public final class BiliModels {
         public String indexShow = ""; public String score = "";
         public String stat = ""; public String badge = "";
     }
+    public static final class BangumiEpisode {
+        public long epId; public String bvid = ""; public long cid;
+        public String title = ""; public String longTitle = ""; public String badge = "";
+    }
+    public static final class BangumiDetail {
+        public long seasonId; public String title = ""; public String cover = "";
+        public String evaluate = ""; public String indexShow = "";
+        public final java.util.List<BangumiEpisode> episodes = new ArrayList<>();
+    }
     public static final class BangumiSection {
         public String title = "";
         public final java.util.List<BangumiItem> items = new ArrayList<>();

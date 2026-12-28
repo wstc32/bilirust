@@ -99,6 +99,7 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
             tv.setMinHeight(IconHelper.dp(ctx, 44));
             tv.setPadding(IconHelper.dp(ctx, 14), 0, IconHelper.dp(ctx, 14), 0);
             tv.setTag("subtab" + i);
+            tv.setFocusable(true); tv.setClickable(true);
             tv.setOnClickListener(v -> { if (listener != null) listener.onSubTab(idx); });
             tabs.addView(tv);
         }
@@ -219,6 +220,7 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
         String sub = item.score.isEmpty() ? item.stat
                 : (item.stat.isEmpty() ? item.score + "分" : item.score + "分 · " + item.stat);
         ((TextView) h.itemView.findViewWithTag("sub")).setText(sub);
+        h.itemView.setFocusable(true); h.itemView.setClickable(true);
         h.itemView.setOnClickListener(v -> { if (listener != null) listener.onItem(item); });
     }
 

@@ -55,7 +55,7 @@ import java.util.List;
  */
 public final class TvMainActivity extends AppCompatActivity {
 
-    private enum Tab { HOME, POPULAR, DYNAMIC, LIVE, HISTORY, TOVIEW, FAV }
+    private enum Tab { HOME, POPULAR, DYNAMIC, LIVE, BANGUMI, HISTORY, TOVIEW, FAV }
     private enum GridKind { POPULAR, DYNAMIC, LIVE, HISTORY, TOVIEW, FAV, REGION }
 
     private static final class Row {
@@ -78,6 +78,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private final List<TextView> allNavItems = new ArrayList<>();
     private final List<TextView> tabNavItems = new ArrayList<>(); // parallel to Tab.values()
     private Tab activeTab = Tab.HOME;
+    private int lastHomeCol = 0;
 
     private ScrollView homeScroll;
     private LinearLayout rowsContainer;
@@ -136,6 +137,7 @@ public final class TvMainActivity extends AppCompatActivity {
         tabNavItems.add(findViewById(R.id.tv_nav_popular));
         tabNavItems.add(findViewById(R.id.tv_nav_dynamic));
         tabNavItems.add(findViewById(R.id.tv_nav_live));
+        tabNavItems.add(findViewById(R.id.tv_nav_bangumi));
         tabNavItems.add(findViewById(R.id.tv_nav_history));
         tabNavItems.add(findViewById(R.id.tv_nav_toview));
         tabNavItems.add(findViewById(R.id.tv_nav_favorites));
@@ -276,6 +278,9 @@ public final class TvMainActivity extends AppCompatActivity {
                 showGrid(GridKind.LIVE, "正在直播");
                 loadGridFirstPage();
                 break;
+            case BANGUMI:
+                showBangumiTv();
+                break;
             case HISTORY:
                 if (!requireLogin(GridKind.HISTORY, "观看历史", "登录后才能看观看历史")) break;
                 showGrid(GridKind.HISTORY, "观看历史");
@@ -291,6 +296,76 @@ public final class TvMainActivity extends AppCompatActivity {
                 openFavorites();
                 break;
         }
+    }
+
+
+    private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
+    private int bangumiSubTab = 0;
+    private void showBangumiTv() {
+        homeScroll.setVisibility(View.GONE);
+        gridContainer.setVisibility(View.VISIBLE);
+        if (favRows != null) favRows.setVisibility(View.GONE);
+        tvGridTitle.setText("番剧");
+        gridEmpty.setVisibility(View.GONE);
+        rvLiveGrid.setVisibility(View.GONE);
+        rvGrid.setVisibility(View.VISIBLE);
+        if (bangumiAdapter == null) {
+            bangumiAdapter = new org.bili.rust.ui.BangumiAdapter(
+                    new org.bili.rust.ui.BangumiAdapter.Listener() {
+                @Override public void onSubTab(int index) {
+                    bangumiSubTab = index; bangumiAdapter.setSubTab(index); showBangumiTv();
+                }
+                @Override public void onEntry(String label) {}
+                @Override public void onItem(BiliModels.BangumiItem item) {
+                    if (item.epId <= 0 && item.score != null && item.score.startsWith("BV")) {
+                        BiliModels.VideoCard c = new BiliModels.VideoCard();
+                        c.bvid = item.score; c.title = item.title; c.pic = item.cover;
+                        openPlayer(c); return;
+                    }
+                    org.bili.rust.ui.BangumiDetailDialog.show(TvMainActivity.this, item,
+                            c -> openPlayer(c));
+                }
+            });
+        }
+        bangumiAdapter.setSubTab(bangumiSubTab);
+        androidx.recyclerview.widget.GridLayoutManager glm =
+                new androidx.recyclerview.widget.GridLayoutManager(this, 6);
+        glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+            @Override public int getSpanSize(int position) {
+                return bangumiAdapter.isFullSpan(position) ? 6 : 1;
+            }
+        });
+        rvGrid.setLayoutManager(glm);
+        rvGrid.setAdapter(bangumiAdapter);
+        if (bangumiSubTab == 2 || bangumiSubTab == 3) {
+            BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> cb =
+                    new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
+                    BiliModels.BangumiSection sec = new BiliModels.BangumiSection();
+                    sec.title = bangumiSubTab == 3 ? "少儿" : "UP动画";
+                    if (data != null) for (BiliModels.VideoCard v : data) {
+                        BiliModels.BangumiItem b = new BiliModels.BangumiItem();
+                        b.title = v.title; b.cover = v.pic; b.stat = v.ownerName; b.score = v.bvid;
+                        sec.items.add(b);
+                    }
+                    bangumiAdapter.setSections(java.util.Collections.singletonList(sec));
+                }
+                @Override public void onError(String message) {}
+            };
+            if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", cb);
+            else repo.getRegionFeed(1, 1, 24, cb);
+            return;
+        }
+        repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1,
+                new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
+            @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
+                if (!isFinishing() && !isDestroyed()) bangumiAdapter.setSections(data);
+            }
+            @Override public void onError(String message) {
+                org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
+                        "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private boolean requireLogin(GridKind kind, String title, String msg) {
@@ -954,6 +1029,40 @@ public final class TvMainActivity extends AppCompatActivity {
         return true;
     }
 
+
+    private boolean isDpad(int key) {
+        return key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
+                || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    private int rowCount(Row row) {
+        if (row == null) return 0;
+        return row.videoAdapter != null ? row.videoAdapter.getItemCount()
+                : row.liveAdapter != null ? row.liveAdapter.getItemCount() : 0;
+    }
+
+    private void focusNextHeader(int rowIdx) {
+        if (rowIdx < 0 || rowIdx >= homeRows.size()) return; // bottom: stay
+        homeRows.get(rowIdx).moreView.requestFocus();
+        scrollHomeToRow(rowIdx);
+    }
+
+    private void scrollHomeToRow(int rowIdx) {
+        if (rowIdx < 0 || rowIdx >= homeRows.size()) return;
+        View more = homeRows.get(rowIdx).moreView;
+        if (more == null) return;
+        more.post(() -> {
+            int y = 0;
+            View v = more;
+            while (v != null && v != homeScroll) {
+                y += v.getTop();
+                android.view.ViewParent parent = v.getParent();
+                v = parent instanceof View ? (View) parent : null;
+            }
+            homeScroll.smoothScrollTo(0, Math.max(0, y - dp(90)));
+        });
+    }
+
     private boolean contentFocusAtTop() {
         View focus = getCurrentFocus();
         if (focus == btnGridLogin || focus == btnGridHome) return true;
@@ -973,61 +1082,60 @@ public final class TvMainActivity extends AppCompatActivity {
                 return true;
             }
             if (homeScroll.getVisibility() == View.VISIBLE && focus != null
-                    && !isNavView(focus)) {
-                if (focus == heroContainer && key == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    // Banner -> 换一批 -> 为你推荐 cards, visual order.
-                    if (!homeRows.isEmpty() && homeRows.get(0).moreView != null) {
+                    && !isNavView(focus) && isDpad(key)) {
+                // Predictable home focus: strict visual row/column chain
+                // nav -> Banner -> row0 header（换一批）-> row0 cards ->
+                // row1 header -> row1 cards ... L/R move one column in
+                // the same row only; U/D move one visual row only,
+                // keeping the column where possible. No geometric
+                // focus search ever runs on the home page.
+                if (focus == heroContainer) {
+                    if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                        tabNavItems.get(activeTab.ordinal()).requestFocus();
+                    } else if (key == KeyEvent.KEYCODE_DPAD_DOWN && !homeRows.isEmpty()) {
                         homeRows.get(0).moreView.requestFocus();
-                    } else {
-                        focusRowItem(0, 0);
+                        scrollHomeToRow(0);
                     }
                     return true;
                 }
-                if (focus == heroContainer && key == KeyEvent.KEYCODE_DPAD_UP) {
+                if (contentRow < 0 || contentRow >= homeRows.size()) {
                     tabNavItems.get(activeTab.ordinal()).requestFocus();
                     return true;
                 }
-                if (contentPos == -2 && key == KeyEvent.KEYCODE_DPAD_UP) {
-                    // Row header UP -> hero (row 0) or previous row cards.
-                    if (contentRow <= 0 && heroContainer != null) {
-                        heroContainer.requestFocus();
-                        homeScroll.smoothScrollTo(0, 0);
-                    } else if (contentRow > 0 && focusRowItem(contentRow - 1, 0)) {
-                        // previous row
-                    } else {
-                        tabNavItems.get(activeTab.ordinal()).requestFocus();
+                Row row = homeRows.get(contentRow);
+                int count = rowCount(row);
+                if (contentPos == -2) { // row header
+                    if (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        if (!focusRowItem(contentRow, Math.max(0, lastHomeCol))) {
+                            focusNextHeader(contentRow + 1);
+                        }
+                    } else if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                        if (contentRow == 0) {
+                            heroContainer.requestFocus();
+                            homeScroll.smoothScrollTo(0, 0);
+                        } else if (!focusRowItem(contentRow - 1, Math.max(0, lastHomeCol))) {
+                            homeRows.get(contentRow - 1).moreView.requestFocus();
+                            scrollHomeToRow(contentRow - 1);
+                        } else {
+                            scrollHomeToRow(contentRow - 1);
+                        }
                     }
                     return true;
                 }
-                if (contentPos == -2 && key == KeyEvent.KEYCODE_DPAD_DOWN
-                        && contentRow >= 0 && contentRow < homeRows.size()) {
-                    focusRowItem(contentRow, 0);
-                    return true;
+                // card focus
+                lastHomeCol = contentPos;
+                if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (contentPos > 0) focusRowItem(contentRow, contentPos - 1);
+                } else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (contentPos < count - 1) focusRowItem(contentRow, contentPos + 1);
+                    else row.moreView.requestFocus();
+                } else if (key == KeyEvent.KEYCODE_DPAD_UP) {
+                    row.moreView.requestFocus();
+                    scrollHomeToRow(contentRow);
+                } else if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    focusNextHeader(contentRow + 1);
                 }
-                if (key == KeyEvent.KEYCODE_DPAD_UP && contentPos >= 0
-                        && contentRow >= 0 && contentRow < homeRows.size()
-                        && homeRows.get(contentRow).moreView != null) {
-                    // Any row UP reaches its own header （换一批/更多）
-                    // first, never jumps past it.
-                    homeRows.get(contentRow).moreView.requestFocus();
-                    return true;
-                }
-                if (contentPos == -2 && key == KeyEvent.KEYCODE_DPAD_LEFT
-                        && contentRow >= 0 && contentRow < homeRows.size()) {
-                    focusRowItem(contentRow, 0);
-                    return true;
-                }
-                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && contentRow >= 0
-                        && contentRow < homeRows.size() && contentPos >= 0) {
-                    Row row = homeRows.get(contentRow);
-                    int count = row.videoAdapter != null
-                            ? row.videoAdapter.getItemCount()
-                            : row.liveAdapter.getItemCount();
-                    if (contentPos >= count - 1 && row.moreView != null) {
-                        row.moreView.requestFocus();
-                        return true;
-                    }
-                }
+                return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_UP && focus != null && !isNavView(focus)
                     && contentFocusAtTop()) {

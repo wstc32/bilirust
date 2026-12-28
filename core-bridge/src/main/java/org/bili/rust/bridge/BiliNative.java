@@ -20,6 +20,8 @@ public final class BiliNative {
     public static native String nativeGetRegionFeed(int rid, int pn, int ps);
     public static native String nativeGetBangumiSections(int seasonType);
     public static native String nativeResolveBangumiEp(long epId);
+    public static native String nativeGetBangumiDetail(long seasonId, long epId);
+    public static native String nativeSearchSuggest(String term);
     public static native String nativeSearchVideos(String keyword, int page);
     public static native String nativeGetVideoDetail(String bvid);
     public static native String nativeGetRelatedVideos(String bvid);
