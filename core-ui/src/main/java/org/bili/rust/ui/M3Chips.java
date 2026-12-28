@@ -64,6 +64,7 @@ public final class M3Chips {
         chip.setChipStrokeColor(new ColorStateList(states, new int[]{
                 ThemeHelper.brandPink(ctx),
                 androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_border)}));
+        chip.setCheckedIconTint(ColorStateList.valueOf(0xFFFFFFFF));
         chip.setChipStrokeWidth(IconHelper.dp(ctx, 1));
         chip.setMinHeight(IconHelper.dp(ctx, 40));
         chip.setFocusable(true);

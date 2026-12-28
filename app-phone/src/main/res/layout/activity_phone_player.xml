@@ -429,7 +429,7 @@
                             android:paddingStart="18dp"
                             android:paddingEnd="18dp"
                             android:text="最热门"
-                            android:textColor="@color/bili_cta_text"
+                            android:textColor="@color/bili_pink"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 

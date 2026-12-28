@@ -42,10 +42,16 @@ public class SwipeNavLogicTest {
     }
 
     @Test public void oneWaySwipesArePaired() {
-        assertTrue(SwipeNavLogic.oneWayCommit(-300f, 0f, 1000f, true));
-        assertFalse(SwipeNavLogic.oneWayCommit(300f, 0f, 1000f, true));
-        assertTrue(SwipeNavLogic.oneWayCommit(300f, 0f, 1000f, false));
-        assertFalse(SwipeNavLogic.oneWayCommit(-300f, 0f, 1000f, false));
+        // Light drags and bare flings never commit (mis-touch guard).
+        assertFalse(SwipeNavLogic.oneWayCommit(-300f, 0f, 1000f, true));
+        assertFalse(SwipeNavLogic.oneWayCommit(-100f, -2000f, 1000f, true));
+        assertFalse(SwipeNavLogic.oneWayCommit(300f, 0f, 1000f, false));
+        // Large drag commits; substantial drag + clear fling commits.
+        assertTrue(SwipeNavLogic.oneWayCommit(-600f, 0f, 1000f, true));
+        assertTrue(SwipeNavLogic.oneWayCommit(-450f, -1500f, 1000f, true));
+        assertTrue(SwipeNavLogic.oneWayCommit(600f, 0f, 1000f, false));
+        assertFalse(SwipeNavLogic.oneWayCommit(600f, 0f, 1000f, true));
+        assertFalse(SwipeNavLogic.oneWayCommit(-600f, 0f, 1000f, false));
         assertEquals(0f, SwipeNavLogic.oneWayFollowOffset(50f, true), 0.01f);
         assertEquals(0f, SwipeNavLogic.oneWayFollowOffset(-50f, false), 0.01f);
     }

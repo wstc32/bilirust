@@ -1113,6 +1113,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private float upSwipeDownX, upSwipeDownY;
     private int upSwipeClaim = 0; // 0 none, 1 horizontal, 2 released
     private android.view.VelocityTracker upSwipeVelocity;
+    private android.widget.TextView upSwipeHint;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
@@ -1177,6 +1178,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     belowPlayerContainer.setTranslationX(
                             org.bili.rust.ui.SwipeNavLogic.oneWayFollowOffset(dx, true));
                 }
+                updateUpSwipeHint(dx, width);
                 return true;
             }
             case android.view.MotionEvent.ACTION_UP:
@@ -1193,6 +1195,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                             != android.view.MotionEvent.ACTION_CANCEL
                             && org.bili.rust.ui.SwipeNavLogic.oneWayCommit(
                                     dx, vx, width, true);
+                    if (upSwipeHint != null) upSwipeHint.setVisibility(View.GONE);
                     if (belowPlayerContainer != null) {
                         belowPlayerContainer.animate().translationX(0f)
                                 .setDuration(220).start();
@@ -1216,6 +1219,30 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 break;
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+
+    /** Hint revealed in the blank strip right of the sliding detail. */
+    private void updateUpSwipeHint(float dx, int width) {
+        if (upSwipeHint == null) {
+            float d = getResources().getDisplayMetrics().density;
+            upSwipeHint = new android.widget.TextView(this);
+            upSwipeHint.setTextColor(ThemeHelper.brandPink(this));
+            upSwipeHint.setTextSize(15f);
+            upSwipeHint.setTypeface(null, android.graphics.Typeface.BOLD);
+            upSwipeHint.setGravity(android.view.Gravity.CENTER);
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout.LayoutParams(
+                            (int) (132 * d), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
+            lp.gravity = android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL;
+            lp.rightMargin = (int) (12 * d);
+            upSwipeHint.setLayoutParams(lp);
+            ((android.view.ViewGroup) getWindow().getDecorView()).addView(upSwipeHint);
+        }
+        boolean ready = org.bili.rust.ui.SwipeNavLogic.oneWayCommit(dx, 0f, width, true);
+        upSwipeHint.setText(ready ? "松手进入UP主主页" : "继续左滑\n进入UP主主页");
+        upSwipeHint.setAlpha(Math.min(1f, Math.abs(dx) / (width * 0.35f)));
+        upSwipeHint.setVisibility(View.VISIBLE);
     }
 
     private int belowPlayerTop() {
@@ -1924,12 +1951,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         boolean isHot = (replySortMode == 3);
         if (btnSortHot != null) {
             ((com.google.android.material.chip.Chip) btnSortHot).setChecked(isHot);
-            btnSortHot.setTextColor(isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortHot.setTextColor(isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
             btnSortHot.setTypeface(null, isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
         if (btnSortNew != null) {
             ((com.google.android.material.chip.Chip) btnSortNew).setChecked(!isHot);
-            btnSortNew.setTextColor(!isHot ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
+            btnSortNew.setTextColor(!isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
             btnSortNew.setTypeface(null, !isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         }
     }

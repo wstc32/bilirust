@@ -65,11 +65,18 @@ public final class SwipeNavLogic {
         return (target < 0 || target >= count) ? -1 : target;
     }
 
-    /** One-way swipe (detail -> UP space is left, UP space -> back is right). */
+    /**
+     * One-way swipe (detail -> UP space is left, UP space -> back is
+     * right). Deliberately insensitive: a light/short drag or a bare
+     * fling never commits (mis-touch guard); it takes a large drag
+     * (55% of width), or a substantial drag (40%) finished with a
+     * clear fling. Anything less snaps back.
+     */
     public static boolean oneWayCommit(float dx, float velocityX, float width,
                                        boolean leftward) {
-        if (leftward) return dx < -width * 0.22f || velocityX < -900f;
-        return dx > width * 0.22f || velocityX > 900f;
+        float dist = leftward ? -dx : dx;
+        float vel = leftward ? -velocityX : velocityX;
+        return dist > width * 0.55f || (dist > width * 0.40f && vel > 1200f);
     }
 
     /** Follow offset for a one-way swipe: only the intended direction moves. */
