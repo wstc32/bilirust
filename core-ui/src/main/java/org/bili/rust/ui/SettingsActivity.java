@@ -279,7 +279,7 @@ public final class SettingsActivity extends AppCompatActivity {
             if (loggedIn) {
                 UpSpaceDialog.show(this, sess.mid, sess.uname, sess.face, card -> {});
             } else {
-                QrLoginDialog.show(this, s -> {
+                AuthHubDialog.showPhoneTabletAuth(this, s -> {
                     markChanged();
                     renderCurrent();
                 });
@@ -331,7 +331,7 @@ public final class SettingsActivity extends AppCompatActivity {
         // Group 5: Centered Account Switch / Logout
         LinearLayout g5 = createGroup(host, true);
         addCenteredActionRow(g5, loggedIn ? "账号切换" : "登录账号", textPrimary, v ->
-                QrLoginDialog.show(this, s -> {
+                AuthHubDialog.showPhoneTabletAuth(this, s -> {
                     markChanged();
                     renderCurrent();
                 }));

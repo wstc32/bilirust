@@ -216,8 +216,12 @@ public final class QrLoginDialog {
                 @Override
                 public void onSuccess(BiliModels.QrPollResult res) {
                     if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;
-                    if (res.code == 0 && res.session != null) {
-                        status.setText("登录成功：" + res.session.uname);
+                    if (res.code == 0) {
+                        // Logged in: close automatically even if the
+                        // session payload is sparse (already saved by repo).
+                        status.setText(res.session != null && res.session.uname != null
+                                && !res.session.uname.isEmpty()
+                                ? "登录成功：" + res.session.uname : "登录成功");
                         active[0] = false;
                         if (listener != null) listener.onSuccess(res.session);
                         handler.postDelayed(() -> {

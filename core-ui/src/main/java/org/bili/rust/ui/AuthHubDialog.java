@@ -489,13 +489,10 @@ public final class AuthHubDialog {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 trySyncCookies(cm, repo, synced, dialog, ctx, onSuccess);
-                android.net.Uri uri = request != null ? request.getUrl() : null;
-                if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return true;
-                String host = uri.getHost() != null ? uri.getHost().toLowerCase(java.util.Locale.US) : "";
-                boolean trusted = host.equals("bilibili.com") || host.endsWith(".bilibili.com")
-                        || host.endsWith(".biligame.com") || host.endsWith(".hdslb.com")
-                        || host.endsWith(".geetest.com");
-                return !trusted;
+                // Passport login redirects through captcha/risk hosts and
+                // app schemes; blocking them breaks login (and therefore
+                // scan-authorize). File/content access stays disabled above.
+                return false;
             }
         });
         wv.loadUrl("https://passport.bilibili.com/h5-app/passport/login");

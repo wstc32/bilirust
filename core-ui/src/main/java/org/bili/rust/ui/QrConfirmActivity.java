@@ -319,11 +319,18 @@ public final class QrConfirmActivity extends AppCompatActivity {
                         done = true;
                         spinner.setVisibility(View.GONE);
                         confirmBtn.setAlpha(1f);
-                        confirmBtn.setText("完成");
+                        confirmBtn.setText("授权成功");
+                        confirmBtn.setEnabled(false);
                         statusTv.setTextColor(ThemeHelper.textSecondary(QrConfirmActivity.this));
                         statusTv.setText(data == null || data.isEmpty()
                                 ? "已成功授权对方设备登录" : data);
                         setResult(RESULT_AUTHORIZED);
+                        // Login done: close the page automatically instead
+                        // of leaving it waiting for a manual tap.
+                        new android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed(() -> {
+                                    if (!isFinishing() && !isDestroyed()) finish();
+                                }, 900);
                     }
                     @Override public void onError(String message) {
                         if (isFinishing() || isDestroyed()) return;

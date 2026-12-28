@@ -24,7 +24,7 @@ md5 = "0.7"
 regex = { version = "1.11", default-features = false, features = ["std", "perf"] }
 thiserror = "2.0"
 tokio = { version = "1.41", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "http2", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json", "cookies", "http2", "multipart"] }
 jni = "0.21"
 urlencoding = "2.1"
 qrcode = { version = "0.14", default-features = false }
