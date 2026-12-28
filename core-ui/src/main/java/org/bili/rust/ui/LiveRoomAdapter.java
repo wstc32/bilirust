@@ -97,9 +97,24 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
         h.meta.setText(uname + area);
 
         if (h.badge != null) {
-            h.badge.setVisibility(View.VISIBLE);
-            h.badge.setBackgroundResource(R.drawable.bg_live_badge);
-            h.badge.setText("直播中");
+            h.badge.setVisibility(View.GONE);
+            if (h.badge.getParent() instanceof android.widget.FrameLayout) {
+                android.widget.FrameLayout parent =
+                        (android.widget.FrameLayout) h.badge.getParent();
+                View existing = parent.findViewWithTag("live_badge_anim");
+                if (existing == null) {
+                    LiveBadgeView anim = new LiveBadgeView(parent.getContext(), 10.5f);
+                    anim.setTag("live_badge_anim");
+                    android.widget.FrameLayout.LayoutParams alp =
+                            new android.widget.FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT);
+                    alp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+                    float d = parent.getResources().getDisplayMetrics().density;
+                    alp.setMargins(Math.round(8 * d), Math.round(8 * d), 0, 0);
+                    parent.addView(anim, alp);
+                }
+            }
         }
         if (h.coverStats != null) {
             h.coverStats.setVisibility(room.online > 0 ? View.VISIBLE : View.GONE);

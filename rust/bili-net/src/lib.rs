@@ -4195,6 +4195,17 @@ fn parse_additional_ugc(dynamic: &Value, author: &Value) -> Option<DynamicItem> 
     if card.danmaku <= 0 { card.danmaku = value_i64(&ugc["stat"]["danmaku"]); }
     if card.duration <= 0 { card.duration = value_i64(&ugc["duration"]); }
     let mut item = DynamicItem::default();
+    // Referenced-UGC author lives under ugc.author / ugc.owner in the wild.
+    let ugc_author = if ugc["author"].is_object() { &ugc["author"] }
+        else if ugc["owner"].is_object() { &ugc["owner"] }
+        else { &add["author"] };
+    let pick = |a: &str, b: &str| if a.is_empty() { b.to_string() } else { a.to_string() };
+    item.author_name = pick(first_str(ugc_author, &["name", "uname"]),
+        first_str(ugc, &["author_name", "up_name", "uname"]));
+    item.author_face = normalize_url(&pick(first_str(ugc_author, &["face", "avatar"]),
+        first_str(ugc, &["author_face", "up_face", "face"])));
+    item.author_mid = value_i64(&ugc_author["mid"]);
+    if item.author_mid <= 0 { item.author_mid = value_i64(&ugc["author_mid"]); }
     item.kind = "av".into();
     item.title = card.title.clone();
     item.video = Some(card);
@@ -4209,7 +4220,23 @@ fn parse_dynamic_item(item: &Value, depth: usize) -> Option<DynamicItem> {
         return None;
     }
     let modules = &item["modules"];
-    let author = &modules["module_author"];
+    // Forwarded originals sometimes carry author outside module_author.
+    let author_owned;
+    let author = if modules["module_author"].is_object()
+        && !modules["module_author"]["name"].as_str().unwrap_or("").is_empty() {
+        &modules["module_author"]
+    } else if item["author"].is_object() {
+        &item["author"]
+    } else if modules["module_author"].is_object() {
+        &modules["module_author"]
+    } else {
+        author_owned = serde_json::json!({
+            "name": first_str(item, &["author_name", "uname", "up_name"]),
+            "mid": item["author_mid"].clone(),
+            "face": first_str(item, &["author_face", "face", "up_face"]),
+        });
+        &author_owned
+    };
     let dynamic = &modules["module_dynamic"];
     let major = &dynamic["major"];
     let stat = &modules["module_stat"];

@@ -48,7 +48,8 @@
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="打开菜单"
                         android:padding="12dp"
-                        android:src="@drawable/ic_bili_menu" />
+                        android:src="@drawable/ic_bili_menu"
+                        android:tint="@color/bili_icon_primary" />
 
                     <TextView
                         android:id="@+id/tv_brand"
@@ -91,7 +92,8 @@
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:contentDescription="搜索"
-                            android:src="@drawable/ic_bili_search" />
+                            android:src="@drawable/ic_bili_search"
+                            android:tint="@color/cinema_text_tertiary" />
 
                         <TextView
                             android:id="@+id/tv_search_hint"
@@ -273,7 +275,8 @@
                         android:background="@drawable/bg_chip_unselected"
                         android:contentDescription="换一批推荐"
                         android:padding="7dp"
-                        android:src="@drawable/ic_action_refresh" />
+                        android:src="@drawable/ic_action_refresh"
+                        android:tint="@color/bili_icon" />
                 </LinearLayout>
 
                 <!-- Subtle First-Time Tip: Long-Press to Customize Grid Columns -->
@@ -546,7 +549,7 @@
                                     android:textColor="@color/cinema_text_secondary"
                                     android:textSize="12sp" />
 
-                                <ProgressBar
+                                <com.google.android.material.progressindicator.LinearProgressIndicator
                                     android:id="@+id/pb_mine_exp"
                                     style="?android:attr/progressBarStyleHorizontal"
                                     android:layout_width="match_parent"
@@ -868,7 +871,8 @@
             android:layout_height="wrap_content"
             android:background="@color/yt_surface_root"
             app:elevation="0dp"
-            app:itemActiveIndicatorStyle="@null"
+            app:itemActiveIndicatorStyle="@style/Widget.Bili.NavIndicator"
+            app:itemRippleColor="@color/selector_nav_ripple"
             app:itemIconTint="@color/selector_nav_color"
             app:itemTextColor="@color/selector_nav_color"
             app:labelVisibilityMode="labeled"
@@ -984,7 +988,8 @@
                 android:layout_width="@dimen/icon_size"
                 android:layout_height="24dp"
                             android:scaleType="centerInside"
-                            android:src="@drawable/ic_bili_home" />
+                            android:src="@drawable/ic_bili_home"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
@@ -1011,7 +1016,8 @@
                 android:layout_width="@dimen/icon_size"
                 android:layout_height="24dp"
                             android:scaleType="centerInside"
-                            android:src="@drawable/ic_bili_dynamic" />
+                            android:src="@drawable/ic_bili_dynamic"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
@@ -1038,7 +1044,8 @@
                 android:layout_width="@dimen/icon_size"
                 android:layout_height="24dp"
                             android:scaleType="centerInside"
-                            android:src="@drawable/ic_bili_live" />
+                            android:src="@drawable/ic_bili_live"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"
@@ -1065,7 +1072,8 @@
                 android:layout_width="@dimen/icon_size"
                 android:layout_height="24dp"
                             android:scaleType="centerInside"
-                            android:src="@drawable/ic_bili_person" />
+                            android:src="@drawable/ic_bili_person"
+                            android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="0dp"

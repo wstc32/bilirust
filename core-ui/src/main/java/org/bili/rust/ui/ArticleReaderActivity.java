@@ -364,6 +364,8 @@ public final class ArticleReaderActivity extends AppCompatActivity {
 
         ImageView btnEmote = new ImageView(this);
         btnEmote.setImageResource(R.drawable.ic_reply_emote);
+        btnEmote.setImageTintList(android.content.res.ColorStateList.valueOf(
+                androidx.core.content.ContextCompat.getColor(this, R.color.bili_icon)));
         btnEmote.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         btnEmote.setPadding(dp(8), dp(8), dp(8), dp(8));
         btnEmote.setContentDescription("表情");

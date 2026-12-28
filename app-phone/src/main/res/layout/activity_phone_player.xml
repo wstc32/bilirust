@@ -73,6 +73,7 @@
             android:contentDescription="返回上一页"
             android:padding="9dp"
             android:src="@drawable/ic_bili_back"
+            android:tint="#FFFFFF"
             android:visibility="gone" />
 
         <ImageView
@@ -85,6 +86,7 @@
             android:contentDescription="锁屏防误触"
             android:padding="9dp"
             android:src="@drawable/ic_action_unlock"
+            android:tint="#FFFFFF"
             android:visibility="gone" />
 
         <!-- In-player danmaku compose entry, shown together with the player controls -->
@@ -97,6 +99,7 @@
             android:layout_marginBottom="66dp"
             android:background="@drawable/bg_player_danmaku_input"
             android:drawableStart="@drawable/ic_action_danmaku"
+                            android:drawableTint="#FFFFFF"
             android:drawablePadding="6dp"
             android:gravity="center_vertical"
             android:paddingStart="12dp"
@@ -273,6 +276,7 @@
                             android:minHeight="40dp"
                             android:background="@drawable/bg_ghost_pill_active"
                             android:drawableStart="@drawable/ic_action_danmaku"
+                            android:drawableTint="@color/bili_pink"
                             android:drawablePadding="6dp"
                             android:gravity="center"
                             android:paddingStart="14dp"
@@ -532,7 +536,8 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="添加图片"
                     android:padding="7dp"
-                    android:src="@drawable/ic_reply_image" />
+                    android:src="@drawable/ic_reply_image"
+                    android:tint="@color/bili_icon" />
 
                 <ImageView
                     android:id="@+id/btn_reply_emote"
@@ -542,7 +547,8 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="表情"
                     android:padding="7dp"
-                    android:src="@drawable/ic_reply_emote" />
+                    android:src="@drawable/ic_reply_emote"
+                    android:tint="@color/bili_icon" />
 
                 <ImageView
                     android:id="@+id/btn_reply_send"
@@ -552,6 +558,7 @@
                     android:contentDescription="发送"
                     android:padding="7dp"
                     android:src="@drawable/ic_reply_send"
+                    android:tint="@color/bili_pink"
                     android:visibility="gone" />
             </LinearLayout>
 

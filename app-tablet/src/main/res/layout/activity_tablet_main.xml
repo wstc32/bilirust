@@ -82,7 +82,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/yt_surface_root"
-            app:itemActiveIndicatorStyle="@null"
+            app:itemActiveIndicatorStyle="@style/Widget.Bili.RailIndicator"
+            app:itemRippleColor="@color/selector_nav_ripple"
             app:itemIconTint="@color/selector_nav_color"
             app:itemTextColor="@color/selector_nav_color"
             app:labelVisibilityMode="labeled"
@@ -305,7 +306,8 @@
                 android:layout_height="24dp"
                 android:contentDescription="设置"
                 android:padding="2dp"
-                android:src="@drawable/ic_bili_settings" />
+                android:src="@drawable/ic_bili_settings"
+                android:tint="@color/bili_icon" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -442,6 +444,7 @@
                 android:contentDescription="换一批推荐视频"
                 android:padding="9dp"
                 android:src="@drawable/ic_action_refresh"
+                android:tint="@color/bili_icon"
                 android:visibility="visible" />
 
             <FrameLayout
@@ -785,7 +788,7 @@
                                 android:textColor="@color/cinema_text_secondary"
                                 android:textSize="12.5sp" />
 
-                            <ProgressBar
+                            <com.google.android.material.progressindicator.LinearProgressIndicator
                                 android:id="@+id/pb_tablet_exp"
                                 style="?android:attr/progressBarStyleHorizontal"
                                 android:layout_width="match_parent"

@@ -759,6 +759,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     btnLike.setText(isLiked ? "已点赞" : "点赞");
                     btnLike.setBackgroundResource(isLiked ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
                     btnLike.setTextColor(isLiked ? 0xFFFB7299 : ThemeHelper.textPrimary(PhonePlayerActivity.this));
+                    btnLike.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(isLiked ? 0xFFFB7299 : ThemeHelper.textSecondary(PhonePlayerActivity.this)));
                     if (isLiked) {
                         org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, "已点赞（长按点赞可一键三连）", Toast.LENGTH_SHORT).show();
                     }

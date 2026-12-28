@@ -94,6 +94,7 @@
         <item name="android:minHeight">@dimen/touch_target</item>
         <item name="android:background">@drawable/bg_ghost_pill</item>
         <item name="android:drawablePadding">@dimen/space_6</item>
+        <item name="android:drawableTint">@color/bili_icon</item>
         <item name="android:gravity">center</item>
         <item name="android:paddingStart">@dimen/space_14</item>
         <item name="android:paddingEnd">@dimen/space_14</item>
@@ -206,6 +207,23 @@
         <item name="boxStrokeWidth">0dp</item>
         <item name="boxStrokeWidthFocused">0dp</item>
         <item name="hintEnabled">false</item>
+    </style>
+    <!-- M3 nav: capsule active indicator, ripple confined to pill -->
+    <style name="Widget.Bili.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/bili_pink_translucent</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Bili.NavIndicator</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+    </style>
+    <style name="Widget.Bili.RailIndicator" parent="Widget.Material3.NavigationRailView.ActiveIndicator">
+        <item name="android:color">@color/bili_pink_translucent</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Bili.NavIndicator</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+    </style>
+    <style name="ShapeAppearance.Bili.NavIndicator" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
     </style>
 </resources>
 

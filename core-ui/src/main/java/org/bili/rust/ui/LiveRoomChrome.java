@@ -87,7 +87,13 @@ public final class LiveRoomChrome {
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(6), dp(8), dp(10), dp(8));
+        top.setPadding(dp(6), dp(32), dp(10), dp(8));
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(top, (v, insets) -> {
+            int statusTop = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars()).top;
+            v.setPadding(dp(6), statusTop + dp(8), dp(10), dp(8));
+            return insets;
+        });
         GradientDrawable topBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x99000000, 0x00000000});
@@ -252,7 +258,7 @@ public final class LiveRoomChrome {
                     chatPane.getPaddingRight(), chatPane.getPaddingBottom()};
             int h = activity.getResources().getDisplayMetrics().heightPixels;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, (int) (h * 0.46f));
+                    ViewGroup.LayoutParams.MATCH_PARENT, (int) (h * 0.34f));
             lp.gravity = Gravity.BOTTOM;
             playerContainer.addView(chatPane, lp);
             if (playerContainer instanceof AspectRatioFrameLayout) {
@@ -307,6 +313,18 @@ public final class LiveRoomChrome {
                 View child = pane.getChildAt(i);
                 boolean keep = child instanceof androidx.recyclerview.widget.RecyclerView
                         || (input != null && isDescendantOf(input, child));
+                if (child instanceof androidx.recyclerview.widget.RecyclerView) {
+                    // Subject first: bubbles hug the start edge at 76% width
+                    // and fade via translucent bg, never covering the face.
+                    LinearLayout.LayoutParams rlp =
+                            (LinearLayout.LayoutParams) child.getLayoutParams();
+                    int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+                    rlp.width = overlay ? (int) (screenW * 0.76f)
+                            : ViewGroup.LayoutParams.MATCH_PARENT;
+                    rlp.gravity = Gravity.START;
+                    child.setLayoutParams(rlp);
+                    child.setAlpha(overlay ? 0.92f : 1f);
+                }
                 if (!keep) {
                     child.setVisibility(overlay ? View.GONE : View.VISIBLE);
                 }

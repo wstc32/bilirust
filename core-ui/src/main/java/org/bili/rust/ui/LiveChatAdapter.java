@@ -122,7 +122,7 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
         GradientDrawable bubble = new GradientDrawable();
         bubble.setShape(GradientDrawable.RECTANGLE);
         bubble.setCornerRadius(14 * d);
-        bubble.setColor(overlayMode ? 0x66000000
+        bubble.setColor(overlayMode ? 0x4D000000
                 : androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_surface_2));
         h.tv.setBackground(bubble);
         h.tv.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));

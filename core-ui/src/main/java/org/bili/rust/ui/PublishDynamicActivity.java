@@ -23,7 +23,7 @@ import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -65,7 +65,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     private GridLayout imageGrid;
     private TextView scheduleValue;
     private TextView visibilityValue;
-    private Switch commentSwitch;
+    private MaterialSwitch commentSwitch;
     private TextView voteChip;
 
     private String topic = "";
@@ -162,7 +162,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         scheduleValue = tv("立即发布", 14f, secondary(), false);
         content.addView(optionRow(R.drawable.ic_line_clock, "定时发布", scheduleValue, v -> pickSchedule()));
         content.addView(divider());
-        commentSwitch = new Switch(this);
+        commentSwitch = new MaterialSwitch(this);
         commentSwitch.setChecked(true);
         content.addView(optionRow(R.drawable.ic_line_chat, "允许评论", commentSwitch, null));
         content.addView(divider());

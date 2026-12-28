@@ -59,7 +59,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView tvAccountInfo;
     private TextView tvCoreVersion;
     private TextView tvMineLevel;
-    private android.widget.ProgressBar pbMineExp;
+    private com.google.android.material.progressindicator.LinearProgressIndicator pbMineExp;
     private View mineStatsRow;
     private TextView tvStatDynamic, tvStatFollowing, tvStatFollower;
     private View btnTopAvatar;

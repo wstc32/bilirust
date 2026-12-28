@@ -46,7 +46,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private TextView tvHeader;
     private TextView tvAccount;
     private TextView tvTabletLevel, tvTabletCoinsExp;
-    private android.widget.ProgressBar pbTabletExp;
+    private com.google.android.material.progressindicator.LinearProgressIndicator pbTabletExp;
     private View tabletStatsRow;
     private TextView tvTabletStatDynamic, tvTabletStatFollowing, tvTabletStatFollower;
     private TextView btnTabletMode;

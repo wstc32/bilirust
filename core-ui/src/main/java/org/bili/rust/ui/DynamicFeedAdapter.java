@@ -396,7 +396,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 dp(ctx, 66), ViewGroup.LayoutParams.WRAP_CONTENT));
         cell.addView(buildAvatar(ctx, up.face, up.pendant, up.officialType, 50, isLive, up.hasUpdate));
         if (isLive) {
-            TextView badge = pill(ctx, "直播中", ThemeHelper.brandPink(ctx), 10f);
+            LiveBadgeView badge = new LiveBadgeView(ctx, 10f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(ctx, -9);
@@ -437,6 +437,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private View buildAvatar(Context ctx, String face, String pendant, int officialType,
                              int sizeDp, boolean liveRing, boolean unreadDot) {
         FrameLayout wrap = new FrameLayout(ctx);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
         int wrapSize = dp(ctx, sizeDp + 8);
         wrap.setLayoutParams(new LinearLayout.LayoutParams(wrapSize, wrapSize));
         if (liveRing) {
@@ -458,7 +460,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 dp(ctx, sizeDp), dp(ctx, sizeDp));
         avatarLp.gravity = Gravity.CENTER;
         avatar.setLayoutParams(avatarLp);
-        ImageLoader.loadCircle(avatar, face);
+        if (face != null && !face.isEmpty()) {
+            ImageLoader.loadCircle(avatar, face);
+        } else {
+            avatar.setImageResource(R.drawable.ic_bili_person);
+            avatar.setImageTintList(android.content.res.ColorStateList.valueOf(
+                    ThemeHelper.textSecondary(ctx)));
+            int pad = dp(ctx, sizeDp / 4);
+            avatar.setPadding(pad, pad, pad, pad);
+        }
         wrap.addView(avatar);
         if (pendant != null && !pendant.isEmpty()) {
             ImageView frame = new ImageView(ctx);
@@ -466,6 +476,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             frame.setLayoutParams(new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             ImageLoader.load(frame, pendant);
+            frame.setElevation(dp(ctx, 2));
             wrap.addView(frame);
         }
         if (officialType >= 0) {
@@ -512,7 +523,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         nameCol.setLayoutParams(nameLp);
         // Normal name colour always: VIP pink is not rendered.
         TextView name = text(ctx,
-                item.authorName != null && !item.authorName.isEmpty() ? item.authorName : "UP主",
+                item.authorName != null ? item.authorName : "",
                 embedded ? 13.5f : 15f, primary(ctx), true);
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -527,14 +538,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         if (!embedded && item.decorationUrl != null && !item.decorationUrl.isEmpty()) {
             ImageView decor = new ImageView(ctx);
             decor.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            decor.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 64), dp(ctx, 30)));
+            LinearLayout.LayoutParams decorLp =
+                    new LinearLayout.LayoutParams(dp(ctx, 64), dp(ctx, 30));
+            decorLp.setMarginStart(dp(ctx, 6));
+            decor.setLayoutParams(decorLp);
+            decor.setElevation(dp(ctx, 3));
             ImageLoader.load(decor, item.decorationUrl);
+            row.setClipChildren(false);
+            row.setClipToPadding(false);
             row.addView(decor);
+            decor.bringToFront();
         }
         if (item.liveRoomId > 0 && item.liveStatus != 0 && !embedded) {
-            TextView chip = pill(ctx, "直播中", ThemeHelper.brandPink(ctx), 11f);
-            IconHelper.compoundStart(chip, R.drawable.ic_line_live_dot, 0xFFFFFFFF, 8);
-            chip.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+            LiveBadgeView chip = new LiveBadgeView(ctx, 11f);
             chip.setClickable(true);
             chip.setContentDescription("进入直播间");
             chip.setOnClickListener(v -> {
@@ -1171,10 +1187,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         box.setLayoutParams(lp);
         FrameLayout coverWrap = coverFrame(ctx, 190);
         coverWrap.addView(coverImage(ctx, item.images.isEmpty() ? "" : item.images.get(0)));
-        TextView badge = chipAt(ctx, "直播中", ThemeHelper.brandPink(ctx),
-                Gravity.TOP | Gravity.START);
-        IconHelper.compoundStart(badge, R.drawable.ic_line_live_dot, 0xFFFFFFFF, 8);
-        badge.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+        LiveBadgeView badge = new LiveBadgeView(ctx, 11f);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.gravity = Gravity.TOP | Gravity.START;
+        badgeLp.setMargins(dp(ctx, 8), dp(ctx, 8), 0, 0);
+        badge.setLayoutParams(badgeLp);
         badge.setClickable(true);
         badge.setContentDescription("进入直播间");
         badge.setOnClickListener(v -> {

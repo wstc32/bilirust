@@ -753,6 +753,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                     btnLike.setText(isLiked ? "已点赞" : "点赞");
                     btnLike.setBackgroundResource(isLiked ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
                     btnLike.setTextColor(isLiked ? 0xFFFB7299 : ThemeHelper.textPrimary(TabletPlayerActivity.this));
+                    btnLike.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(isLiked ? 0xFFFB7299 : ThemeHelper.textSecondary(TabletPlayerActivity.this)));
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
