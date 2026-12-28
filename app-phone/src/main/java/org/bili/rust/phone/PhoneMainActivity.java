@@ -418,13 +418,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (hint != null) hint.setTextSize(13.5f * scale);
         // Home TabLayout is scrollable: tabs stay full-size and reachable
         // in crowded widths instead of shrinking below readability.
-        View refresh = findViewById(R.id.chip_refresh);
-        if (refresh != null) {
-            android.view.ViewGroup.LayoutParams lp = refresh.getLayoutParams();
-            lp.width = Math.round(40 * density);
-            lp.height = Math.round(40 * density);
-            refresh.setLayoutParams(lp);
-        }
     }
 
     /** Window width in dp (fold/split aware), not physical screen. */
@@ -728,6 +721,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private final java.util.List<HomeTab> homeTabs = new java.util.ArrayList<>();
     private com.google.android.material.tabs.TabLayout homeTabLayout;
     private boolean suppressHomeTabCallback = false;
+    private final java.util.Map<String, java.util.List<BiliModels.VideoCard>> homeTabCache = new java.util.HashMap<>();
+    private final java.util.Set<String> homePreloading = new java.util.HashSet<>();
 
     /** Selected bottom-nav item uses the Material Symbols Fill variant. */
     private void syncNavFillIcons(com.google.android.material.bottomnavigation.BottomNavigationView nav) {
@@ -792,7 +787,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     rebuildChips();
                     reloadCurrentTab();
                 }));
-        findViewById(R.id.chip_refresh).setOnClickListener(v -> advanceAndReload());
         rebuildChips();
     }
 
@@ -804,7 +798,38 @@ public final class PhoneMainActivity extends AppCompatActivity {
         styleChips();
         applyResponsiveFeedLayout(cachedVideos);
         updateTabVisibility();
+        java.util.List<BiliModels.VideoCard> hit = homeTabCache.get(homeTabKey(t));
+        if (hit != null && !hit.isEmpty() && t.filter != 2) {
+            cachedVideos = hit;
+            rvVideos.setAdapter(videoAdapter);
+            videoAdapter.setItems(hit);
+        }
         reloadCurrentTab();
+    }
+
+    private String homeTabKey(HomeTab t) { return t.filter + ":" + t.rid; }
+
+    /** Preload neighbouring tabs into cache so swiping lands on content. */
+    private void preloadAdjacentHomeTabs() {
+        int idx = currentHomeTabIndex();
+        for (int i = idx - 1; i <= idx + 1; i += 2) {
+            if (i < 0 || i >= homeTabs.size()) continue;
+            final HomeTab t = homeTabs.get(i);
+            if (t.filter == 2) continue;
+            final String key = homeTabKey(t);
+            if (homeTabCache.containsKey(key) || !homePreloading.add(key)) continue;
+            BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> cb =
+                    new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
+                    homePreloading.remove(key);
+                    if (data != null && !data.isEmpty()) homeTabCache.put(key, filterBlocked(data));
+                }
+                @Override public void onError(String message) { homePreloading.remove(key); }
+            };
+            if (t.filter == 1) repo.getPopular(1, 20, cb);
+            else if (t.filter == 3 && t.rid > 0) repo.getRegionFeed(t.rid, 1, 20, cb);
+            else repo.getHomeFeed(0, 20, cb);
+        }
     }
 
     private int currentHomeTabIndex() {
@@ -828,7 +853,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
         homeTabs.add(new HomeTab("直播", 2, 0, "phone_live", "直播", false));
         homeTabs.add(new HomeTab("推荐", 0, 0, "phone_home", "首页推荐", false));
         homeTabs.add(new HomeTab("热门", 1, 0, "phone_popular", "热门", false));
-        homeTabs.add(new HomeTab("分区", 3, 0, "phone_home", "分区", true));
         homeTabs.add(new HomeTab("番剧", 3, 13, "phone_home", "番剧分区", false));
         homeTabs.add(new HomeTab("影视", 3, 181, "phone_home", "影视分区", false));
         boolean selectedStillExists = homeFilter != 3
@@ -836,6 +860,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         for (org.bili.rust.ui.BiliRegions.Region r
                 : org.bili.rust.ui.BiliRegions.getEnabledRegions(this)) {
             if (homeFilter == 3 && selectedRegionRid == r.rid) selectedStillExists = true;
+            if (r.rid == 13 || r.rid == 181) continue; // 番剧/影视 already pinned
             homeTabs.add(new HomeTab(r.name, 3, r.rid, "phone_home", r.name + "分区", false));
         }
         if (!selectedStillExists) {
@@ -895,7 +920,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 homeSwipeDownX = ev.getX();
                 homeSwipeDownY = ev.getY();
                 homeSwipeClaim = 0;
-                if (org.bili.rust.ui.SwipeNavLogic.startsInEdgeZone(
+                boolean inChipStrip = false;
+                if (chipStrip != null) {
+                    int[] loc = new int[2];
+                    chipStrip.getLocationInWindow(loc);
+                    inChipStrip = ev.getY() >= loc[1]
+                            && ev.getY() < loc[1] + chipStrip.getHeight();
+                }
+                if (inChipStrip || org.bili.rust.ui.SwipeNavLogic.startsInEdgeZone(
                         ev.getX(), width, 24f * d)) {
                     // System back-gesture zone: never claim, no double-fire.
                     homeSwipeClaim = 2;
@@ -1666,6 +1698,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
                         ? filterBlocked(data) : data;
                 cachedVideos = filtered;
                 videoAdapter.setItems(filtered);
+                if (currentTab == R.id.nav_home && !filtered.isEmpty()) {
+                    homeTabCache.put(homeFilter + ":" + selectedRegionRid, filtered);
+                    preloadAdjacentHomeTabs();
+                }
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;

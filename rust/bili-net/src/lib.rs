@@ -952,7 +952,7 @@ impl BiliClient {
             return self.get_home_feed(pn, ps).await;
         }
         let url = format!(
-            "https://api.bilibili.com/x/web-interface/dynamic/region?rid={}&pn={}&ps={}",
+            "https://api.bilibili.com/x/web-interface/newlist?rid={}&type=0&pn={}&ps={}",
             rid,
             pn.max(1),
             ps.clamp(6, 30)
