@@ -1168,6 +1168,8 @@ public final class TvMainActivity extends AppCompatActivity {
         Intent i = new Intent(this, TvPlayerActivity.class);
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
+        i.putExtra("pic", card.pic);
+        if (card.cid > 0) i.putExtra("cid", card.cid);
         startActivity(i);
     }
 
@@ -1271,6 +1273,16 @@ public final class TvMainActivity extends AppCompatActivity {
     protected void onPause() {
         super.onPause();
         if (castReceiver != null) castReceiver.pausePolling();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // 与电视桌面/动态壁纸共存：系统内存吃紧时先放图片缓存，
+        // 不跟桌面抢内存导致被杀/连环闪退。
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            org.bili.rust.ui.ImageLoader.trimMemory();
+        }
     }
 
     @Override

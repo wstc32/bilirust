@@ -605,14 +605,8 @@ public final class AuthHubDialog {
         ok.setOnClickListener(v -> {
             String input = et.getText().toString().trim();
             if (input.isEmpty()) return;
-            repo.confirmQrLogin(input, new BiliRepository.Callback<String>() {
-                @Override
-                public void onSuccess(String data) {
-                    M3Feedback.snackbar(ctx, data, Toast.LENGTH_LONG).show();
-                    if (dialog.isShowing()) dialog.dismiss();
-                }
-                @Override public void onError(String message) { M3Feedback.snackbar(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show(); }
-            });
+            if (dialog.isShowing()) dialog.dismiss();
+            QrConfirmActivity.launch(ctx, input);
         });
         row.addView(ok, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 

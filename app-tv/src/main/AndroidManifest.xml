@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- TV 不用悬浮窗/前台服务/通知（core-player 为 Go/HD 引入）：
+         与电视桌面/动态壁纸共存时少抢系统资源与权限面。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -16,7 +23,6 @@
         android:roundIcon="@mipmap/ic_launcher_tv"
         android:label="BiliRust TV"
         android:hardwareAccelerated="true"
-        android:largeHeap="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.BiliRust.Tv"
         android:usesCleartextTraffic="true">
@@ -57,14 +63,9 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="bilibili" android:host="video" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="www.bilibili.com" android:pathPrefix="/video/" />
-                <data android:scheme="https" android:host="m.bilibili.com" android:pathPrefix="/video/" />
-                <data android:scheme="https" android:host="live.bilibili.com" />
-            </intent-filter>
         </activity>
+        <service
+            android:name="org.bili.rust.player.AudioKeepAliveService"
+            tools:node="remove" />
     </application>
 </manifest>

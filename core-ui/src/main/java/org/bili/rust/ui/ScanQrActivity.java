@@ -83,6 +83,20 @@ public final class ScanQrActivity extends AppCompatActivity
         root.addView(top, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 居中扫码框（识别区域与预览中心对齐，解码仍全帧不裁剪）
+        View scanFrame = new View(this);
+        android.graphics.drawable.GradientDrawable frameBg =
+                new android.graphics.drawable.GradientDrawable();
+        frameBg.setColor(0x00000000);
+        frameBg.setStroke(dp(2.5f), 0xFFFB7299);
+        frameBg.setCornerRadius(dp(18));
+        scanFrame.setBackground(frameBg);
+        int frameSize = Math.min(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels) * 68 / 100;
+        FrameLayout.LayoutParams frameLp = new FrameLayout.LayoutParams(frameSize, frameSize);
+        frameLp.gravity = Gravity.CENTER;
+        root.addView(scanFrame, frameLp);
+
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -158,13 +172,11 @@ public final class ScanQrActivity extends AppCompatActivity
             Camera.Parameters params = camera.getParameters();
             params.setPreviewFormat(ImageFormat.NV21);
             List<Camera.Size> sizes = params.getSupportedPreviewSizes();
-            Camera.Size best = null;
-            for (Camera.Size size : sizes) {
-                if (best == null || Math.abs(size.width - 1280) < Math.abs(best.width - 1280)) {
-                    best = size;
-                }
+            Camera.Size best = pickPreviewSize(sizes);
+            if (best != null) {
+                params.setPreviewSize(best.width, best.height);
+                applyPreviewAspect(best.width, best.height);
             }
-            if (best != null) params.setPreviewSize(best.width, best.height);
             List<String> focusModes = params.getSupportedFocusModes();
             if (focusModes != null && focusModes.contains(
                     Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) {
@@ -179,6 +191,46 @@ public final class ScanQrActivity extends AppCompatActivity
             status.setText("相机打开失败，可手动粘贴登录链接授权");
             stopCamera();
         }
+    }
+
+    /**
+     * 选与屏幕比例最接近的预览分辨率（传感器横向、竖屏显示旋转 90°，
+     * 显示比例 = 预览高/宽），分辨率够扫码即可，不盲目最大。
+     */
+    private Camera.Size pickPreviewSize(List<Camera.Size> sizes) {
+        if (sizes == null || sizes.isEmpty()) return null;
+        float screenAspect = (float) getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().heightPixels;
+        Camera.Size best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (Camera.Size size : sizes) {
+            if (size.width < 640 || size.width > 1920) continue;
+            float displayAspect = (float) size.height / size.width;
+            float score = Math.abs(displayAspect - screenAspect)
+                    + Math.abs(size.width - 1280) / 4000f;
+            if (score < bestScore) { bestScore = score; best = size; }
+        }
+        return best != null ? best : sizes.get(0);
+    }
+
+    /**
+     * 预览等比裁切铺满（centerCrop）：SurfaceView 按预览显示比例放大到
+     * 盖满屏幕并居中，超出部分裁掉，绝不拉伸压缩变形。
+     */
+    private void applyPreviewAspect(int previewW, int previewH) {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        // 竖屏显示：传感器画面旋转 90°，显示宽高比 = previewH/previewW
+        float displayAspect = (float) previewH / previewW;
+        int viewW = screenW;
+        int viewH = Math.round(screenW / displayAspect);
+        if (viewH < screenH) {
+            viewH = screenH;
+            viewW = Math.round(screenH * displayAspect);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(viewW, viewH);
+        lp.gravity = Gravity.CENTER;
+        preview.setLayoutParams(lp);
     }
 
     private void stopCamera() {
@@ -244,38 +296,28 @@ public final class ScanQrActivity extends AppCompatActivity
                 .show();
     }
 
+    private static final int REQ_CONFIRM = 43;
+
+    /** 扫到码后进完整确认页（官方扫码登录布局），不再只弹个窗。 */
     private void confirmAuthorize(String qrInput) {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("确认授权登录")
-                .setMessage("将使用本机已登录账号授权另一台设备（HD / TV）登录，确认继续？")
-                .setNegativeButton("取消", (d, w) -> {
-                    handled = false;
-                    if (preview.getHolder().getSurface() != null
-                            && preview.getHolder().getSurface().isValid()) {
-                        startCamera(preview.getHolder());
-                    }
-                })
-                .setPositiveButton("确认授权", (d, w) -> {
-                    status.setText("正在授权…");
-                    BiliRepository.get(this).confirmQrLogin(qrInput,
-                            new BiliRepository.Callback<String>() {
-                                @Override public void onSuccess(String data) {
-                                    M3Feedback.snackbar(ScanQrActivity.this, data,
-                                            Toast.LENGTH_LONG).show();
-                                    finish();
-                                }
-                                @Override public void onError(String message) {
-                                    status.setText("授权失败：" + message);
-                                    handled = false;
-                                    if (preview.getHolder().getSurface() != null
-                                            && preview.getHolder().getSurface().isValid()) {
-                                        startCamera(preview.getHolder());
-                                    }
-                                }
-                            });
-                })
-                .setCancelable(false)
-                .show();
+        startActivityForResult(QrConfirmActivity.intent(this, qrInput), REQ_CONFIRM);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_CONFIRM) return;
+        if (resultCode == QrConfirmActivity.RESULT_AUTHORIZED) {
+            finish();
+        } else {
+            // 放弃/返回：回扫一扫继续扫
+            handled = false;
+            status.setText("将 HD / TV 上的登录二维码放入框内");
+            if (preview.getHolder().getSurface() != null
+                    && preview.getHolder().getSurface().isValid()) {
+                startCamera(preview.getHolder());
+            }
+        }
     }
 
     private TextView tv(String s, float size, int color, boolean bold) {

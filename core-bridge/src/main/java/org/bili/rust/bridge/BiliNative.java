@@ -76,6 +76,8 @@ public final class BiliNative {
     public static native String nativeQrRenderMatrix(String content);
     public static native String nativeRefreshProfile();
     public static native String nativeConfirmQrLogin(String qrInput);
+    /** publicEnv=true 公共环境（一天有效期），false 安全环境。 */
+    public static native String nativeConfirmQrLoginEnv(String qrInput, boolean publicEnv);
 
     public static native String nativeCastDiscover(int timeoutMs);
     public static native String nativeCastSendCommand(String host, int port, String cmd,

@@ -45,6 +45,7 @@ public final class BiliPlayerController {
         default void onDanmakuSegmentNeeded(int segmentIndex) {}
         default void onVideoSizeChanged(int width, int height, boolean isPortrait) {}
         default void onPlaybackError(String message) {}
+        default void onFirstFrameRendered() {}
     }
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
@@ -196,6 +197,12 @@ public final class BiliPlayerController {
             playerView.hideController();
         }
         this.player.addListener(new Player.Listener() {
+            @Override
+            public void onRenderedFirstFrame() {
+                if (released) return;
+                if (listener != null) listener.onFirstFrameRendered();
+            }
+
             @Override
             public void onVideoSizeChanged(androidx.media3.common.VideoSize videoSize) {
                 if (released) return;

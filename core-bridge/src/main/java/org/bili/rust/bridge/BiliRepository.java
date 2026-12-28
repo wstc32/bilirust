@@ -788,8 +788,14 @@ public final class BiliRepository {
     }
 
     public void confirmQrLogin(String qrInput, Callback<String> cb) {
+        confirmQrLogin(qrInput, false, cb);
+    }
+
+    /** publicEnv: 用户在确认页选的登录环境，真实传给 Rust 选 env_key。 */
+    public void confirmQrLogin(String qrInput, boolean publicEnv, Callback<String> cb) {
         runAsync(() -> {
-            String msg = String.valueOf(unwrapData(BiliNative.nativeConfirmQrLogin(qrInput)));
+            String msg = String.valueOf(unwrapData(
+                    BiliNative.nativeConfirmQrLoginEnv(qrInput, publicEnv)));
             // Rust may have exchanged+persisted an app access_token
             // during authorization; pull the full session back and
             // save it so the token survives restart.

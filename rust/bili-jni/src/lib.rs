@@ -986,6 +986,21 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeConfirmQrLogin
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeConfirmQrLoginEnv(
+    mut env: JNIEnv,
+    _class: JClass,
+    qr_input: JString,
+    public_env: jni::sys::jboolean,
+) -> jstring {
+    let q = jstr_to_string(&mut env, qr_input);
+    match state().rt.block_on(
+        state().client.confirm_qr_login_env(&q, public_env != 0)) {
+        Ok(msg) => ok_json(&mut env, &msg),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideosOrdered(
     mut env: JNIEnv,
     _class: JClass,

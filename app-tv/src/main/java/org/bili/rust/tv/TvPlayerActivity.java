@@ -74,6 +74,15 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long scrubStartElapsed = 0L;
     private long scrubTargetMs = 0L;
     private TextView seekOsd;
+    // 进入流畅化：封面+loading 首屏、进入耗时日志、取流并行去重
+    private android.widget.FrameLayout entryCover;
+    private android.widget.ImageView entryCoverImg;
+    private long entryStartElapsed = 0L;
+    private boolean firstFrameLogged = false;
+    private long playUrlRequestedCid = 0L;
+    // 返回两次确认：第一次出下拉+提示，窗口内第二次才退出
+    private long backConfirmDeadline = 0L;
+    private static final long BACK_CONFIRM_WINDOW_MS = 2600L;
     private final Runnable scrubTick = new Runnable() {
         @Override public void run() {
             if (scrubKeyCode == 0 || controller == null) return;
@@ -89,6 +98,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     };
 
     private final Runnable hideOsdRunnable = () -> {
+        backConfirmDeadline = 0L;
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
                 .withEndAction(() -> osdTop.setVisibility(View.GONE)).start();
         if (osdBottomChin != null) osdBottomChin.animate().alpha(0f).setDuration(300)
@@ -118,9 +128,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        entryStartElapsed = android.os.SystemClock.elapsedRealtime();
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_player);
+        showEntryCover(getIntent().getStringExtra("pic"));
+        android.util.Log.i("TvPlayerEntry", "onCreate cover shown +"
+                + (android.os.SystemClock.elapsedRealtime() - entryStartElapsed) + "ms");
         androidx.core.view.WindowInsetsControllerCompat sysCtrl =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (sysCtrl != null) {
@@ -214,6 +228,17 @@ public final class TvPlayerActivity extends AppCompatActivity {
         controller.setSpeed(currentSpeed);
         controller.setListener(new BiliPlayerController.Listener() {
             @Override
+            public void onFirstFrameRendered() {
+                if (isFinishing() || isDestroyed()) return;
+                hideEntryCover();
+                if (!firstFrameLogged) {
+                    firstFrameLogged = true;
+                    android.util.Log.i("TvPlayerEntry", "first frame +"
+                            + (android.os.SystemClock.elapsedRealtime() - entryStartElapsed)
+                            + "ms bvid=" + bvid + " live=" + liveRoomId);
+                }
+            }
+            @Override
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
                 if (isFinishing() || isDestroyed()) return;
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "已自动跳过推广片段", Toast.LENGTH_SHORT).show();
@@ -300,6 +325,46 @@ public final class TvPlayerActivity extends AppCompatActivity {
         handler.postDelayed(hideOsdRunnable, 4500);
     }
 
+    /** 进入先出封面/骨架+loading，首帧到再撤，弱 GPU 不黑屏卡顿。 */
+    private void showEntryCover(String pic) {
+        android.view.View rootView = findViewById(android.R.id.content);
+        if (!(rootView instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup content = (android.view.ViewGroup) rootView;
+        if (content.getChildCount() == 0) return;
+        android.view.View frame = content.getChildAt(0);
+        if (!(frame instanceof android.widget.FrameLayout)) return;
+        if (entryCover == null) {
+            entryCover = new android.widget.FrameLayout(this);
+            entryCover.setBackgroundColor(0xFF000000);
+            entryCoverImg = new android.widget.ImageView(this);
+            entryCoverImg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            entryCoverImg.setAlpha(0.55f);
+            entryCover.addView(entryCoverImg, new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            ProgressBar spinner = new ProgressBar(this);
+            entryCover.addView(spinner, new android.widget.FrameLayout.LayoutParams(
+                    Math.round(56 * getResources().getDisplayMetrics().density),
+                    Math.round(56 * getResources().getDisplayMetrics().density),
+                    android.view.Gravity.CENTER));
+            ((android.widget.FrameLayout) frame).addView(entryCover, 1,
+                    new android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        entryCover.setVisibility(View.VISIBLE);
+        entryCover.setAlpha(1f);
+        if (pic != null && !pic.isEmpty()) {
+            org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, pic, 960, 540);
+        }
+    }
+
+    private void hideEntryCover() {
+        if (entryCover == null || entryCover.getVisibility() != View.VISIBLE) return;
+        entryCover.animate().alpha(0f).setDuration(220)
+                .withEndAction(() -> entryCover.setVisibility(View.GONE)).start();
+    }
+
     private void handleIntent(Intent intent) {
         if (intent == null) return;
         String rawBvid = intent.getStringExtra("bvid");
@@ -341,6 +406,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (btnTvLike != null) btnTvLike.setText("赞/三连");
         if (btnTvFav != null) btnTvFav.setText("收藏");
 
+        firstFrameLogged = false;
+        playUrlRequestedCid = 0L;
+        backConfirmDeadline = 0L;
+        entryStartElapsed = android.os.SystemClock.elapsedRealtime();
+        showEntryCover(intent.getStringExtra("pic"));
         if (liveRoomId > 0) loadLive(liveRoomId);
         else if (!bvid.isEmpty()) loadVideo(initPos);
     }
@@ -387,6 +457,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void loadVideo(long seekMs) {
         final long effectiveSeekMs = seekMs > 0 ? seekMs : prefs.getVideoProgress(bvid);
+        // cid 已知时取流与详情并行，不串行等详情回来才拉流（进入卡一下主因）。
+        if (currentCid > 0 && playUrlRequestedCid != currentCid) {
+            playUrlRequestedCid = currentCid;
+            android.util.Log.i("TvPlayerEntry", "fetchPlayUrl parallel cid=" + currentCid);
+            fetchPlayUrl(currentCid, effectiveSeekMs);
+        }
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
@@ -407,33 +483,48 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 tvTitle.setText(detail.title);
                 controller.resetDanmakuSegments();
                 controller.setSpeed(currentSpeed);
-                fetchPlayUrl(targetCid, effectiveSeekMs);
-                loadDmMask(targetCid);
-                repo.getDanmaku(detail.aid, targetCid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
-                    @Override
-                    public void onSuccess(List<BiliModels.DanmakuItem> data) {
-                        if (isFinishing() || isDestroyed()) return;
-                        danmakuView.setDanmakuList(data);
-                        heatmapView.setDanmakuData(data, detail.duration * 1000L);
-                    }
-                    @Override public void onError(String message) {}
-                });
-                if (repo.isSponsorBlockEnabled()) {
-                    repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
-                        @Override
-                        public void onSuccess(List<BiliModels.SponsorSegment> segs) {
-                            if (isFinishing() || isDestroyed()) return;
-                            controller.setSponsorSegments(segs);
-                        }
-                        @Override public void onError(String message) {}
-                    });
+                if (detail.pic != null && !detail.pic.isEmpty()
+                        && entryCover != null && entryCover.getVisibility() == View.VISIBLE) {
+                    org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, detail.pic, 960, 540);
                 }
+                if (playUrlRequestedCid != targetCid) {
+                    playUrlRequestedCid = targetCid;
+                    fetchPlayUrl(targetCid, effectiveSeekMs);
+                }
+                // 弹幕/防挡/推广段非首帧必需：延后加载，首帧与解码优先。
+                handler.postDelayed(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    loadDmMask(targetCid);
+                    loadDanmakuDeferred(detail, targetCid);
+                }, 1400L);
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void loadDanmakuDeferred(BiliModels.VideoDetail detail, long targetCid) {
+        repo.getDanmaku(detail.aid, targetCid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+            @Override
+            public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                if (isFinishing() || isDestroyed()) return;
+                danmakuView.setDanmakuList(data);
+                heatmapView.setDanmakuData(data, detail.duration * 1000L);
+            }
+            @Override public void onError(String message) {}
+        });
+        if (repo.isSponsorBlockEnabled()) {
+            repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
+                @Override
+                public void onSuccess(List<BiliModels.SponsorSegment> segs) {
+                    if (isFinishing() || isDestroyed()) return;
+                    controller.setSponsorSegments(segs);
+                }
+                @Override public void onError(String message) {}
+            });
+        }
     }
 
     private void showEpisodeSelector() {
@@ -1192,6 +1283,37 @@ public final class TvPlayerActivity extends AppCompatActivity {
         boolean osdVisible = osdBottomChin != null && osdBottomChin.getVisibility() == View.VISIBLE;
         boolean osdFocused = isFocusInsideOsdChin();
 
+        // 菜单键：第一次出下拉（顶部 OSD+下巴），已出时再按收起。
+        // 弹幕开关在下巴按钮里，菜单键不再兼职切弹幕。
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            if (osdVisible) {
+                backConfirmDeadline = 0L;
+                hideOsdImmediately();
+            } else {
+                showOsdBriefly();
+            }
+            return true;
+        }
+        // 返回键两次确认退出：第一次出下拉并提示，窗口内第二次才退出；
+        // 超时未按下拉自动收起（hideOsdRunnable 清确认态），下次重新走第一次。
+        // 下巴聚焦时返回先退焦点收下拉（下方原逻辑），不算退出确认。
+        if (keyCode == KeyEvent.KEYCODE_BACK && !osdFocused) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now < backConfirmDeadline) {
+                backConfirmDeadline = 0L;
+                finish();
+            } else {
+                backConfirmDeadline = now + BACK_CONFIRM_WINDOW_MS;
+                showOsdBriefly();
+                org.bili.rust.ui.M3Feedback.snackbar(this,
+                        "再按一次返回退出播放", Toast.LENGTH_SHORT).show();
+                // 确认窗口到点收下拉回播放态（比常规 OSD 停留短）
+                handler.removeCallbacks(hideOsdRunnable);
+                handler.postDelayed(hideOsdRunnable, BACK_CONFIRM_WINDOW_MS);
+            }
+            return true;
+        }
+
         // Allow D-Pad navigation & click when user is interacting with OSD bottom chin controls
         if (osdVisible && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
                 || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && !osdFocused) {
@@ -1234,7 +1356,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             controller.seekBy(-org.bili.rust.player.TvSeekLogic.TAP_STEP_MS);
             return true;
         }
-        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
             toggleDanmaku();
             return true;
         }
@@ -1243,6 +1365,14 @@ public final class TvPlayerActivity extends AppCompatActivity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            org.bili.rust.ui.ImageLoader.trimMemory();
+        }
     }
 
     @Override

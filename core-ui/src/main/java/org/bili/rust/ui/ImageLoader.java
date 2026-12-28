@@ -81,6 +81,12 @@ public final class ImageLoader {
     private static final AtomicLong cancelledQueued = new AtomicLong();
     private static final AtomicLong prefetchDropped = new AtomicLong();
 
+    /** Low-memory降载：系统 trim 时释放内存图缓存（电视 1.5GB 与桌面共存）。 */
+    public static void trimMemory() {
+        CACHE.evictAll();
+        synchronized (BASE_INDEX) { BASE_INDEX.clear(); }
+    }
+
     public static String statsSnapshot() {
         return "memHit=" + memHits.get() + " diskHit=" + diskHits.get()
                 + " netFetch=" + networkFetches.get() + " netKB=" + networkBytes.get() / 1024

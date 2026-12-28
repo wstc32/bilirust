@@ -3510,6 +3510,17 @@ impl BiliClient {
     ///   via oauth2/info + oauth2/refresh_token, then
     ///   check -> scene -> confirm signed with the android identity.
     pub async fn confirm_qr_login(&self, qr_input: &str) -> Result<String, NetError> {
+        self.confirm_qr_login_env(qr_input, false).await
+    }
+
+    /// `public_env`: user picked 公共环境 on the confirm page (one-day
+    /// validity) vs 安全环境. Only the web qrcode_key path carries an
+    /// env_key; the HD/TV auth_code h5 confirm has no environment
+    /// parameter (device session lifetime decides), so it is ignored
+    /// there and the UI says so.
+    pub async fn confirm_qr_login_env(
+        &self, qr_input: &str, public_env: bool,
+    ) -> Result<String, NetError> {
         let session = self.session.read().await.clone();
         if session.sessdata.is_empty() || session.bili_jct.is_empty() {
             return Err(NetError::Api {
@@ -3537,7 +3548,7 @@ impl BiliClient {
             // Exchange may have rotated cookies; confirm must use the
             // freshest csrf paired with this credential.
             let session = self.session.read().await.clone();
-            match self.web_qr_confirm_signed(&qrcode_key, &session, &token).await {
+            match self.web_qr_confirm_signed(&qrcode_key, &session, &token, public_env).await {
                 Ok(()) => return Ok("已成功授权对方设备登录".to_string()),
                 Err(e) => {
                     let auth_failed = matches!(&e, NetError::Api { code, .. }
@@ -3562,6 +3573,7 @@ impl BiliClient {
 
     async fn web_qr_confirm_signed(
         &self, qrcode_key: &str, session: &AccountSession, access_token: &str,
+        public_env: bool,
     ) -> Result<(), NetError> {
         let id = &ANDROID_IDENTITY;
         let buvid = self.ensure_device_buvid(session).await;
@@ -3598,10 +3610,19 @@ impl BiliClient {
                     transient = t.to_string();
                 }
                 if let Some(list) = data["env_show_list"].as_array() {
+                    // 用户在确认页选的环境决定 env_key：公共 vs 安全，
+                    // 找不到对应项才回退安全/首项，不假装生效。
                     let pick = list.iter().find(|e| {
                         let n = e["name"].as_str().unwrap_or("");
+                        if public_env {
+                            n.contains("公共") || n.to_lowercase().contains("public")
+                        } else {
+                            n.contains("安全") || n.to_lowercase().contains("secure")
+                        }
+                    }).or_else(|| list.iter().find(|e| {
+                        let n = e["name"].as_str().unwrap_or("");
                         n.contains("安全") || n.to_lowercase().contains("secure")
-                    }).or_else(|| list.first());
+                    })).or_else(|| list.first());
                     if let Some(e) = pick {
                         for k in ["env_key", "key", "id", "value"] {
                             if let Some(v) = e[k].as_str() { env_key = v.to_string(); break; }
