@@ -115,7 +115,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(ArticleReaderActivity.this,
+                    M3Feedback.snackbar(ArticleReaderActivity.this,
                             "专栏正文加载失败，已降级为摘要+评论", Toast.LENGTH_SHORT).show();
                 }
             });
@@ -218,6 +218,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ImageLoader.loadCircle(avatar, face);
@@ -350,16 +351,15 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(6), dp(12), dp(4));
 
-        etInput = new EditText(this);
+        etInput = M3Inputs.editText(this);
         etInput.setHint("发一条友善的评论...");
         etInput.setTextSize(13.5f);
         etInput.setMaxLines(4);
         etInput.setMinHeight(dp(42));
         etInput.setPadding(dp(14), dp(9), dp(14), dp(9));
-        etInput.setBackgroundResource(R.drawable.bg_search_pill);
-        etInput.setTextColor(ThemeHelper.textPrimary(this));
+                etInput.setTextColor(ThemeHelper.textPrimary(this));
         etInput.setHintTextColor(ThemeHelper.textSecondary(this));
-        row.addView(etInput, new LinearLayout.LayoutParams(0,
+        row.addView(M3Inputs.wrapComposer(this, etInput), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageView btnEmote = new ImageView(this);
@@ -387,12 +387,12 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         if (sending || id <= 0) return;
         String body = etInput.getText().toString().trim();
         if (body.isEmpty()) {
-            Toast.makeText(this, "写点什么吧", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "写点什么吧", Toast.LENGTH_SHORT).show();
             return;
         }
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
-            Toast.makeText(this, "请先登录后发表评论", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "请先登录后发表评论", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) submit();
             });
@@ -405,7 +405,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
                     @Override public void onSuccess(Boolean data) {
                         sending = false;
                         if (isFinishing() || isDestroyed()) return;
-                        Toast.makeText(ArticleReaderActivity.this, "评论发布成功", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ArticleReaderActivity.this, "评论发布成功", Toast.LENGTH_SHORT).show();
                         etInput.setText("");
                         etInput.setHint("发一条友善的评论...");
                         replyTarget = null;
@@ -414,7 +414,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
                     }
                     @Override public void onError(String message) {
                         sending = false;
-                        Toast.makeText(ArticleReaderActivity.this,
+                        M3Feedback.snackbar(ArticleReaderActivity.this,
                                 "发布失败: " + message, Toast.LENGTH_LONG).show();
                     }
                 });

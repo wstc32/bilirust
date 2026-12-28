@@ -232,7 +232,7 @@ public final class ImageViewerDialog {
     }
 
     private static void saveImage(Context ctx, String url) {
-        Toast.makeText(ctx, "正在保存原图…", Toast.LENGTH_SHORT).show();
+        M3Feedback.snackbar(ctx, "正在保存原图…", Toast.LENGTH_SHORT).show();
         // Save the original file bytes, not a recompressed sampled bitmap.
         ImageLoader.downloadOriginal(url, bytes -> {
             boolean ok = bytes != null && bytes.length > 0 && writeBytesToGallery(ctx, bytes);
@@ -274,7 +274,7 @@ public final class ImageViewerDialog {
 
     private static void toastMain(Context ctx, String msg) {
         new android.os.Handler(android.os.Looper.getMainLooper())
-                .post(() -> Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show());
+                .post(() -> M3Feedback.snackbar(ctx, msg, Toast.LENGTH_SHORT).show());
     }
 
     private static boolean writeToGallery(Context ctx, Bitmap bmp) {

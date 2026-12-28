@@ -110,7 +110,7 @@ public final class QrLoginDialog {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("BiliLogin", currentUrl[0]));
-                    Toast.makeText(ctx, "已复制登录链接", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "已复制登录链接", Toast.LENGTH_SHORT).show();
                 }
             }
         });

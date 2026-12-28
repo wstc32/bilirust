@@ -1,6 +1,7 @@
 package org.bili.rust.phone;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
@@ -72,11 +73,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private org.bili.rust.ui.MineLibraryHelper.HistoryStripAdapter mineHistoryAdapter;
     private TextView btnQrLogin;
     private TextView btnModeToggle;
-    private TextView chipRcmd, chipPopular, chipLive, chipRegion, chipBangumi, chipMovie;
-    private android.widget.LinearLayout chipContainer;
     private View columnTipBar;
-    private final java.util.List<TextView> dynamicRegionChips = new java.util.ArrayList<>();
-    private final java.util.List<Integer> dynamicRegionRids = new java.util.ArrayList<>();
 
     private int currentTab = R.id.nav_home;
     private int homeFilter = 0; // 0=rcmd, 1=popular, 2=live, 3=region
@@ -174,13 +171,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         btnQrLogin = findViewById(R.id.btn_qr_login);
         btnModeToggle = findViewById(R.id.btn_mode_toggle);
-        chipRcmd = findViewById(R.id.chip_rcmd);
-        chipRegion = findViewById(R.id.chip_region);
-        chipBangumi = findViewById(R.id.chip_bangumi);
-        chipMovie = findViewById(R.id.chip_movie);
-        chipPopular = findViewById(R.id.chip_popular);
-        chipLive = findViewById(R.id.chip_live);
-        chipContainer = findViewById(R.id.chip_container);
         columnTipBar = findViewById(R.id.column_tip_bar);
         View btnDismissTip = findViewById(R.id.btn_dismiss_column_tip);
         if (btnDismissTip != null) {
@@ -221,11 +211,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
         dynamicAdapter.setOnUnfollowListener((item, done) ->
                 repo.modifyRelation(item.authorMid, 2, new BiliRepository.Callback<Boolean>() {
                     @Override public void onSuccess(Boolean data) {
-                        Toast.makeText(PhoneMainActivity.this, "已取消关注", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "已取消关注", Toast.LENGTH_SHORT).show();
                         done.run();
                     }
                     @Override public void onError(String message) {
-                        Toast.makeText(PhoneMainActivity.this, "取消关注失败: " + message, Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "取消关注失败: " + message, Toast.LENGTH_SHORT).show();
                     }
                 }));
         dynamicAdapter.setOnTopicListener(keyword -> performSearchOrdered(keyword, lastSearchOrder));
@@ -264,6 +254,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         BottomNavigationView nav = findViewById(R.id.bottom_nav);
         nav.setOnItemSelectedListener(item -> {
             currentTab = item.getItemId();
+            syncNavFillIcons(nav);
             viewingMineSublist = false;
             searchBar.setVisibility(View.GONE);
             updateTabVisibility();
@@ -369,7 +360,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void showColumnPickerDialog(String tabKey, String tabLabel) {
         if (tabKey != null && tabKey.endsWith("_dynamic")) {
-            Toast.makeText(this, "关注动态为图文单列流", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "关注动态为图文单列流", Toast.LENGTH_SHORT).show();
             return;
         }
         UiPrefs prefs = UiPrefs.get(this);
@@ -385,7 +376,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     applyResponsiveFeedLayout(cachedVideos);
                     String msg = which == 0 ? tabLabel + "已恢复自动适配"
                             : tabLabel + "已设为 " + applied + " 列";
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, msg, Toast.LENGTH_SHORT).show();
                 });
     }
 
@@ -425,15 +416,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         android.widget.TextView hint = findViewById(R.id.tv_search_hint);
         if (hint != null) hint.setTextSize(13.5f * scale);
-        int chipPad = Math.round(13 * scale * density);
-        for (int id : new int[]{R.id.chip_live, R.id.chip_rcmd, R.id.chip_popular,
-                R.id.chip_region, R.id.chip_bangumi, R.id.chip_movie}) {
-            android.widget.TextView chip = findViewById(id);
-            if (chip == null) continue;
-            chip.setTextSize(15f * scale);
-            chip.setPadding(chipPad, 0, chipPad, 0);
-            chip.setMinHeight(Math.round(40 * density));
-        }
+        // Home TabLayout is scrollable: tabs stay full-size and reachable
+        // in crowded widths instead of shrinking below readability.
         View refresh = findViewById(R.id.chip_refresh);
         if (refresh != null) {
             android.view.ViewGroup.LayoutParams lp = refresh.getLayoutParams();
@@ -616,7 +600,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
             updateModeToggleUi();
-            Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
             reloadCurrentTab();
         });
         findViewById(R.id.btn_top_search).setOnClickListener(v ->
@@ -657,7 +641,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         View drawerCast = findViewById(R.id.drawer_cast);
         if (drawerCast != null) drawerCast.setOnClickListener(v -> {
             drawerLayout.closeDrawers();
-            Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show();
         });
         View drawerQuality = findViewById(R.id.drawer_quality);
         if (drawerQuality != null) drawerQuality.setOnClickListener(v -> {
@@ -676,7 +660,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             repo.setIncognito(next);
             updateModeToggleUi();
             refreshDrawerAccount();
-            Toast.makeText(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
+            org.bili.rust.ui.M3Feedback.snackbar(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
                     Toast.LENGTH_SHORT).show();
             reloadCurrentTab();
         });
@@ -732,111 +716,157 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
     }
 
+    // Home tabs in swipe order: 直播 / 推荐 / 热门 / 分区 / 番剧 / 影视 / 自定义分区…
+    private static final class HomeTab {
+        final String label; final int filter; final int rid;
+        final String gridKey; final String gridLabel; final boolean picker;
+        HomeTab(String label, int filter, int rid, String gridKey, String gridLabel, boolean picker) {
+            this.label = label; this.filter = filter; this.rid = rid;
+            this.gridKey = gridKey; this.gridLabel = gridLabel; this.picker = picker;
+        }
+    }
+    private final java.util.List<HomeTab> homeTabs = new java.util.ArrayList<>();
+    private com.google.android.material.tabs.TabLayout homeTabLayout;
+    private boolean suppressHomeTabCallback = false;
+
+    /** Selected bottom-nav item uses the Material Symbols Fill variant. */
+    private void syncNavFillIcons(com.google.android.material.bottomnavigation.BottomNavigationView nav) {
+        int[][] icons = {
+                {R.id.nav_home, org.bili.rust.ui.R.drawable.ic_bili_home,
+                        org.bili.rust.ui.R.drawable.ic_bili_home_fill},
+                {R.id.nav_dynamic, org.bili.rust.ui.R.drawable.ic_bili_dynamic,
+                        org.bili.rust.ui.R.drawable.ic_bili_dynamic_fill},
+                {R.id.nav_live, org.bili.rust.ui.R.drawable.ic_bili_live,
+                        org.bili.rust.ui.R.drawable.ic_bili_live_fill},
+                {R.id.nav_mine, org.bili.rust.ui.R.drawable.ic_bili_person,
+                        org.bili.rust.ui.R.drawable.ic_bili_person_fill}};
+        for (int[] row : icons) {
+            android.view.MenuItem item = nav.getMenu().findItem(row[0]);
+            if (item != null) item.setIcon(currentTab == row[0] ? row[2] : row[1]);
+        }
+    }
+
     private void setupChips() {
-        chipRcmd.setOnClickListener(v -> { viewingSearch = false; homeFilter = 0; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
-        chipPopular.setOnClickListener(v -> { viewingSearch = false; homeFilter = 1; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
-        chipLive.setOnClickListener(v -> { viewingSearch = false; homeFilter = 2; selectedRegionRid = 0; styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab(); });
-        bindLongPressColumnPicker(chipRcmd, "phone_home", "首页推荐");
-        bindLongPressColumnPicker(chipPopular, "phone_popular", "热门");
-        bindLongPressColumnPicker(chipLive, "phone_live", "直播");
-        if (chipRegion != null) chipRegion.setOnClickListener(v ->
+        homeTabLayout = findViewById(R.id.home_tabs);
+        if (homeTabLayout != null) {
+            homeTabLayout.addOnTabSelectedListener(
+                    new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
+                @Override public void onTabSelected(
+                        com.google.android.material.tabs.TabLayout.Tab tab) {
+                    if (suppressHomeTabCallback) return;
+                    int idx = tab.getPosition();
+                    if (idx < 0 || idx >= homeTabs.size()) return;
+                    HomeTab t = homeTabs.get(idx);
+                    if (t.picker) {
+                        // 分区 tab opens the region picker; selection stays
+                        // on the current tab until a region is chosen.
+                        styleChips();
+                        org.bili.rust.ui.BiliRegions.showPickerDialog(
+                                PhoneMainActivity.this, () -> {
+                                    rebuildChips();
+                                    reloadCurrentTab();
+                                });
+                        return;
+                    }
+                    applyHomeTab(t);
+                }
+                @Override public void onTabUnselected(
+                        com.google.android.material.tabs.TabLayout.Tab tab) {}
+                @Override public void onTabReselected(
+                        com.google.android.material.tabs.TabLayout.Tab tab) {
+                    if (suppressHomeTabCallback) return;
+                    int idx = tab.getPosition();
+                    if (idx >= 0 && idx < homeTabs.size() && homeTabs.get(idx).picker) {
+                        org.bili.rust.ui.BiliRegions.showPickerDialog(
+                                PhoneMainActivity.this, () -> {
+                                    rebuildChips();
+                                    reloadCurrentTab();
+                                });
+                    }
+                }
+            });
+        }
+        View manage = findViewById(R.id.chip_manage);
+        if (manage != null) manage.setOnClickListener(v ->
                 org.bili.rust.ui.BiliRegions.showPickerDialog(this, () -> {
                     rebuildChips();
                     reloadCurrentTab();
                 }));
-        if (chipBangumi != null) chipBangumi.setOnClickListener(v -> {
-            viewingSearch = false; homeFilter = 3; selectedRegionRid = 13; regionPage = 1;
-            styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab();
-        });
-        if (chipMovie != null) chipMovie.setOnClickListener(v -> {
-            viewingSearch = false; homeFilter = 3; selectedRegionRid = 181; regionPage = 1;
-            styleChips(); applyResponsiveFeedLayout(cachedVideos); updateTabVisibility(); reloadCurrentTab();
-        });
         findViewById(R.id.chip_refresh).setOnClickListener(v -> advanceAndReload());
         rebuildChips();
     }
 
-    private void rebuildChips() {
-        if (chipContainer == null) return;
-        float d = getResources().getDisplayMetrics().density;
-        View refreshBtn = findViewById(R.id.chip_refresh);
-        // Remove previously injected dynamic region chips & manage button
-        for (int i = chipContainer.getChildCount() - 1; i >= 0; i--) {
-            View child = chipContainer.getChildAt(i);
-            if ("dyn_region".equals(child.getTag())) {
-                chipContainer.removeViewAt(i);
+    private void applyHomeTab(HomeTab t) {
+        viewingSearch = false;
+        homeFilter = t.filter;
+        selectedRegionRid = t.rid;
+        if (t.filter == 3) regionPage = 1;
+        styleChips();
+        applyResponsiveFeedLayout(cachedVideos);
+        updateTabVisibility();
+        reloadCurrentTab();
+    }
+
+    private int currentHomeTabIndex() {
+        for (int i = 0; i < homeTabs.size(); i++) {
+            HomeTab t = homeTabs.get(i);
+            if (t.picker) continue;
+            if (t.filter == homeFilter && t.rid == selectedRegionRid) return i;
+        }
+        // Custom region not in the strip: the 分区 tab represents it.
+        if (homeFilter == 3) {
+            for (int i = 0; i < homeTabs.size(); i++) {
+                if (homeTabs.get(i).picker) return i;
             }
         }
-        dynamicRegionChips.clear();
-        dynamicRegionRids.clear();
+        return 1; // 推荐
+    }
 
-        int insertIdx = refreshBtn != null ? chipContainer.indexOfChild(refreshBtn) : chipContainer.getChildCount();
-        if (insertIdx < 0) insertIdx = chipContainer.getChildCount();
-
-        boolean selectedStillExists = (homeFilter != 3);
-        java.util.List<org.bili.rust.ui.BiliRegions.Region> regions = org.bili.rust.ui.BiliRegions.getEnabledRegions(this);
-        for (org.bili.rust.ui.BiliRegions.Region r : regions) {
+    private void rebuildChips() {
+        if (homeTabLayout == null) return;
+        homeTabs.clear();
+        homeTabs.add(new HomeTab("直播", 2, 0, "phone_live", "直播", false));
+        homeTabs.add(new HomeTab("推荐", 0, 0, "phone_home", "首页推荐", false));
+        homeTabs.add(new HomeTab("热门", 1, 0, "phone_popular", "热门", false));
+        homeTabs.add(new HomeTab("分区", 3, 0, "phone_home", "分区", true));
+        homeTabs.add(new HomeTab("番剧", 3, 13, "phone_home", "番剧分区", false));
+        homeTabs.add(new HomeTab("影视", 3, 181, "phone_home", "影视分区", false));
+        boolean selectedStillExists = homeFilter != 3
+                || selectedRegionRid == 13 || selectedRegionRid == 181;
+        for (org.bili.rust.ui.BiliRegions.Region r
+                : org.bili.rust.ui.BiliRegions.getEnabledRegions(this)) {
             if (homeFilter == 3 && selectedRegionRid == r.rid) selectedStillExists = true;
-            TextView tv = new TextView(this);
-            tv.setTag("dyn_region");
-            tv.setText(r.name);
-            tv.setGravity(android.view.Gravity.CENTER);
-            tv.setTextSize(14f);
-            tv.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
-            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, (int) (40 * d));
-            lp.setMarginStart((int) (4 * d));
-            tv.setOnClickListener(v -> {
-                viewingSearch = false;
-                homeFilter = 3;
-                selectedRegionRid = r.rid;
-                regionPage = 1;
-                styleChips();
-                applyResponsiveFeedLayout(cachedVideos);
-                updateTabVisibility();
-                reloadCurrentTab();
-            });
-            bindLongPressColumnPicker(tv, "phone_home", r.name + "分区");
-            chipContainer.addView(tv, insertIdx++, lp);
-            dynamicRegionChips.add(tv);
-            dynamicRegionRids.add(r.rid);
+            homeTabs.add(new HomeTab(r.name, 3, r.rid, "phone_home", r.name + "分区", false));
         }
-
-        // Compact "+ 分区" customization chip
-        TextView btnManage = new TextView(this);
-        btnManage.setTag("dyn_region");
-        btnManage.setText("+ 分区");
-        btnManage.setGravity(android.view.Gravity.CENTER);
-        btnManage.setTextSize(12f);
-        btnManage.setTextColor(0xFFD81B60);
-        btnManage.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
-        btnManage.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
-        android.widget.LinearLayout.LayoutParams mlp = new android.widget.LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
-        mlp.setMarginStart((int) (8 * d));
-        btnManage.setOnClickListener(v -> org.bili.rust.ui.BiliRegions.showPickerDialog(this, () -> {
-            rebuildChips();
-            reloadCurrentTab();
-        }));
-        chipContainer.addView(btnManage, insertIdx, mlp);
-
         if (!selectedStillExists) {
             homeFilter = 0;
             selectedRegionRid = 0;
         }
+        suppressHomeTabCallback = true;
+        homeTabLayout.removeAllTabs();
+        for (HomeTab t : homeTabs) {
+            homeTabLayout.addTab(homeTabLayout.newTab().setText(t.label), false);
+        }
+        suppressHomeTabCallback = false;
+        for (int i = 0; i < homeTabs.size(); i++) {
+            com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(i);
+            if (tab != null && tab.view != null) {
+                HomeTab t = homeTabs.get(i);
+                bindLongPressColumnPicker(tab.view, t.gridKey, t.gridLabel);
+            }
+        }
         styleChips();
     }
 
+    /** Sync TabLayout selection/indicator to homeFilter without reloading. */
     private void styleChips() {
-        styleChip(chipRcmd, homeFilter == 0);
-        styleChip(chipPopular, homeFilter == 1);
-        styleChip(chipLive, homeFilter == 2);
-        styleChip(chipBangumi, homeFilter == 3 && selectedRegionRid == 13);
-        styleChip(chipMovie, homeFilter == 3 && selectedRegionRid == 181);
-        styleChip(chipRegion, homeFilter == 3 && selectedRegionRid != 13 && selectedRegionRid != 181);
-        for (int i = 0; i < dynamicRegionChips.size(); i++) {
-            styleChip(dynamicRegionChips.get(i), homeFilter == 3 && dynamicRegionRids.get(i) == selectedRegionRid);
-        }
+        if (homeTabLayout == null || homeTabs.isEmpty()) return;
+        int idx = currentHomeTabIndex();
+        com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(idx);
+        if (tab == null) return;
+        suppressHomeTabCallback = true;
+        tab.select();
+        suppressHomeTabCallback = false;
     }
 
     private void updateColumnTipUi() {
@@ -845,13 +875,150 @@ public final class PhoneMainActivity extends AppCompatActivity {
         columnTipBar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
-    private void styleChip(TextView tv, boolean selected) {
-        if (tv == null) return;
-        // Official underline tab style.
-        tv.setBackgroundResource(selected ? org.bili.rust.ui.R.drawable.bg_tab_underline : 0);
-        tv.setTextColor(selected ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
-        tv.setTypeface(null, selected ? android.graphics.Typeface.BOLD
-                : android.graphics.Typeface.NORMAL);
+    // ---- Home tab swipe: follow-hand paging between tabs ----
+    private float homeSwipeDownX, homeSwipeDownY;
+    private int homeSwipeClaim = 0; // 0 none, 1 horizontal, 2 vertical
+    private android.view.VelocityTracker homeSwipeVelocity;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        boolean eligible = currentTab == R.id.nav_home && !viewingSearch
+                && !viewingMineSublist && chipStrip != null
+                && chipStrip.getVisibility() == View.VISIBLE
+                && (drawerLayout == null || !drawerLayout.isDrawerOpen(
+                        androidx.core.view.GravityCompat.START));
+        if (!eligible) return super.dispatchTouchEvent(ev);
+        float d = getResources().getDisplayMetrics().density;
+        int width = getWindow().getDecorView().getWidth();
+        switch (ev.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN: {
+                homeSwipeDownX = ev.getX();
+                homeSwipeDownY = ev.getY();
+                homeSwipeClaim = 0;
+                if (org.bili.rust.ui.SwipeNavLogic.startsInEdgeZone(
+                        ev.getX(), width, 24f * d)) {
+                    // System back-gesture zone: never claim, no double-fire.
+                    homeSwipeClaim = 2;
+                }
+                if (homeSwipeVelocity != null) homeSwipeVelocity.recycle();
+                homeSwipeVelocity = android.view.VelocityTracker.obtain();
+                homeSwipeVelocity.addMovement(ev);
+                break;
+            }
+            case android.view.MotionEvent.ACTION_MOVE: {
+                if (homeSwipeVelocity != null) homeSwipeVelocity.addMovement(ev);
+                if (homeSwipeClaim == 2) break;
+                float dx = ev.getX() - homeSwipeDownX;
+                float dy = ev.getY() - homeSwipeDownY;
+                if (homeSwipeClaim == 0) {
+                    org.bili.rust.ui.SwipeNavLogic.Claim c =
+                            org.bili.rust.ui.SwipeNavLogic.claim(dx, dy, 18f * d);
+                    if (c == org.bili.rust.ui.SwipeNavLogic.Claim.VERTICAL) {
+                        homeSwipeClaim = 2;
+                        break;
+                    }
+                    if (c != org.bili.rust.ui.SwipeNavLogic.Claim.HORIZONTAL) break;
+                    homeSwipeClaim = 1;
+                    if (swipeRefresh != null) {
+                        swipeRefresh.requestDisallowInterceptTouchEvent(true);
+                    }
+                    // Cancel the child's pressed state cleanly.
+                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                int idx = currentHomeTabIndex();
+                float offset = org.bili.rust.ui.SwipeNavLogic.tabFollowOffset(
+                        dx, idx, homeTabs.size());
+                if (swipeRefresh != null) swipeRefresh.setTranslationX(offset);
+                if (homeTabLayout != null) {
+                    float pos = org.bili.rust.ui.SwipeNavLogic.indicatorPosition(
+                            dx, width, idx, homeTabs.size());
+                    int base = (int) Math.floor(pos);
+                    homeTabLayout.setScrollPosition(base, pos - base, true);
+                }
+                return true;
+            }
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL: {
+                if (homeSwipeClaim == 1) {
+                    float dx = ev.getX() - homeSwipeDownX;
+                    float vx = 0f;
+                    if (homeSwipeVelocity != null) {
+                        homeSwipeVelocity.addMovement(ev);
+                        homeSwipeVelocity.computeCurrentVelocity(1000);
+                        vx = homeSwipeVelocity.getXVelocity();
+                    }
+                    int idx = currentHomeTabIndex();
+                    int target = ev.getActionMasked()
+                            == android.view.MotionEvent.ACTION_CANCEL ? -1
+                            : org.bili.rust.ui.SwipeNavLogic.tabCommitTarget(
+                                    dx, vx, width, idx, homeTabs.size());
+                    finishHomeSwipe(target, dx);
+                    homeSwipeClaim = 0;
+                    if (homeSwipeVelocity != null) {
+                        homeSwipeVelocity.recycle();
+                        homeSwipeVelocity = null;
+                    }
+                    return true;
+                }
+                homeSwipeClaim = 0;
+                if (homeSwipeVelocity != null) {
+                    homeSwipeVelocity.recycle();
+                    homeSwipeVelocity = null;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void finishHomeSwipe(int target, float dx) {
+        View feed = swipeRefresh;
+        if (target < 0 || target >= homeTabs.size()) {
+            // Snap back; indicator returns with the feed.
+            styleChips();
+            if (feed != null) feed.animate().translationX(0f).setDuration(220).start();
+            return;
+        }
+        HomeTab t = homeTabs.get(target);
+        int width = getWindow().getDecorView().getWidth();
+        float outX = dx < 0 ? -width : width;
+        if (feed == null) {
+            if (t.picker) selectHomeTabForSwipe(target);
+            else applyHomeTab(t);
+            return;
+        }
+        feed.animate().translationX(outX).setDuration(180)
+                .withEndAction(() -> {
+                    if (t.picker) {
+                        // Landing on 分区 by swipe loads the first enabled
+                        // custom region (tap still opens the picker).
+                        HomeTab land = firstRegionTab();
+                        if (land != null) applyHomeTab(land);
+                        else styleChips();
+                    } else {
+                        applyHomeTab(t);
+                    }
+                    feed.setTranslationX(-outX * 0.35f);
+                    feed.animate().translationX(0f).setDuration(220).start();
+                }).start();
+    }
+
+    private HomeTab firstRegionTab() {
+        for (HomeTab t : homeTabs) {
+            if (!t.picker && t.filter == 3 && t.rid != 13 && t.rid != 181) return t;
+        }
+        return null;
+    }
+
+    private void selectHomeTabForSwipe(int target) {
+        HomeTab land = firstRegionTab();
+        if (land != null) applyHomeTab(land);
+        else styleChips();
     }
 
     private void setupMinePanel() {
@@ -866,7 +1033,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
         View mineCast = findViewById(R.id.btn_mine_cast);
         if (mineCast != null) mineCast.setOnClickListener(v ->
-                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+                org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
         View mineScan = findViewById(R.id.btn_mine_scan);
         if (mineScan != null) mineScan.setOnClickListener(v ->
                 org.bili.rust.ui.ScanQrActivity.launch(this));
@@ -881,7 +1048,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     ? ThemeHelper.MODE_DAYLIGHT : ThemeHelper.MODE_NIGHT;
             prefs.setThemeMode(next);
             ThemeHelper.applyMode(next);
-            Toast.makeText(this, next == ThemeHelper.MODE_NIGHT
+            org.bili.rust.ui.M3Feedback.snackbar(this, next == ThemeHelper.MODE_NIGHT
                     ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
         });
         View mineEdit = findViewById(R.id.btn_mine_edit);
@@ -890,14 +1057,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
         findViewById(R.id.btn_open_settings).setOnClickListener(v ->
                 SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
         findViewById(R.id.btn_logout).setOnClickListener(v -> {
-            new AlertDialog.Builder(this)
+            new MaterialAlertDialogBuilder(this)
                     .setTitle("退出登录")
                     .setMessage("确定要退出当前账号吗？")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("确定退出", (di, w) -> {
                         repo.clearSession();
                         refreshAccountUi();
-                        Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已退出登录", Toast.LENGTH_SHORT).show();
                     }).show();
         });
         findViewById(R.id.btn_history).setOnClickListener(v -> {
@@ -1068,7 +1235,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void openMineSublist(String title, Runnable loader) {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeToggleUi();
@@ -1095,7 +1262,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void loadFavFoldersAndOpen() {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先登录后查看我的收藏", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录后查看我的收藏", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeToggleUi();
@@ -1108,14 +1275,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
             public void onSuccess(List<BiliModels.FavFolder> folders) {
                 if (isFinishing() || isDestroyed()) return;
                 if (folders == null || folders.isEmpty()) {
-                    Toast.makeText(PhoneMainActivity.this, "暂无收藏夹", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "暂无收藏夹", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String[] names = new String[folders.size()];
                 for (int i = 0; i < folders.size(); i++) {
                     names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
                 }
-                new AlertDialog.Builder(PhoneMainActivity.this)
+                new MaterialAlertDialogBuilder(PhoneMainActivity.this)
                         .setTitle("选择收藏夹")
                         .setItems(names, (d, which) -> {
                             BiliModels.FavFolder f = folders.get(which);
@@ -1126,7 +1293,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             @Override
             public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(PhoneMainActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -1331,7 +1498,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
                 AuthHubDialog.showPhoneAuth(this, s -> {
                     refreshAccountUi();
                     updateModeToggleUi();
@@ -1353,13 +1520,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     dynamicAdapter.setUpList(data.upList, data.liveUpCount);
                     dynamicAdapter.setItems(data.dynamics);
                     if (data.dynamics.isEmpty()) {
-                        Toast.makeText(PhoneMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
                     }
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(PhoneMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
         } else if (currentTab == R.id.nav_live) {
@@ -1503,7 +1670,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         };
     }
@@ -1518,7 +1685,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         };
     }
@@ -1571,7 +1738,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             };
 
@@ -1585,7 +1752,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             };
 

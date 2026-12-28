@@ -1,6 +1,7 @@
 package org.bili.rust.tablet;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
@@ -195,11 +196,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         dynamicAdapter.setOnUnfollowListener((item, done) ->
                 repo.modifyRelation(item.authorMid, 2, new BiliRepository.Callback<Boolean>() {
                     @Override public void onSuccess(Boolean data) {
-                        Toast.makeText(TabletMainActivity.this, "已取消关注", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "已取消关注", Toast.LENGTH_SHORT).show();
                         done.run();
                     }
                     @Override public void onError(String message) {
-                        Toast.makeText(TabletMainActivity.this, "取消关注失败: " + message, Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "取消关注失败: " + message, Toast.LENGTH_SHORT).show();
                     }
                 }));
         dynamicAdapter.setOnTopicListener(keyword -> performSearchOrdered(keyword, lastSearchOrder));
@@ -245,7 +246,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
             updateModeUi();
-            Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）", Toast.LENGTH_SHORT).show();
             reloadCurrent();
         });
         // HD sidebar rows + top bell.
@@ -274,7 +275,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (sideFav != null) sideFav.setOnClickListener(v -> openFavorites());
         View sideCast = findViewById(R.id.side_cast);
         if (sideCast != null) sideCast.setOnClickListener(v ->
-                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+                org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
         View sideQuality = findViewById(R.id.side_quality);
         if (sideQuality != null) sideQuality.setOnClickListener(v ->
                 org.bili.rust.ui.SettingsActivity.launch(this,
@@ -291,7 +292,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
             updateModeUi();
-            Toast.makeText(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
+            org.bili.rust.ui.M3Feedback.snackbar(this, next ? "已开启无痕浏览" : "已关闭无痕浏览",
                     Toast.LENGTH_SHORT).show();
             reloadCurrent();
         });
@@ -304,7 +305,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
         View tabletMineCast = findViewById(R.id.btn_tablet_mine_cast);
         if (tabletMineCast != null) tabletMineCast.setOnClickListener(v ->
-                Toast.makeText(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+                org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
         View tabletMineTheme = findViewById(R.id.btn_tablet_mine_theme);
         if (tabletMineTheme != null) tabletMineTheme.setOnClickListener(v ->
                 org.bili.rust.ui.SettingsActivity.launch(this,
@@ -316,7 +317,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                     ? ThemeHelper.MODE_DAYLIGHT : ThemeHelper.MODE_NIGHT;
             prefs.setThemeMode(next);
             ThemeHelper.applyMode(next);
-            Toast.makeText(this, next == ThemeHelper.MODE_NIGHT
+            org.bili.rust.ui.M3Feedback.snackbar(this, next == ThemeHelper.MODE_NIGHT
                     ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
         });
         View tabletSpace = findViewById(R.id.btn_tablet_space);
@@ -360,14 +361,14 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (btnTabletRelations != null) btnTabletRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
             View btnTabletLogout = findViewById(R.id.btn_tablet_logout);
             if (btnTabletLogout != null) btnTabletLogout.setOnClickListener(v ->
-                    new android.app.AlertDialog.Builder(this)
+                    new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                             .setTitle("退出登录")
                             .setMessage("确定要退出当前账号吗？")
                             .setNegativeButton("取消", null)
                             .setPositiveButton("确定退出", (di, w) -> {
                                 repo.clearSession();
                                 refreshAccountUi();
-                                Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
+                                org.bili.rust.ui.M3Feedback.snackbar(this, "已退出登录", Toast.LENGTH_SHORT).show();
                             }).show());
         }
 
@@ -386,6 +387,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         rail.setOnItemReselectedListener(item -> advanceAndReload());
         rail.setOnItemSelectedListener(item -> {
             currentTab = item.getItemId();
+            syncRailFillIcons(rail);
             viewingMineSublist = false;
             updateVisibility();
             applyGridColumns();
@@ -577,6 +579,23 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
     }
 
+    /** Selected rail item uses the Material Symbols Fill variant. */
+    private void syncRailFillIcons(com.google.android.material.navigationrail.NavigationRailView rail) {
+        int[][] icons = {
+                {R.id.rail_home, org.bili.rust.ui.R.drawable.ic_bili_home,
+                        org.bili.rust.ui.R.drawable.ic_bili_home_fill},
+                {R.id.rail_dynamic, org.bili.rust.ui.R.drawable.ic_bili_dynamic,
+                        org.bili.rust.ui.R.drawable.ic_bili_dynamic_fill},
+                {R.id.rail_live, org.bili.rust.ui.R.drawable.ic_bili_live,
+                        org.bili.rust.ui.R.drawable.ic_bili_live_fill},
+                {R.id.rail_mine, org.bili.rust.ui.R.drawable.ic_bili_person,
+                        org.bili.rust.ui.R.drawable.ic_bili_person_fill}};
+        for (int[] row : icons) {
+            android.view.MenuItem item = rail.getMenu().findItem(row[0]);
+            if (item != null) item.setIcon(currentTab == row[0] ? row[2] : row[1]);
+        }
+    }
+
     private void rebuildTabletRegions() {
         if (tabletRegionContainer == null) return;
         tabletRegionContainer.removeAllViews();
@@ -592,30 +611,21 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
         if (!foundSelected) selectedRegionRid = 0;
 
+        String[] regionLabels = new String[all.size()];
+        int checkedRegion = 0;
         for (int i = 0; i < all.size(); i++) {
-            org.bili.rust.ui.BiliRegions.Region r = all.get(i);
-            boolean sel = (r.rid == selectedRegionRid);
-            TextView tv = new TextView(this);
-            tv.setText(r.name);
-            tv.setGravity(android.view.Gravity.CENTER);
-            tv.setTextSize(12.5f);
-            tv.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            tv.setBackgroundResource(sel ? org.bili.rust.ui.R.drawable.bg_chip_selected : org.bili.rust.ui.R.drawable.bg_chip_unselected);
-            tv.setTextColor(sel ? ThemeHelper.ctaText(this) : ThemeHelper.textPrimary(this));
-            tv.setPadding((int) (14 * d), 0, (int) (14 * d), 0);
-            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (32 * d));
-            if (i > 0) lp.setMarginStart((int) (8 * d));
-            tv.setOnClickListener(v -> {
-                viewingSearch = false;
-                viewingMineSublist = false;
-                selectedRegionRid = r.rid;
-                regionPage = 1;
-                rebuildTabletRegions();
-                reloadCurrent();
-            });
-            tabletRegionContainer.addView(tv, lp);
+            regionLabels[i] = all.get(i).name;
+            if (all.get(i).rid == selectedRegionRid) checkedRegion = i;
         }
+        tabletRegionContainer.addView(org.bili.rust.ui.M3Chips.choiceGroup(
+                this, regionLabels, checkedRegion, idx -> {
+                    viewingSearch = false;
+                    viewingMineSublist = false;
+                    selectedRegionRid = all.get(idx).rid;
+                    regionPage = 1;
+                    rebuildTabletRegions();
+                    reloadCurrent();
+                }));
 
         TextView btnManage = new TextView(this);
         btnManage.setText("+ 分区");
@@ -661,7 +671,7 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void showColumnPickerDialog(String tabKey, String tabLabel) {
         if (tabKey != null && tabKey.endsWith("_dynamic")) {
-            Toast.makeText(this, "动态为图文单列流", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "动态为图文单列流", Toast.LENGTH_SHORT).show();
             return;
         }
         UiPrefs prefs = UiPrefs.get(this);
@@ -674,7 +684,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                     applyGridColumns();
                     String msg = which == 0 ? tabLabel + "已恢复自动适配"
                             : tabLabel + "已设为 " + applied + " 列";
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, msg, Toast.LENGTH_SHORT).show();
                 });
     }
 
@@ -849,7 +859,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void openMineSublist(String title, Runnable loader) {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录后查看" + title, Toast.LENGTH_SHORT).show();
             AuthHubDialog.showTabletAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeUi();
@@ -872,7 +882,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void openFavorites() {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先登录后查看收藏夹", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录后查看收藏夹", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showTabletAuth(this, ns -> {
                 refreshAccountUi();
                 updateModeUi();
@@ -887,14 +897,14 @@ public final class TabletMainActivity extends AppCompatActivity {
                 if (folders == null || folders.isEmpty()) return;
                 String[] names = new String[folders.size()];
                 for (int i = 0; i < folders.size(); i++) names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
-                new AlertDialog.Builder(TabletMainActivity.this).setTitle("选择收藏夹").setItems(names, (d, which) -> {
+                new MaterialAlertDialogBuilder(TabletMainActivity.this).setTitle("选择收藏夹").setItems(names, (d, which) -> {
                     BiliModels.FavFolder f = folders.get(which);
                     openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 24, videoCallback));
                 }).show();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TabletMainActivity.this, message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -992,7 +1002,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
                 AuthHubDialog.showTabletAuth(this, s -> {
                     refreshAccountUi();
                     updateModeUi();
@@ -1012,13 +1022,13 @@ public final class TabletMainActivity extends AppCompatActivity {
                     dynamicAdapter.setUpList(data.upList, data.liveUpCount);
                     dynamicAdapter.setItems(data.dynamics);
                     if (data.dynamics.isEmpty()) {
-                        Toast.makeText(TabletMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
                     }
                 }
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(TabletMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "动态加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
         } else if (currentTab == R.id.rail_live) {
@@ -1142,7 +1152,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         };
     }
@@ -1157,7 +1167,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                Toast.makeText(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         };
     }
@@ -1204,7 +1214,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             };
 
@@ -1218,7 +1228,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed()) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                    Toast.makeText(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "直播加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             };
 

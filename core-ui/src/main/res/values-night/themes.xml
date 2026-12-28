@@ -1,14 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- M3 design tokens, single source for phone / tablet / TV (core-ui).
+     colorScheme: brand pink #FB7299 (bili_pink_brand) drives secondary /
+     tertiary / containers / indicator; colorPrimary keeps the AA-contrast
+     bili_pink (#D81B60 light, #FF7AA3 night) so filled buttons and selected
+     text stay readable on white - visibility is not traded for brand exactness.
+     typography + shape: TextAppearance.Bili.* / ShapeAppearance.Bili.* in
+     styles.xml, referenced here once and inherited by all three form factors. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.BiliRust" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- colorScheme -->
         <item name="colorPrimary">@color/bili_pink</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">@color/bili_pink_translucent</item>
         <item name="colorOnPrimaryContainer">@color/bili_pink</item>
-        <item name="colorSecondary">@color/bili_pink</item>
+        <item name="colorSecondary">@color/bili_pink_brand</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">@color/bili_pink_translucent</item>
+        <item name="colorOnSecondaryContainer">@color/bili_pink</item>
+        <item name="colorTertiary">@color/bili_pink_brand</item>
+        <item name="colorOnTertiary">#FFFFFF</item>
         <item name="colorSurface">@color/yt_surface_root</item>
         <item name="colorOnSurface">@color/cinema_text_primary</item>
+        <item name="colorSurfaceVariant">@color/cinema_surface_2</item>
         <item name="colorOnSurfaceVariant">@color/cinema_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/cinema_surface_1</item>
+        <item name="colorSurfaceContainerLow">@color/cinema_surface_1</item>
+        <item name="colorSurfaceContainer">@color/cinema_surface_2</item>
+        <item name="colorSurfaceContainerHigh">@color/cinema_surface_3</item>
+        <item name="colorSurfaceContainerHighest">@color/cinema_surface_3</item>
+        <item name="colorOutline">@color/cinema_divider</item>
+        <item name="colorOutlineVariant">@color/cinema_divider</item>
+        <item name="colorError">@color/bili_danger</item>
+        <item name="colorOnError">#FFFFFF</item>
+        <!-- typography -->
+        <item name="textAppearanceDisplayLarge">@style/TextAppearance.Bili.DisplayLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.Bili.HeadlineMedium</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Bili.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Bili.TitleMedium</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Bili.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Bili.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Bili.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Bili.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Bili.LabelMedium</item>
+        <!-- shape (brand rounded: larger than M3 defaults) -->
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Bili.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Bili.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Bili.Large</item>
+        <!-- standard components inherit the tokens above -->
+        <item name="chipStyle">@style/Widget.Bili.Chip</item>
+        <item name="tabStyle">@style/Widget.Bili.Tab</item>
+        <item name="sliderStyle">@style/Widget.Bili.Slider</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Bili.BottomSheet</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Bili.AlertDialog</item>
+        <item name="snackbarStyle">@style/Widget.Bili.Snackbar</item>
         <item name="android:windowBackground">@color/yt_surface_root</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

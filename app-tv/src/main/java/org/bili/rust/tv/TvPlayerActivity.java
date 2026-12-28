@@ -66,7 +66,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private boolean lastCastPlayingState = false;
     private boolean pollingCast = true;
     private org.bili.rust.ui.ReplyPager tvReplyPager;
-    private android.app.AlertDialog tvCommentsDialog;
+    private androidx.appcompat.app.AlertDialog tvCommentsDialog;
     private long currentReplyTotal = 0;
 
     private final Runnable hideOsdRunnable = () -> {
@@ -142,7 +142,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 targetMs -> {
                     if (controller != null) {
                         controller.seekTo(targetMs);
-                        Toast.makeText(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
                     }
                 },
                 target -> {
@@ -202,12 +202,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
             @Override
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "已自动跳过推广片段", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "已自动跳过推广片段", Toast.LENGTH_SHORT).show();
             }
             @Override
             public void onPlaybackError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, message, Toast.LENGTH_LONG).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, message, Toast.LENGTH_LONG).show();
             }
             @Override
             public void onPositionTick(long posMs, long durationMs, boolean isPlaying) {
@@ -346,7 +346,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
         if (liveDanmakuClient == null) liveDanmakuClient = new org.bili.rust.ui.LiveDanmakuClient();
@@ -355,7 +355,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             for (BiliModels.LiveDanmakuMsg m : list) {
                 if (m == null || m.text == null || m.text.isEmpty()) continue;
                 String display = (m.uname != null && !m.uname.isEmpty()) ? (m.uname + ": " + m.text) : m.text;
-                danmakuView.addLocalDanmaku(display, 1, 0xFFFFFF);
+                danmakuView.addLiveDanmaku(display);
             }
         });
     }
@@ -406,7 +406,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "详情失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -421,7 +421,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             labels[i] = "P" + p.page + "  " + (p.part != null && !p.part.isEmpty() ? p.part : ("分P " + p.page));
             if (p.cid == currentCid) checked = i;
         }
-        new android.app.AlertDialog.Builder(this)
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("选择分P")
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     BiliModels.VideoPage chosen = videoPages.get(which);
@@ -437,7 +437,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                             @Override public void onError(String message) {}
                         });
                     }
-                    Toast.makeText(this, "已切换到 " + labels[which], Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, "已切换到 " + labels[which], Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                 })
                 .setNegativeButton("取消", null)
@@ -459,7 +459,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -471,7 +471,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             final String[] labels = {"原画 (最高码率)", "蓝光 (高码率)", "超清", "高清"};
             int checked = 0;
             for (int i = 0; i < qns.length; i++) if (qns[i] == liveQn) { checked = i; break; }
-            new android.app.AlertDialog.Builder(this)
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle("切换直播画质")
                     .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                         switchLiveQn(qns[which]);
@@ -492,7 +492,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 currentAudioId = audioId;
                 if (lastStream != null) {
                     controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
-                    Toast.makeText(TvPlayerActivity.this, "切换音轨: " + desc, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "切换音轨: " + desc, Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -508,11 +508,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
             @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
                 if (isFinishing() || isDestroyed()) return;
                 controller.playLiveStream(stream);
-                Toast.makeText(TvPlayerActivity.this, "已切换直播画质：" + liveQnLabel(liveQn), Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "已切换直播画质：" + liveQnLabel(liveQn), Toast.LENGTH_SHORT).show();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "切换失败：" + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "切换失败：" + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -529,13 +529,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     lastStream.quality = qn;
                     controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
                     controller.setSpeed(currentSpeed);
-                    Toast.makeText(this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
                     return;
                 }
             }
         }
         if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
-        Toast.makeText(this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+        org.bili.rust.ui.M3Feedback.snackbar(this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
     }
 
     private int currentVolumePercent() {
@@ -571,7 +571,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
             btnTvDanmaku.setTextColor(next ? 0xFFFB7299 : 0xFFFFFFFF);
         }
-        Toast.makeText(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
+        org.bili.rust.ui.M3Feedback.snackbar(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
     }
 
     private TextView addChinPill(android.widget.LinearLayout row, String label, View.OnClickListener listener) {
@@ -651,12 +651,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void toggleTvFollow() {
         if (currentOwnerMid <= 0) {
-            Toast.makeText(this, "正在加载 UP 主信息", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "正在加载 UP 主信息", Toast.LENGTH_SHORT).show();
             return;
         }
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先在主页扫码登录后关注", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先在主页扫码登录后关注", Toast.LENGTH_SHORT).show();
             return;
         }
         final boolean targetFollow = !isFollowing;
@@ -665,13 +665,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed()) return;
                 isFollowing = targetFollow;
                 updateFollowBtnUi();
-                Toast.makeText(TvPlayerActivity.this,
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this,
                         targetFollow ? ("已关注 " + currentOwnerName) : ("已取消关注 " + currentOwnerName),
                         Toast.LENGTH_SHORT).show();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "关注操作失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "关注操作失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -680,7 +680,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (bvid == null || bvid.isEmpty()) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先在主页扫码登录后点赞", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先在主页扫码登录后点赞", Toast.LENGTH_SHORT).show();
             return;
         }
         final boolean next = !isLiked;
@@ -692,11 +692,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     btnTvLike.setText(isLiked ? "已赞" : "赞/三连");
                     btnTvLike.setTextColor(isLiked ? 0xFFFB7299 : 0xFFFFFFFF);
                 }
-                Toast.makeText(TvPlayerActivity.this, isLiked ? "已点赞（长按可一键三连）" : "已取消点赞", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, isLiked ? "已点赞（长按可一键三连）" : "已取消点赞", Toast.LENGTH_SHORT).show();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "点赞失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "点赞失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -706,7 +706,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (anchor != null) anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先在主页扫码登录后一键三连", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先在主页扫码登录后一键三连", Toast.LENGTH_SHORT).show();
             return;
         }
         repo.tripleVideo(bvid, new BiliRepository.Callback<Boolean>() {
@@ -722,11 +722,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     btnTvFav.setText("已收藏");
                     btnTvFav.setTextColor(0xFFFB7299);
                 }
-                Toast.makeText(TvPlayerActivity.this, "一键三连成功！感谢支持", Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "一键三连成功！感谢支持", Toast.LENGTH_SHORT).show();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "三连失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "三连失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -735,21 +735,21 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (currentAid <= 0) return;
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
-            Toast.makeText(this, "请先在主页扫码登录后收藏", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "请先在主页扫码登录后收藏", Toast.LENGTH_SHORT).show();
             return;
         }
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
             @Override public void onSuccess(List<BiliModels.FavFolder> folders) {
                 if (isFinishing() || isDestroyed()) return;
                 if (folders == null || folders.isEmpty()) {
-                    Toast.makeText(TvPlayerActivity.this, "未找到收藏夹", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "未找到收藏夹", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 String[] names = new String[folders.size()];
                 for (int i = 0; i < folders.size(); i++) {
                     names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
                 }
-                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(TvPlayerActivity.this)
                         .setTitle("添加到收藏夹")
                         .setItems(names, (d, which) -> {
                             long fid = folders.get(which).id;
@@ -761,11 +761,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                                         btnTvFav.setText("已收藏");
                                         btnTvFav.setTextColor(0xFFFB7299);
                                     }
-                                    Toast.makeText(TvPlayerActivity.this, "已收藏到「" + folders.get(which).title + "」", Toast.LENGTH_SHORT).show();
+                                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "已收藏到「" + folders.get(which).title + "」", Toast.LENGTH_SHORT).show();
                                 }
                                 @Override public void onError(String message) {
                                     if (isFinishing() || isDestroyed()) return;
-                                    Toast.makeText(TvPlayerActivity.this, "收藏失败: " + message, Toast.LENGTH_SHORT).show();
+                                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "收藏失败: " + message, Toast.LENGTH_SHORT).show();
                                 }
                             });
                         })
@@ -774,7 +774,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -785,7 +785,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             @Override public void onSuccess(List<BiliModels.VideoCard> list) {
                 if (isFinishing() || isDestroyed()) return;
                 if (list == null || list.isEmpty()) {
-                    Toast.makeText(TvPlayerActivity.this, "暂无相关推荐", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "暂无相关推荐", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 int limit = Math.min(list.size(), 15);
@@ -794,7 +794,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     BiliModels.VideoCard c = list.get(i);
                     items[i] = c.title + "\n" + c.ownerName + " · " + FormatUtils.formatCount(c.view) + "播放";
                 }
-                new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                new com.google.android.material.dialog.MaterialAlertDialogBuilder(TvPlayerActivity.this)
                         .setTitle("相关推荐（遥控器选播）")
                         .setItems(items, (d, which) -> {
                             BiliModels.VideoCard chosen = list.get(which);
@@ -810,7 +810,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "获取相关推荐失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "获取相关推荐失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -838,7 +838,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 List<BiliModels.ReplyItem> first = page != null && page.items != null
                         ? page.items : java.util.Collections.<BiliModels.ReplyItem>emptyList();
                 if (first.isEmpty()) {
-                    Toast.makeText(TvPlayerActivity.this, "暂无评论", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "暂无评论", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 final String label = mode == 2 ? "最新评论" : "最热评论";
@@ -868,7 +868,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                         return tv;
                     }
                 };
-                final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(TvPlayerActivity.this)
+                final androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(TvPlayerActivity.this)
                         .setTitle(label + " · " + FormatUtils.formatCount(rows.size())
                                 + (totalHint > 0 ? " / " + FormatUtils.formatCount(totalHint) : "") + " 条")
                         .setAdapter(listAdapter, null)
@@ -934,7 +934,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                Toast.makeText(TvPlayerActivity.this, "评论加载失败: " + message, Toast.LENGTH_SHORT).show();
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "评论加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -942,7 +942,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void showTvSleepTimerDialog() {
         final String[] labels = {"关闭定时", "15 分钟后退出播放", "30 分钟后退出播放", "60 分钟后退出播放"};
         final long[] mins = {0L, 15L, 30L, 60L};
-        new android.app.AlertDialog.Builder(this)
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("定时关闭")
                 .setItems(labels, (d, which) -> {
                     if (sleepRunnable != null) {
@@ -951,17 +951,17 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     }
                     if (mins[which] <= 0) {
                         if (btnTvSleep != null) btnTvSleep.setText("定时");
-                        Toast.makeText(this, "已取消定时关闭", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已取消定时关闭", Toast.LENGTH_SHORT).show();
                     } else {
                         if (btnTvSleep != null) btnTvSleep.setText("定时:" + mins[which] + "分");
                         sleepRunnable = () -> {
                             if (!isFinishing() && !isDestroyed()) {
-                                Toast.makeText(TvPlayerActivity.this, "定时时间到，已自动退出播放", Toast.LENGTH_LONG).show();
+                                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "定时时间到，已自动退出播放", Toast.LENGTH_LONG).show();
                                 finish();
                             }
                         };
                         handler.postDelayed(sleepRunnable, mins[which] * 60_000L);
-                        Toast.makeText(this, "已设置 " + mins[which] + " 分钟后退出播放", Toast.LENGTH_SHORT).show();
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已设置 " + mins[which] + " 分钟后退出播放", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -995,13 +995,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     prefs.setSavedSpeed(currentSpeed);
                     controller.setSpeed(currentSpeed);
                     if (btnTvSpeed != null) btnTvSpeed.setText("倍速：" + currentSpeed + "x");
-                    Toast.makeText(this, "倍速 " + currentSpeed + "x", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, "倍速 " + currentSpeed + "x", Toast.LENGTH_SHORT).show();
                 }
                 break;
             case "volume":
                 if (cmd.volume >= 0 && cmd.volume <= 100) {
                     setVolumePercent(cmd.volume);
-                    Toast.makeText(this, "音量 " + cmd.volume + "%", Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(this, "音量 " + cmd.volume + "%", Toast.LENGTH_SHORT).show();
                 }
                 break;
             case "switch_qn":
@@ -1076,12 +1076,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         if ((keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BUTTON_R1) && liveRoomId <= 0) {
             controller.seekBy(15_000);
-            Toast.makeText(this, "快进 15 秒", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "快进 15 秒", Toast.LENGTH_SHORT).show();
             return true;
         }
         if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_BUTTON_L1) && liveRoomId <= 0) {
             controller.seekBy(-15_000);
-            Toast.makeText(this, "快退 15 秒", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "快退 15 秒", Toast.LENGTH_SHORT).show();
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) {

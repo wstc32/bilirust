@@ -125,16 +125,10 @@ public final class SettingsActivity extends AppCompatActivity {
             for (int i = 0; i < groups.length; i++) {
                 if (isTv && i == 0) continue;
                 final int idx = i;
-                TextView tab = new TextView(this);
-                tab.setText(groups[i]);
-                tab.setTextSize(13.5f);
-                tab.setFocusable(true);
                 boolean sel = (idx == activeGroup[0]);
-                tab.setTextColor(sel ? ThemeHelper.ctaText(this)
-                        : (isTv ? 0xFFD4D4D8 : ThemeHelper.textSecondary(this)));
-                tab.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-                tab.setBackgroundResource(sel ? R.drawable.bg_chip_selected : R.drawable.bg_chip_unselected);
-                tab.setPadding((int) (16 * d), (int) (9 * d), (int) (16 * d), (int) (9 * d));
+                com.google.android.material.chip.Chip tab =
+                        M3Chips.chip(this, groups[i], sel);
+                tab.setFocusable(true);
                 LinearLayout.LayoutParams lp = wide
                         ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                         : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

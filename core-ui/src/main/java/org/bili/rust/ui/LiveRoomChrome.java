@@ -1,7 +1,8 @@
 package org.bili.rust.ui;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
@@ -98,6 +99,7 @@ public final class LiveRoomChrome {
         top.addView(back);
 
         anchorAvatar = new ImageView(ctx);
+        anchorAvatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         anchorAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         anchorAvatar.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
         top.addView(anchorAvatar);
@@ -221,6 +223,10 @@ public final class LiveRoomChrome {
     private void refreshLike() {
         likeBtn.setText(likeCount > 0 ? FormatUtils.formatCount(likeCount) : "");
         likeBtn.setTextSize(13f);
+        // Selected state = Material Symbols Fill heart.
+        IconHelper.compoundStart(likeBtn,
+                liked ? R.drawable.ic_line_heart_fill : R.drawable.ic_line_heart,
+                ThemeHelper.brandPink(likeBtn.getContext()), 22);
     }
 
     /**
@@ -394,6 +400,7 @@ public final class LiveRoomChrome {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ImageView anchor = new ImageView(ctx);
+        anchor.setBackgroundResource(R.drawable.bg_circle_avatar);
         anchor.setScaleType(ImageView.ScaleType.CENTER_CROP);
         anchor.setLayoutParams(new LinearLayout.LayoutParams(dp(84), dp(84)));
         if (info.face != null && !info.face.isEmpty()) ImageLoader.loadCircle(anchor, info.face);
@@ -464,6 +471,7 @@ public final class LiveRoomChrome {
                 ? seat.uname : (anchorSeat ? info.uname : "");
         if (face != null && !face.isEmpty()) {
             ImageView avatar = new ImageView(ctx);
+            avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
             avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
             avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
             ImageLoader.loadCircle(avatar, face);
@@ -579,7 +587,7 @@ public final class LiveRoomChrome {
 
     private void showMoreMenu() {
         String[] items = {"弹幕开关", "小窗播放", "全屏", "分享直播间", "举报"};
-        new AlertDialog.Builder(activity)
+        new MaterialAlertDialogBuilder(activity)
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0: callbacks.onToggleDanmaku(); break;
@@ -596,7 +604,7 @@ public final class LiveRoomChrome {
                             break;
                         }
                         default:
-                            Toast.makeText(activity, "将在官方直播页打开，可在页面内举报",
+                            M3Feedback.snackbar(activity, "将在官方直播页打开，可在页面内举报",
                                     Toast.LENGTH_SHORT).show();
                             try {
                                 activity.startActivity(new Intent(Intent.ACTION_VIEW,

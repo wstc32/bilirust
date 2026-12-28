@@ -205,7 +205,7 @@ public final class TvSearchActivity extends AppCompatActivity {
     private void submitSearch() {
         String kw = query.toString().trim();
         if (kw.isEmpty()) {
-            Toast.makeText(this, "先输入要搜索的内容", Toast.LENGTH_SHORT).show();
+            org.bili.rust.ui.M3Feedback.snackbar(this, "先输入要搜索的内容", Toast.LENGTH_SHORT).show();
             return;
         }
         if (isBvid(kw)) {

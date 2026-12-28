@@ -1,7 +1,8 @@
 package org.bili.rust.ui;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -229,12 +230,12 @@ public final class ScanQrActivity extends AppCompatActivity
     }
 
     private void showManualInput() {
-        EditText et = new EditText(this);
+        EditText et = M3Inputs.editText(this);
         et.setHint("粘贴 HD / TV 登录链接");
         et.setPadding(dp(16), dp(12), dp(16), dp(12));
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("手动粘贴登录链接")
-                .setView(et)
+                .setView(M3Inputs.wrap(this, et, "粘贴 HD / TV 登录链接"))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("下一步", (d, w) -> {
                     String input = et.getText().toString().trim();
@@ -244,7 +245,7 @@ public final class ScanQrActivity extends AppCompatActivity
     }
 
     private void confirmAuthorize(String qrInput) {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("确认授权登录")
                 .setMessage("将使用本机已登录账号授权另一台设备（HD / TV）登录，确认继续？")
                 .setNegativeButton("取消", (d, w) -> {
@@ -259,7 +260,7 @@ public final class ScanQrActivity extends AppCompatActivity
                     BiliRepository.get(this).confirmQrLogin(qrInput,
                             new BiliRepository.Callback<String>() {
                                 @Override public void onSuccess(String data) {
-                                    Toast.makeText(ScanQrActivity.this, data,
+                                    M3Feedback.snackbar(ScanQrActivity.this, data,
                                             Toast.LENGTH_LONG).show();
                                     finish();
                                 }

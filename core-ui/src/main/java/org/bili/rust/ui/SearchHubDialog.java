@@ -53,7 +53,7 @@ public final class SearchHubDialog {
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        EditText etQuery = new EditText(ctx);
+        EditText etQuery = M3Inputs.editText(ctx);
         etQuery.setHint("搜索视频、UP主、BV号...");
         etQuery.setText(initialQuery != null ? initialQuery : "");
         etQuery.setSingleLine(true);
@@ -61,9 +61,8 @@ public final class SearchHubDialog {
         etQuery.setTextColor(ThemeHelper.textPrimary(ctx));
         etQuery.setHintTextColor(ThemeHelper.textSecondary(ctx));
         etQuery.setTextSize(14f);
-        etQuery.setBackgroundResource(R.drawable.bg_search_pill);
-        etQuery.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
-        searchRow.addView(etQuery, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                etQuery.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
+        searchRow.addView(M3Inputs.wrapComposer(ctx, etQuery), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView btnGo = new TextView(ctx);
         btnGo.setText("搜索");
@@ -83,45 +82,23 @@ public final class SearchHubDialog {
         String[] orderKeys = {"totalrank", "click", "pubdate", "dm"};
         final String[] selectedOrder = {initialOrder != null && !initialOrder.isEmpty() ? initialOrder : "totalrank"};
 
-        LinearLayout orderRow = new LinearLayout(ctx);
-        orderRow.setOrientation(LinearLayout.HORIZONTAL);
+        int checkedOrder = 0;
+        for (int i = 0; i < orderKeys.length; i++) {
+            if (orderKeys[i].equals(selectedOrder[0])) checkedOrder = i;
+        }
+        android.widget.HorizontalScrollView orderRow = M3Chips.choiceRow(
+                ctx, orderLabels, checkedOrder,
+                idx -> selectedOrder[0] = orderKeys[idx]);
         LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         oLp.topMargin = (int) (10 * d);
         oLp.bottomMargin = (int) (10 * d);
         card.addView(orderRow, oLp);
 
-        TextView[] orderBtns = new TextView[orderLabels.length];
-        Runnable syncOrderUi = () -> {
-            for (int i = 0; i < orderBtns.length; i++) {
-                boolean active = orderKeys[i].equals(selectedOrder[0]);
-                orderBtns[i].setBackgroundResource(active ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
-                orderBtns[i].setTextColor(active ? ThemeHelper.brandPink(ctx) : ThemeHelper.textSecondary(ctx));
-                orderBtns[i].setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            }
-        };
-        for (int i = 0; i < orderLabels.length; i++) {
-            final int idx = i;
-            TextView tv = new TextView(ctx);
-            tv.setText(orderLabels[i]);
-            tv.setTextSize(12f);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding((int) (8 * d), (int) (6 * d), (int) (8 * d), (int) (6 * d));
-            tv.setOnClickListener(v -> {
-                selectedOrder[0] = orderKeys[idx];
-                syncOrderUi.run();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < orderLabels.length - 1) lp.setMarginEnd((int) (6 * d));
-            orderRow.addView(tv, lp);
-            orderBtns[i] = tv;
-        }
-        syncOrderUi.run();
-
         Runnable submit = () -> {
             String kw = etQuery.getText() != null ? etQuery.getText().toString().trim() : "";
             if (kw.isEmpty()) {
-                Toast.makeText(ctx, "请输入搜索关键词", Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "请输入搜索关键词", Toast.LENGTH_SHORT).show();
                 return;
             }
             prefs.addSearchHistory(kw);

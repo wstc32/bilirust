@@ -1,0 +1,80 @@
+package org.bili.rust.ui;
+
+/**
+ * Pure gesture arbitration shared by the three swipe surfaces:
+ * home tab strip (left/right between tabs), video detail (left swipe into
+ * UP space) and UP space (right swipe back). Kept Android-free so the
+ * arbitration rules are unit-tested, not eyeballed.
+ *
+ * Rules:
+ * - A gesture starting inside the system back-gesture edge zone is never
+ *   claimed, so edge swipes keep meaning "back" and cannot double-fire.
+ * - Horizontal wins only when clearly dominant over vertical, so vertical
+ *   page scroll / sticky shrink and the player vertical gestures keep
+ *   their drags; once claimed, direction is locked for the gesture.
+ * - Follow-hand translation is damped at the ends (no neighbour tab).
+ * - Commit on distance (&gt;25% width) or a clear fling in the swipe
+ *   direction; otherwise snap back.
+ */
+public final class SwipeNavLogic {
+    private SwipeNavLogic() {}
+
+    public enum Claim { NONE, HORIZONTAL, VERTICAL }
+
+    /** Edge zone (px) reserved for the system back gesture. */
+    public static boolean startsInEdgeZone(float downX, float width, float edgePx) {
+        return downX < edgePx || downX > width - edgePx;
+    }
+
+    public static Claim claim(float dx, float dy, float slopPx) {
+        float ax = Math.abs(dx), ay = Math.abs(dy);
+        if (ax > slopPx && ax > ay * 1.5f) return Claim.HORIZONTAL;
+        if (ay > slopPx && ay > ax * 1.5f) return Claim.VERTICAL;
+        return Claim.NONE;
+    }
+
+    /**
+     * Follow-hand offset for tab paging: full follow when a neighbour
+     * exists in the drag direction, rubber-band (0.35x) at the ends.
+     * dx &lt; 0 = finger moving left = next tab.
+     */
+    public static float tabFollowOffset(float dx, int index, int count) {
+        if (dx < 0 && index >= count - 1) return dx * 0.35f;
+        if (dx > 0 && index <= 0) return dx * 0.35f;
+        return dx;
+    }
+
+    /** Indicator position (tab index + fraction) while dragging. */
+    public static float indicatorPosition(float dx, float width, int index, int count) {
+        if (width <= 0 || count <= 0) return index;
+        float pos = index - dx / width;
+        return Math.max(0f, Math.min(count - 1f, pos));
+    }
+
+    /**
+     * Target tab on release, or -1 to snap back. Fling velocity is px/s,
+     * negative = moving left.
+     */
+    public static int tabCommitTarget(float dx, float velocityX, float width,
+                                      int index, int count) {
+        int dir = 0;
+        if (dx < -width * 0.25f || velocityX < -900f) dir = 1;
+        else if (dx > width * 0.25f || velocityX > 900f) dir = -1;
+        if (dir == 0) return -1;
+        int target = index + dir;
+        return (target < 0 || target >= count) ? -1 : target;
+    }
+
+    /** One-way swipe (detail -> UP space is left, UP space -> back is right). */
+    public static boolean oneWayCommit(float dx, float velocityX, float width,
+                                       boolean leftward) {
+        if (leftward) return dx < -width * 0.22f || velocityX < -900f;
+        return dx > width * 0.22f || velocityX > 900f;
+    }
+
+    /** Follow offset for a one-way swipe: only the intended direction moves. */
+    public static float oneWayFollowOffset(float dx, boolean leftward) {
+        if (leftward) return Math.min(0f, dx);
+        return Math.max(0f, dx);
+    }
+}

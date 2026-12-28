@@ -137,6 +137,7 @@ public final class MessageListActivity extends AppCompatActivity {
         row.setClickable(true);
         row.setBackgroundResource(android.R.drawable.list_selector_background);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (m.senderAvatar != null && !m.senderAvatar.isEmpty()) {
             ImageLoader.loadCircle(avatar, m.senderAvatar);
@@ -199,7 +200,7 @@ public final class MessageListActivity extends AppCompatActivity {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.uri)));
             } catch (Exception e) {
-                Toast.makeText(this, "无法打开该消息链接", Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(this, "无法打开该消息链接", Toast.LENGTH_SHORT).show();
             }
         } else if (m.senderMid > 0) {
             UpSpaceDialog.show(this, m.senderMid, m.senderName, m.senderAvatar,

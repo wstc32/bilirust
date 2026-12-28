@@ -31,7 +31,7 @@ public final class RelationListDialog {
         BiliRepository repo = BiliRepository.get(ctx);
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
-            Toast.makeText(ctx, "请先登录账号查看关注与粉丝", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "请先登录账号查看关注与粉丝", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneTabletAuth(ctx, ns -> {
                 if (ns != null && ns.mid > 0) show(ctx, startFollowers, onOpenVideo);
             });
@@ -67,30 +67,22 @@ public final class RelationListDialog {
         header.addView(btnClose);
         card.addView(header);
 
-        // Tabs
-        LinearLayout tabBar = new LinearLayout(ctx);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        // Tabs: M3 ChipGroup single choice (关注 / 粉丝)
+        final boolean[] isFollowers = {startFollowers};
+        final int[] page = {1};
+        final Runnable[] loadRef = new Runnable[1];
+        com.google.android.material.chip.ChipGroup tabBar = M3Chips.choiceGroup(
+                ctx, new String[]{"我的关注", "我的粉丝"}, startFollowers ? 1 : 0, idx -> {
+                    isFollowers[0] = idx == 1;
+                    // page reset + reload wired below via loadRef
+                    page[0] = 1;
+                    if (loadRef[0] != null) loadRef[0].run();
+                });
         LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tbLp.topMargin = (int) (10 * d);
         tbLp.bottomMargin = (int) (10 * d);
         card.addView(tabBar, tbLp);
-
-        TextView tabFollowings = new TextView(ctx);
-        tabFollowings.setText("我的关注");
-        tabFollowings.setGravity(Gravity.CENTER);
-        tabFollowings.setTextSize(13f);
-        tabFollowings.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
-        LinearLayout.LayoutParams t1Lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        t1Lp.setMarginEnd((int) (8 * d));
-        tabBar.addView(tabFollowings, t1Lp);
-
-        TextView tabFollowers = new TextView(ctx);
-        tabFollowers.setText("我的粉丝");
-        tabFollowers.setGravity(Gravity.CENTER);
-        tabFollowers.setTextSize(13f);
-        tabFollowers.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
-        tabBar.addView(tabFollowers, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout listBox = new LinearLayout(ctx);
@@ -108,12 +100,8 @@ public final class RelationListDialog {
         btnLoadMore.setVisibility(View.GONE);
         card.addView(btnLoadMore);
 
-        final boolean[] isFollowers = {startFollowers};
         final int[] reqGen = {0};
-        final int[] page = {1};
         final boolean[] loadingMore = {false};
-
-        Runnable[] loadRef = new Runnable[1];
         loadRef[0] = () -> {
             final boolean f = isFollowers[0];
             final int curPage = page[0];
@@ -121,12 +109,6 @@ public final class RelationListDialog {
             if (curPage > 1 && loadingMore[0]) return;
             loadingMore[0] = true;
 
-            tabFollowings.setBackgroundResource(!f ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
-            tabFollowings.setTextColor(!f ? ThemeHelper.brandPink(ctx) : ThemeHelper.textSecondary(ctx));
-            tabFollowings.setTypeface(null, !f ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            tabFollowers.setBackgroundResource(f ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
-            tabFollowers.setTextColor(f ? ThemeHelper.brandPink(ctx) : ThemeHelper.textSecondary(ctx));
-            tabFollowers.setTypeface(null, f ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
 
             if (curPage == 1) {
                 btnLoadMore.setVisibility(View.GONE);
@@ -234,7 +216,7 @@ public final class RelationListDialog {
                                             public void onError(String message) {
                                                 if (!dialog.isShowing()) return;
                                                 btnAct.setEnabled(true);
-                                                Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                                                M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                                             }
                                         });
                                     });
@@ -281,16 +263,6 @@ public final class RelationListDialog {
         };
 
         btnLoadMore.setOnClickListener(v -> loadRef[0].run());
-        tabFollowings.setOnClickListener(v -> {
-            isFollowers[0] = false;
-            page[0] = 1;
-            loadRef[0].run();
-        });
-        tabFollowers.setOnClickListener(v -> {
-            isFollowers[0] = true;
-            page[0] = 1;
-            loadRef[0].run();
-        });
         loadRef[0].run();
 
         dialog.setContentView(card);

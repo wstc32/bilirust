@@ -1,21 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded "image" (default (FILL 0)), 24dp.
+     (c) Google, Apache License 2.0 - see NOTICE. White artwork: tint at use site. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M4,5h16a1,1 0,0 1,1 1v12a1,1 0,0 1,-1 1H4a1,1 0,0 1,-1 -1V6a1,1 0,0 1,1 -1z"
-        android:strokeWidth="1.8"
-        android:strokeColor="@color/cinema_text_secondary" />
-    <path
-        android:fillColor="@color/cinema_text_secondary"
-        android:pathData="M8.5,10.2a1.7,1.7 0,1 0,0.01 0z" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M4.5,17.5 L9.5,12.8 L13,15.8 L15.5,13.6 L19.5,17.5"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeColor="@color/cinema_text_secondary" />
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="960" android:viewportHeight="960">
+    <group android:translateY="960">
+        <path android:fillColor="#FFFFFF" android:pathData="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Z" />
+    </group>
 </vector>

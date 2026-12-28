@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
@@ -25,10 +26,10 @@ public final class EmotePickerDialog {
         Context ctx = anchor.getContext();
         EmoteManager manager = EmoteManager.getInstance();
         if (!manager.isLoaded()) {
-            Toast.makeText(ctx, "表情加载中...", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "表情加载中...", Toast.LENGTH_SHORT).show();
             manager.load(anchor, ok -> {
                 if (ok) showPicker(ctx, manager, onPick);
-                else Toast.makeText(ctx, "表情加载失败，请稍后重试", Toast.LENGTH_SHORT).show();
+                else M3Feedback.snackbar(ctx, "表情加载失败，请稍后重试", Toast.LENGTH_SHORT).show();
             });
         } else {
             showPicker(ctx, manager, onPick);
@@ -43,12 +44,6 @@ public final class EmotePickerDialog {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (8 * d));
 
-        HorizontalScrollView tabs = new HorizontalScrollView(ctx);
-        tabs.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
-        LinearLayout tabRow = new LinearLayout(ctx);
-        tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setGravity(Gravity.CENTER_VERTICAL);
-        tabs.addView(tabRow);
 
         GridView grid = new GridView(ctx);
         grid.setNumColumns(5);
@@ -57,35 +52,14 @@ public final class EmotePickerDialog {
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
 
         final int[] selected = {0};
-        final TextView[] tabViews = new TextView[packages.size()];
-        Runnable refresh = () -> {
-            for (int i = 0; i < tabViews.length; i++) {
-                boolean active = (i == selected[0]);
-                tabViews[i].setBackgroundResource(active
-                        ? org.bili.rust.ui.R.drawable.bg_chip_selected
-                        : org.bili.rust.ui.R.drawable.bg_chip_unselected);
-                tabViews[i].setTextColor(active ? ThemeHelper.ctaText(ctx) : ThemeHelper.textPrimary(ctx));
-                tabViews[i].setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            }
-            grid.setAdapter(new EmoteAdapter(ctx, packages.get(selected[0]).emotes));
-        };
-        for (int i = 0; i < packages.size(); i++) {
-            final int idx = i;
-            TextView tab = new TextView(ctx);
-            tab.setText(packages.get(i).name);
-            tab.setTextSize(12.5f);
-            tab.setGravity(Gravity.CENTER);
-            tab.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) lp.leftMargin = (int) (6 * d);
-            tab.setOnClickListener(v -> {
-                selected[0] = idx;
-                refresh.run();
-            });
-            tabViews[i] = tab;
-            tabRow.addView(tab, lp);
-        }
+        Runnable refresh = () ->
+                grid.setAdapter(new EmoteAdapter(ctx, packages.get(selected[0]).emotes));
+        String[] tabLabels = new String[packages.size()];
+        for (int i = 0; i < packages.size(); i++) tabLabels[i] = packages.get(i).name;
+        HorizontalScrollView tabs = M3Chips.choiceRow(ctx, tabLabels, 0, idx -> {
+            selected[0] = idx;
+            refresh.run();
+        });
         root.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(grid, new LinearLayout.LayoutParams(
@@ -97,7 +71,7 @@ public final class EmotePickerDialog {
             if (onPick != null) onPick.accept(emote.text);
         });
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("表情")
                 .setView(root)
                 .setNegativeButton("关闭", null)

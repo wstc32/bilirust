@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -50,19 +51,19 @@ public final class VideoActionSheetHelper {
             labels.add("移出稍后再看");
             actions.add(() -> {
                 if (card.aid <= 0) {
-                    Toast.makeText(ctx, "该视频缺少 AID，无法移出", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "该视频缺少 AID，无法移出", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 repo.removeWatchLater(card.aid, new BiliRepository.Callback<Boolean>() {
                     @Override
                     public void onSuccess(Boolean ok) {
-                        Toast.makeText(ctx, "已移出稍后再看", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "已移出稍后再看", Toast.LENGTH_SHORT).show();
                         if (onMutated != null) onMutated.onRemoveBvid(card.bvid);
                     }
 
                     @Override
                     public void onError(String message) {
-                        Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                     }
                 });
             });
@@ -71,12 +72,12 @@ public final class VideoActionSheetHelper {
             actions.add(() -> repo.addWatchLater(card.bvid, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean ok) {
-                    Toast.makeText(ctx, "已加入稍后再看", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "已加入稍后再看", Toast.LENGTH_SHORT).show();
                 }
 
                 @Override
                 public void onError(String message) {
-                    Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                 }
             }));
         }
@@ -86,13 +87,13 @@ public final class VideoActionSheetHelper {
             actions.add(() -> repo.deleteHistory(card.aid, new BiliRepository.Callback<Boolean>() {
                 @Override
                 public void onSuccess(Boolean ok) {
-                    Toast.makeText(ctx, "已删除该条历史记录", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "已删除该条历史记录", Toast.LENGTH_SHORT).show();
                     if (onMutated != null) onMutated.onRemoveBvid(card.bvid);
                 }
 
                 @Override
                 public void onError(String message) {
-                    Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                 }
             }));
         }
@@ -107,7 +108,7 @@ public final class VideoActionSheetHelper {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("bvid", "https://www.bilibili.com/video/" + card.bvid));
-                Toast.makeText(ctx, "已复制链接: " + card.bvid, Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "已复制链接: " + card.bvid, Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -115,7 +116,7 @@ public final class VideoActionSheetHelper {
             labels.add("不感兴趣 / 屏蔽该 UP 主");
             actions.add(() -> {
                 UiPrefs.get(ctx).blockMid(card.ownerMid);
-                Toast.makeText(ctx, "已屏蔽 UP 主: " + card.ownerName, Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "已屏蔽 UP 主: " + card.ownerName, Toast.LENGTH_SHORT).show();
                 if (onMutated != null) onMutated.onBlockMid(card.ownerMid);
             });
         }
@@ -123,7 +124,7 @@ public final class VideoActionSheetHelper {
         String title = card.title != null && card.title.length() > 36
                 ? card.title.substring(0, 36) + "..." : (card.title != null ? card.title : card.bvid);
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle(title)
                 .setItems(labels.toArray(new String[0]), (dlg, which) -> {
                     if (which >= 0 && which < actions.size()) {

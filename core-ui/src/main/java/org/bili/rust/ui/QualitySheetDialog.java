@@ -47,7 +47,8 @@ public final class QualitySheetDialog {
             OnSelectListener listener) {
         float d = ctx.getResources().getDisplayMetrics().density;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-        Dialog dialog = new Dialog(ctx);
+        com.google.android.material.bottomsheet.BottomSheetDialog dialog =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout root = new LinearLayout(ctx);
@@ -147,11 +148,6 @@ public final class QualitySheetDialog {
         root.addView(close, cp);
 
         dialog.setContentView(root);
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int w = DisplaySafeAreaHelper.clampDialogWidth(ctx, 340);
-            dialog.getWindow().setLayout(w, LinearLayout.LayoutParams.WRAP_CONTENT);
-        }
         dialog.show();
         // TV/remote: land focus on the active quality row immediately.
         list.post(() -> {

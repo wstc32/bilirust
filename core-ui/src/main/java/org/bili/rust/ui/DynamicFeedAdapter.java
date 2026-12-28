@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -451,6 +452,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             wrap.addView(ring, ringLp);
         }
         ImageView avatar = new ImageView(ctx);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         FrameLayout.LayoutParams avatarLp = new FrameLayout.LayoutParams(
                 dp(ctx, sizeDp), dp(ctx, sizeDp));
@@ -579,10 +581,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 BiliRepository.get(ctx).addWatchLater(item.video.bvid,
                         new BiliRepository.Callback<Boolean>() {
                             @Override public void onSuccess(Boolean data) {
-                                Toast.makeText(ctx, "已加入稍后再看", Toast.LENGTH_SHORT).show();
+                                M3Feedback.snackbar(ctx, "已加入稍后再看", Toast.LENGTH_SHORT).show();
                             }
                             @Override public void onError(String message) {
-                                Toast.makeText(ctx, "加入失败: " + message, Toast.LENGTH_SHORT).show();
+                                M3Feedback.snackbar(ctx, "加入失败: " + message, Toast.LENGTH_SHORT).show();
                             }
                         });
             }));
@@ -618,7 +620,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             dialog.dismiss();
             // No verified report API: degrade to the official dynamic page,
             // where the report entry lives. Never fake a submission.
-            Toast.makeText(ctx, "将在官方动态页打开，可在页面内举报", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "将在官方动态页打开，可在页面内举报", Toast.LENGTH_SHORT).show();
             openUrl(ctx, "https://t.bilibili.com/" + (item.idStr != null ? item.idStr : ""));
         }));
         // Secondary (kept from earlier spec, below the official five).
@@ -627,7 +629,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 dialog.dismiss();
                 UiPrefs.get(ctx).blockMid(item.authorMid);
                 removeByMid(item.authorMid);
-                Toast.makeText(ctx, "已屏蔽该UP主的动态", Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "已屏蔽该UP主的动态", Toast.LENGTH_SHORT).show();
             }));
         }
         sheet.addView(menuRow(ctx, R.drawable.ic_line_link, "复制链接", () -> {
@@ -658,7 +660,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     private void confirmUnfollow(Context ctx, BiliModels.DynamicItem item) {
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("取消关注")
                 .setMessage("确定取消关注「" + item.authorName + "」吗？其动态将不再出现在关注流中。")
                 .setNegativeButton("再想想", null)
@@ -666,7 +668,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                     if (unfollowListener != null) {
                         unfollowListener.onUnfollow(item, () -> removeByMid(item.authorMid));
                     } else {
-                        Toast.makeText(ctx, "当前页面不支持取消关注", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "当前页面不支持取消关注", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
@@ -675,7 +677,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private static void copyText(Context ctx, String text, String toast) {
         ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("bilibili", text));
-        Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show();
+        M3Feedback.snackbar(ctx, toast, Toast.LENGTH_SHORT).show();
     }
 
     private static void openUrl(Context ctx, String url) {
@@ -755,7 +757,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             if (topicListener != null && !keyword.isEmpty()) {
                 topicListener.onTopic(keyword);
             } else {
-                Toast.makeText(ctx, seg.text, Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, seg.text, Toast.LENGTH_SHORT).show();
             }
         } else if ("at".equals(seg.kind) && seg.rid > 0 && authorListener != null) {
             BiliModels.DynamicItem synthetic = new BiliModels.DynamicItem();
@@ -863,7 +865,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                         tv.setTextColor(liked[0] ? secondary(ctx) : ThemeHelper.brandPink(ctx));
                     }
                     @Override public void onError(String m) {
-                        Toast.makeText(ctx, "点赞失败: " + m, Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "点赞失败: " + m, Toast.LENGTH_SHORT).show();
                     }
                 });
         } else {

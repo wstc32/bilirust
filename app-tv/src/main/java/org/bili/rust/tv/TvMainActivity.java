@@ -1,6 +1,7 @@
 package org.bili.rust.tv;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
@@ -209,7 +210,7 @@ public final class TvMainActivity extends AppCompatActivity {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
             updateModeUi();
-            Toast.makeText(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）",
+            org.bili.rust.ui.M3Feedback.snackbar(this, next ? "已切为无痕模式（不影响推荐）" : "已切为有痕模式（正常个性推荐）",
                     Toast.LENGTH_SHORT).show();
             reloadActiveContent();
         });
@@ -303,7 +304,7 @@ public final class TvMainActivity extends AppCompatActivity {
         boolean anon = repo.isIncognito();
         if (s == null || s.mid <= 0) {
             QrLoginDialog.show(this, ns -> {
-                Toast.makeText(this, "登录成功: " + ns.uname, Toast.LENGTH_LONG).show();
+                org.bili.rust.ui.M3Feedback.snackbar(this, "登录成功: " + ns.uname, Toast.LENGTH_LONG).show();
                 refreshAccountUi();
                 reloadActiveContent();
             });
@@ -316,7 +317,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 "切换账号（重新扫码）",
                 "退出登录"
         };
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle(s.uname)
                 .setItems(opts, (d, which) -> {
                     if (which == 0) {
@@ -656,7 +657,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 for (int i = 0; i < folders.size(); i++) {
                     names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
                 }
-                new AlertDialog.Builder(TvMainActivity.this)
+                new MaterialAlertDialogBuilder(TvMainActivity.this)
                         .setTitle("选择收藏夹")
                         .setItems(names, (d, which) -> {
                             BiliModels.FavFolder f = folders.get(which);
@@ -754,7 +755,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 if (!append && gridAdapter.getItemCount() == 0) {
                     showGridEmpty("加载失败: " + message, false);
                 } else {
-                    Toast.makeText(TvMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this, "加载失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             }
         };

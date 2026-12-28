@@ -37,7 +37,7 @@ public final class UpSpaceDialog {
 
     public static void show(Context ctx, long mid, String hintName, String hintFace, OnOpenVideo onOpenVideo) {
         if (mid <= 0) {
-            Toast.makeText(ctx, "无法打开该 UP 主主页", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "无法打开该 UP 主主页", Toast.LENGTH_SHORT).show();
             return;
         }
         BiliRepository repo = BiliRepository.get(ctx);
@@ -170,14 +170,14 @@ public final class UpSpaceDialog {
                     btnFollow.setEnabled(true);
                     isFollowing[0] = (act == 1);
                     syncFollowUi.run();
-                    Toast.makeText(ctx, isFollowing[0] ? "已关注" : "已取消关注", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, isFollowing[0] ? "已关注" : "已取消关注", Toast.LENGTH_SHORT).show();
                 }
 
                 @Override
                 public void onError(String message) {
                     if (!dialog.isShowing()) return;
                     btnFollow.setEnabled(true);
-                    Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                 }
             });
         });
@@ -195,12 +195,12 @@ public final class UpSpaceDialog {
                 prefs.unblockMid(mid);
                 isBlocked[0] = false;
                 btnBlock.setText("屏蔽该 UP");
-                Toast.makeText(ctx, "已取消屏蔽该 UP 主", Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "已取消屏蔽该 UP 主", Toast.LENGTH_SHORT).show();
             } else {
                 prefs.blockMid(mid);
                 isBlocked[0] = true;
                 btnBlock.setText("已屏蔽 (点击解除)");
-                Toast.makeText(ctx, "已本地屏蔽该 UP 主，推荐流将自动隐藏其视频", Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "已本地屏蔽该 UP 主，推荐流将自动隐藏其视频", Toast.LENGTH_SHORT).show();
             }
         });
         actRow.addView(btnBlock);
@@ -311,7 +311,14 @@ public final class UpSpaceDialog {
         });
         loadVideos.run();
 
-        dialog.setContentView(root);
+        // Right swipe returns to the detail page underneath (playback and
+        // scroll state preserved: the activity was never destroyed).
+        SwipeDismissLayout swipeRoot = new SwipeDismissLayout(ctx);
+        swipeRoot.addView(root, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        swipeRoot.setOnSwipeDismiss(dialog::dismiss);
+        dialog.setContentView(swipeRoot);
         Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

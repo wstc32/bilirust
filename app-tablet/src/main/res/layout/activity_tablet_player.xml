@@ -392,21 +392,23 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <LinearLayout
+            <com.google.android.material.chip.ChipGroup
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
                 android:paddingStart="12dp"
                 android:paddingTop="8dp"
                 android:paddingEnd="12dp"
-                android:paddingBottom="6dp">
+                android:paddingBottom="6dp"
+                app:singleSelection="true"
+                app:selectionRequired="true"
+                app:chipSpacingHorizontal="8dp">
 
-                <TextView
+                <com.google.android.material.chip.Chip
                     android:id="@+id/btn_sort_hot"
+                            android:checkable="true"
                     android:layout_width="wrap_content"
                     android:layout_height="28dp"
-                    android:background="@drawable/bg_chip_selected"
-                    android:gravity="center"
+                                        android:gravity="center"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:text="最热门"
@@ -414,19 +416,19 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <com.google.android.material.chip.Chip
                     android:id="@+id/btn_sort_new"
+                            android:checkable="true"
                     android:layout_width="wrap_content"
                     android:layout_height="28dp"
                     android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip_unselected"
-                    android:gravity="center"
+                                        android:gravity="center"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
                     android:text="最新"
                     android:textColor="@color/cinema_text_primary"
                     android:textSize="12sp" />
-            </LinearLayout>
+            </com.google.android.material.chip.ChipGroup>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rv_replies"
@@ -460,12 +462,14 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <EditText
-                    android:id="@+id/et_reply_input"
+                <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/bg_search_pill"
+                    style="@style/Widget.Bili.TextInputPill"
+                    app:hintEnabled="false">
+                    <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/et_reply_input"
                     android:hint="发一条友善的评论..."
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine"
@@ -477,7 +481,8 @@
                     android:paddingBottom="8dp"
                     android:textColor="@color/cinema_text_primary"
                     android:textColorHint="@color/cinema_text_secondary"
-                    android:textSize="12.5sp" />
+                    android:textSize="12.5sp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <ImageView
                     android:id="@+id/btn_reply_image"
@@ -570,12 +575,14 @@
                         android:paddingEnd="10dp"
                         android:paddingBottom="10dp">
 
-                        <EditText
-                            android:id="@+id/et_live_danmaku_input"
+                        <com.google.android.material.textfield.TextInputLayout
                             android:layout_width="0dp"
                             android:layout_height="42dp"
                             android:layout_weight="1"
-                            android:background="@drawable/bg_search_pill"
+                            style="@style/Widget.Bili.TextInputPill"
+                            app:hintEnabled="false">
+                            <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/et_live_danmaku_input"
                             android:hint="弹幕支持下~"
                             android:imeOptions="actionSend"
                             android:inputType="text"
@@ -585,7 +592,8 @@
                             android:paddingEnd="16dp"
                             android:textColor="@color/cinema_text_primary"
                             android:textColorHint="@color/cinema_text_tertiary"
-                            android:textSize="13.5sp" />
+                            android:textSize="13.5sp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                        </com.google.android.material.textfield.TextInputLayout>
 
                         <TextView
                             android:id="@+id/btn_live_danmaku_send"

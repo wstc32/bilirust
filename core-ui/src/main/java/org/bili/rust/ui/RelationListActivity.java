@@ -200,6 +200,7 @@ public final class RelationListActivity extends AppCompatActivity {
         row.setBackgroundResource(android.R.drawable.list_selector_background);
         FrameLayout avatarWrap = new FrameLayout(this);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (u.face != null && !u.face.isEmpty()) ImageLoader.loadCircle(avatar, u.face);
         avatarWrap.addView(avatar, new FrameLayout.LayoutParams(dp(50), dp(50)));
@@ -267,12 +268,12 @@ public final class RelationListActivity extends AppCompatActivity {
                     followingState[0] = !followingState[0];
                     if (!followingState[0]) u.attribute = 0;
                     styleBtn.run();
-                    Toast.makeText(RelationListActivity.this,
+                    M3Feedback.snackbar(RelationListActivity.this,
                             followingState[0] ? "已关注" : "已取消关注",
                             Toast.LENGTH_SHORT).show();
                 }
                 @Override public void onError(String message) {
-                    Toast.makeText(RelationListActivity.this, "操作失败：" + message,
+                    M3Feedback.snackbar(RelationListActivity.this, "操作失败：" + message,
                             Toast.LENGTH_SHORT).show();
                 }
             });

@@ -1,33 +1,32 @@
 package org.bili.rust.ui;
 
-import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Unified single-choice sheet: rounded card, title hierarchy, brand-pink
- *  selected state with check, cancel at bottom. Replaces raw AlertDialog
- *  lists so every picker/menu shares one visual language. */
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+
+/**
+ * Unified single-choice sheet on the M3 standard BottomSheetDialog
+ * (brand shape/surface from ThemeOverlay.Bili.BottomSheet): title,
+ * brand-pink selected row with check, cancel at bottom. Rows are
+ * focusable so D-Pad/TV navigation keeps working. API unchanged from the
+ * former hand-rolled Dialog version.
+ */
 public final class ChoiceSheetDialog {
     public interface OnPick { void onPick(int which); }
 
     public static void show(Context ctx, String title, String[] labels, int checked, OnPick cb) {
-        Dialog dialog = new Dialog(ctx);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        BottomSheetDialog dialog = new BottomSheetDialog(ctx);
         float d = ctx.getResources().getDisplayMetrics().density;
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(ThemeHelper.surface(ctx));
-        bg.setCornerRadius(20 * d);
-        root.setBackground(bg);
-        root.setPadding(Math.round(20 * d), Math.round(18 * d), Math.round(20 * d), Math.round(12 * d));
+        root.setPadding(Math.round(20 * d), Math.round(18 * d),
+                Math.round(20 * d), Math.round(12 * d));
 
         TextView titleView = new TextView(ctx);
         titleView.setText(title);
@@ -49,17 +48,21 @@ public final class ChoiceSheetDialog {
             row.setPadding(Math.round(14 * d), 0, Math.round(14 * d), 0);
             row.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.round(52 * d)));
-            GradientDrawable rowBg = new GradientDrawable();
-            rowBg.setCornerRadius(14 * d);
-            rowBg.setColor(selected ? ThemeHelper.brandPinkSoft(ctx) : Color.TRANSPARENT);
-            row.setBackground(rowBg);
+            if (selected) {
+                android.graphics.drawable.GradientDrawable rowBg =
+                        new android.graphics.drawable.GradientDrawable();
+                rowBg.setCornerRadius(14 * d);
+                rowBg.setColor(ThemeHelper.brandPinkSoft(ctx));
+                row.setBackground(rowBg);
+            }
             row.setClickable(true);
+            row.setFocusable(true);
             MotionHelper.addRipple(row);
 
-            TextView radio = new TextView(ctx);
-            radio.setText(selected ? "●" : "○");
-            radio.setTextSize(15f);
-            radio.setTextColor(selected ? ThemeHelper.brandPink(ctx) : ThemeHelper.textTertiary(ctx));
+            ImageView radio = IconHelper.iconView(ctx,
+                    selected ? R.drawable.ic_line_check : R.drawable.ic_line_live_dot,
+                    selected ? ThemeHelper.brandPink(ctx) : ThemeHelper.textTertiary(ctx),
+                    selected ? 20 : 10);
             row.addView(radio);
 
             TextView label = new TextView(ctx);
@@ -68,7 +71,8 @@ public final class ChoiceSheetDialog {
                     / ctx.getResources().getDisplayMetrics().density < 360f ? 14f : 15f);
             label.setSingleLine(true);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            label.setTextColor(selected ? ThemeHelper.brandPink(ctx) : ThemeHelper.textPrimary(ctx));
+            label.setTextColor(selected ? ThemeHelper.brandPink(ctx)
+                    : ThemeHelper.textPrimary(ctx));
             if (selected) label.setTypeface(null, android.graphics.Typeface.BOLD);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -76,13 +80,9 @@ public final class ChoiceSheetDialog {
             label.setLayoutParams(lp);
             row.addView(label);
 
-            if (selected) {
-                android.widget.ImageView check = IconHelper.iconView(
-                        ctx, R.drawable.ic_line_check, ThemeHelper.brandPink(ctx), 20);
-                row.addView(check);
-            }
             row.setOnClickListener(v -> { dialog.dismiss(); cb.onPick(which); });
             root.addView(row);
+            if (selected) row.post(row::requestFocus);
         }
 
         TextView cancel = new TextView(ctx);
@@ -93,20 +93,11 @@ public final class ChoiceSheetDialog {
         cancel.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.round(50 * d)));
         cancel.setClickable(true);
+        cancel.setFocusable(true);
         cancel.setOnClickListener(v -> dialog.dismiss());
         root.addView(cancel);
 
         dialog.setContentView(root);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.setLayout((int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.88f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.BOTTOM);
-            if (MotionHelper.enabled(ctx)) {
-                w.setWindowAnimations(R.style.BiliSheetAnimation);
-            }
-        }
         dialog.show();
     }
 }

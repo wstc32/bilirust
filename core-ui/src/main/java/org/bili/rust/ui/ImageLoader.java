@@ -282,6 +282,12 @@ public final class ImageLoader {
     private static void loadInternal(ImageView target, String rawUrl, boolean circle,
                                      boolean emote, int wantW, int wantH) {
         if (target == null) return;
+        if (circle) {
+            // Placeholder and loaded avatar share bounds/crop exactly:
+            // fixed-size view + CENTER_CROP + full-bleed circle bitmap.
+            target.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            target.setAdjustViewBounds(false);
+        }
         if (rawUrl == null || rawUrl.isEmpty()) {
             target.setTag(null);
             target.setImageDrawable(null);
@@ -334,7 +340,9 @@ public final class ImageLoader {
             }
         }
         if (placeholder != null) {
-            target.setImageBitmap(placeholder);
+            // A cached rect tier must not show square in a circular avatar
+            // and then jump to a circle when the avatar tier lands.
+            target.setImageBitmap(circle ? cropCircle(placeholder) : placeholder);
         } else {
             target.setImageDrawable(circle || emote ? null : new ColorDrawable(0xFF232329));
         }

@@ -1,7 +1,10 @@
-<!-- 24dp line icon, 1.8 stroke, round caps. White artwork: always tint at use site. -->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded "settings" (default (FILL 0)), 24dp.
+     (c) Google, Apache License 2.0 - see NOTICE. White artwork: tint at use site. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:pathData="M10.2,4.6L11.1,4.5L10.8,1.9L13.2,1.9L12.9,4.5L13.8,4.6L15.9,5.5L16.7,6.0L18.3,4.0L20.0,5.7L18.0,7.3L18.5,8.1L19.4,10.2L19.5,11.1L22.1,10.8L22.1,13.2L19.5,12.9L19.4,13.8L18.5,15.9L18.0,16.7L20.0,18.3L18.3,20.0L16.7,18.0L15.9,18.5L13.8,19.4L12.9,19.5L13.2,22.1L10.8,22.1L11.1,19.5L10.2,19.4L8.1,18.5L7.3,18.0L5.7,20.0L4.0,18.3L6.0,16.7L5.5,15.9L4.6,13.8L4.5,12.9L1.9,13.2L1.9,10.8L4.5,11.1L4.6,10.2L5.5,8.1L6.0,7.3L4.0,5.7L5.7,4.0L7.3,6.0L8.1,5.5z" android:strokeWidth="1.8" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:fillColor="@android:color/transparent" android:pathData="M8.8,12a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0" android:strokeWidth="1.8" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:viewportWidth="960" android:viewportHeight="960">
+    <group android:translateY="960">
+        <path android:fillColor="#FFFFFF" android:pathData="M433-80q-27 0-46.5-18T363-142l-9-66q-13-5-24.5-12T307-235l-62 26q-25 11-50 2t-39-32l-47-82q-14-23-8-49t27-43l53-40q-1-7-1-13.5v-27q0-6.5 1-13.5l-53-40q-21-17-27-43t8-49l47-82q14-23 39-32t50 2l62 26q11-8 23-15t24-12l9-66q4-26 23.5-44t46.5-18h94q27 0 46.5 18t23.5 44l9 66q13 5 24.5 12t22.5 15l62-26q25-11 50-2t39 32l47 82q14 23 8 49t-27 43l-53 40q1 7 1 13.5v27q0 6.5-2 13.5l53 40q21 17 27 43t-8 49l-48 82q-14 23-39 32t-50-2l-60-26q-11 8-23 15t-24 12l-9 66q-4 26-23.5 44T527-80h-94Zm7-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z" />
+    </group>
 </vector>

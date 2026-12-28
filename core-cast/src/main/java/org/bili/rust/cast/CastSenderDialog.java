@@ -1,7 +1,9 @@
 package org.bili.rust.cast;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.app.Activity;
-import android.app.AlertDialog;
+import androidx.appcompat.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -18,7 +20,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.SeekBar;
+import com.google.android.material.slider.Slider;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -94,7 +96,7 @@ public final class CastSenderDialog {
 
     /** AlertDialog whose window is transparent so the dark rounded content is the card. */
     private static AlertDialog darkDialog(Context ctx, View content) {
-        AlertDialog dialog = new AlertDialog.Builder(ctx).setView(content).create();
+        AlertDialog dialog = new MaterialAlertDialogBuilder(ctx).setView(content).create();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
@@ -253,18 +255,24 @@ public final class CastSenderDialog {
     ) {
         LinearLayout layout = darkRoot(ctx);
         layout.addView(text(ctx, "需要配对 PIN · " + dev.name, 17, TEXT, true));
-        EditText input = new EditText(ctx);
+        EditText input = new com.google.android.material.textfield.TextInputEditText(ctx);
         input.setHint("请输入电视端显示的配对 PIN");
         input.setHintTextColor(TEXT_DIM);
         input.setTextColor(TEXT);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setBackground(rounded(CARD, 14, ctx));
-        input.setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14));
+        input.setBackground(null);
+        com.google.android.material.textfield.TextInputLayout inputLayout =
+                new com.google.android.material.textfield.TextInputLayout(ctx, null,
+                        com.google.android.material.R.attr.textInputOutlinedStyle);
+        inputLayout.setHint("配对 PIN");
+        inputLayout.setBoxCornerRadii(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 12));
+        inputLayout.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         inputLp.topMargin = dp(ctx, 14);
-        input.setLayoutParams(inputLp);
-        layout.addView(input);
+        inputLayout.setLayoutParams(inputLp);
+        layout.addView(inputLayout);
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -317,14 +325,14 @@ public final class CastSenderDialog {
                 if (!isContextAlive(ctx)) return;
                 if (parentDialog.isShowing()) parentDialog.dismiss();
                 if (onCastStarted != null) onCastStarted.run();
-                Toast.makeText(ctx, "已投屏至 " + dev.name, Toast.LENGTH_SHORT).show();
+                CastFeedback.snackbar(ctx, "已投屏至 " + dev.name, Toast.LENGTH_SHORT).show();
                 showRemoteController(ctx, dev, pin);
             }
 
             @Override
             public void onError(String message) {
                 if (!isContextAlive(ctx)) return;
-                Toast.makeText(ctx, "投屏失败: " + message, Toast.LENGTH_LONG).show();
+                CastFeedback.snackbar(ctx, "投屏失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -345,7 +353,7 @@ public final class CastSenderDialog {
             pushDlnaUrl(ctx, repo, parentDialog, dev, fallbackMediaUrl, title, onCastStarted);
             return;
         }
-        Toast.makeText(ctx, "正在获取投屏视频地址...", Toast.LENGTH_SHORT).show();
+        CastFeedback.snackbar(ctx, "正在获取投屏视频地址...", Toast.LENGTH_SHORT).show();
         repo.getPlayUrlMp4(bvid, cid, qn, new BiliRepository.Callback<String>() {
             @Override
             public void onSuccess(String mp4Url) {
@@ -356,7 +364,7 @@ public final class CastSenderDialog {
             @Override
             public void onError(String message) {
                 if (!isContextAlive(ctx)) return;
-                Toast.makeText(ctx, "获取投屏地址失败: " + message, Toast.LENGTH_LONG).show();
+                CastFeedback.snackbar(ctx, "获取投屏地址失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -376,13 +384,13 @@ public final class CastSenderDialog {
                 if (!isContextAlive(ctx)) return;
                 if (parentDialog.isShowing()) parentDialog.dismiss();
                 if (onCastStarted != null) onCastStarted.run();
-                Toast.makeText(ctx, "已推送至 " + dev.name, Toast.LENGTH_SHORT).show();
+                CastFeedback.snackbar(ctx, "已推送至 " + dev.name, Toast.LENGTH_SHORT).show();
             }
 
             @Override
             public void onError(String message) {
                 if (!isContextAlive(ctx)) return;
-                Toast.makeText(ctx, "DLNA 推送失败: " + message, Toast.LENGTH_LONG).show();
+                CastFeedback.snackbar(ctx, "DLNA 推送失败: " + message, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -428,11 +436,13 @@ public final class CastSenderDialog {
         root.addView(tvStatus);
 
         // Seek bar + times
-        SeekBar seekBar = new SeekBar(ctx);
-        seekBar.setMax(1000);
-        seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(PINK));
+        Slider seekBar = new Slider(ctx);
+        seekBar.setValueFrom(0f);
+        seekBar.setValueTo(1000f);
+        seekBar.setStepSize(1f);
+        seekBar.setTrackActiveTintList(android.content.res.ColorStateList.valueOf(PINK));
         seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(PINK));
-        seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF3A3B44));
+        seekBar.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(0xFF3A3B44));
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         seekLp.topMargin = dp(ctx, 14);
@@ -504,12 +514,14 @@ public final class CastSenderDialog {
         TextView tvVolume = text(ctx, "音量 --", 13, TEXT_DIM, false);
         compoundStart(tvVolume, R.drawable.ic_line_volume, TEXT_DIM, 18);
         tvVolume.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 92), ViewGroup.LayoutParams.WRAP_CONTENT));
-        SeekBar volumeBar = new SeekBar(ctx);
-        volumeBar.setMax(100);
+        Slider volumeBar = new Slider(ctx);
+        volumeBar.setValueFrom(0f);
+        volumeBar.setValueTo(100f);
+        volumeBar.setStepSize(1f);
         volumeBar.setEnabled(false);
-        volumeBar.setProgressTintList(android.content.res.ColorStateList.valueOf(PINK));
+        volumeBar.setTrackActiveTintList(android.content.res.ColorStateList.valueOf(PINK));
         volumeBar.setThumbTintList(android.content.res.ColorStateList.valueOf(PINK));
-        volumeBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF3A3B44));
+        volumeBar.setTrackInactiveTintList(android.content.res.ColorStateList.valueOf(0xFF3A3B44));
         volumeBar.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         volumeRow.addView(tvVolume);
         volumeRow.addView(volumeBar);
@@ -547,7 +559,7 @@ public final class CastSenderDialog {
                 @Override
                 public void onError(String message) {
                     if (isContextAlive(ctx)) {
-                        Toast.makeText(ctx, "遥控失败: " + message, Toast.LENGTH_SHORT).show();
+                        CastFeedback.snackbar(ctx, "遥控失败: " + message, Toast.LENGTH_SHORT).show();
                     }
                 }
             });
@@ -561,14 +573,14 @@ public final class CastSenderDialog {
             send.accept(c);
         });
         btnBack.setOnClickListener(v -> {
-            if (live[0]) { Toast.makeText(ctx, "直播不支持快退", Toast.LENGTH_SHORT).show(); return; }
+            if (live[0]) { CastFeedback.snackbar(ctx, "直播不支持快退", Toast.LENGTH_SHORT).show(); return; }
             BiliModels.CastCommand c = new BiliModels.CastCommand();
             c.cmd = "seek_delta";
             c.posMs = -15000;
             send.accept(c);
         });
         btnFwd.setOnClickListener(v -> {
-            if (live[0]) { Toast.makeText(ctx, "直播不支持快进", Toast.LENGTH_SHORT).show(); return; }
+            if (live[0]) { CastFeedback.snackbar(ctx, "直播不支持快进", Toast.LENGTH_SHORT).show(); return; }
             BiliModels.CastCommand c = new BiliModels.CastCommand();
             c.cmd = "seek_delta";
             c.posMs = 15000;
@@ -580,14 +592,14 @@ public final class CastSenderDialog {
             send.accept(c);
         });
         btnSpeed.setOnClickListener(v -> {
-            if (live[0]) { Toast.makeText(ctx, "直播不支持倍速", Toast.LENGTH_SHORT).show(); return; }
+            if (live[0]) { CastFeedback.snackbar(ctx, "直播不支持倍速", Toast.LENGTH_SHORT).show(); return; }
             float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
             String[] labels = {"0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x"};
             int checked = 2;
             for (int i = 0; i < speeds.length; i++) {
                 if (Math.abs(speeds[i] - speed[0]) < 0.05f) { checked = i; break; }
             }
-            new AlertDialog.Builder(ctx)
+            new MaterialAlertDialogBuilder(ctx)
                     .setTitle("播放倍速")
                     .setSingleChoiceItems(labels, checked, (d, which) -> {
                         BiliModels.CastCommand c = new BiliModels.CastCommand();
@@ -610,20 +622,20 @@ public final class CastSenderDialog {
                     : new String[]{"4K 超清", "1080P 60帧", "1080P 高码率", "1080P 高清", "720P 清晰", "480P 流畅", "360P"};
             int checked = -1;
             for (int i = 0; i < qns.length; i++) if (qns[i] == qn[0]) { checked = i; break; }
-            new AlertDialog.Builder(ctx)
+            new MaterialAlertDialogBuilder(ctx)
                     .setTitle(live[0] ? "直播清晰度" : "清晰度（以电视实际返回为准）")
                     .setSingleChoiceItems(labels, checked, (d, which) -> {
                         BiliModels.CastCommand c = new BiliModels.CastCommand();
                         c.cmd = "switch_qn";
                         c.qn = qns[which];
                         send.accept(c);
-                        Toast.makeText(ctx, "已请求切换: " + labels[which], Toast.LENGTH_SHORT).show();
+                        CastFeedback.snackbar(ctx, "已请求切换: " + labels[which], Toast.LENGTH_SHORT).show();
                         d.dismiss();
                     })
                     .setNegativeButton("取消", null)
                     .show();
         });
-        btnStop.setOnClickListener(v -> new AlertDialog.Builder(ctx)
+        btnStop.setOnClickListener(v -> new MaterialAlertDialogBuilder(ctx)
                 .setTitle("停止电视播放")
                 .setMessage("确定要结束电视上的当前播放吗？")
                 .setNegativeButton("取消", null)
@@ -635,46 +647,32 @@ public final class CastSenderDialog {
                 })
                 .show());
 
-        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser && durationMs[0] > 0) {
-                    tvPos.setText(formatMs(durationMs[0] * progress / 1000L));
-                }
+        seekBar.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser && durationMs[0] > 0) {
+                tvPos.setText(formatMs(durationMs[0] * (long) value / 1000L));
             }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar sb) {
-                seeking[0] = true;
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar sb) {
+        });
+        seekBar.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(Slider slider) { seeking[0] = true; }
+            @Override public void onStopTrackingTouch(Slider slider) {
                 seeking[0] = false;
                 if (live[0] || durationMs[0] <= 0) return;
                 BiliModels.CastCommand c = new BiliModels.CastCommand();
                 c.cmd = "seek";
-                c.posMs = durationMs[0] * sb.getProgress() / 1000L;
+                c.posMs = durationMs[0] * (long) slider.getValue() / 1000L;
                 send.accept(c);
             }
         });
-        volumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
-                if (fromUser) tvVolume.setText("音量 " + progress + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar sb) {
-                volumeDragging[0] = true;
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar sb) {
+        volumeBar.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) tvVolume.setText("音量 " + (int) value + "%");
+        });
+        volumeBar.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override public void onStartTrackingTouch(Slider slider) { volumeDragging[0] = true; }
+            @Override public void onStopTrackingTouch(Slider slider) {
                 volumeDragging[0] = false;
                 BiliModels.CastCommand c = new BiliModels.CastCommand();
                 c.cmd = "volume";
-                c.volume = sb.getProgress();
+                c.volume = (int) slider.getValue();
                 send.accept(c);
             }
         });
@@ -708,7 +706,7 @@ public final class CastSenderDialog {
                         btnQuality.setText(qualityLabel(st.qn, st.live));
                         seekBar.setEnabled(!st.live && st.durationMs > 0);
                         if (!seeking[0] && st.durationMs > 0) {
-                            seekBar.setProgress((int) Math.max(0, Math.min(1000,
+                            seekBar.setValue((float) Math.max(0, Math.min(1000,
                                     st.posMs * 1000L / st.durationMs)));
                             tvPos.setText(formatMs(st.posMs));
                         }
@@ -716,7 +714,7 @@ public final class CastSenderDialog {
                         if (st.volume >= 0) {
                             volumeBar.setEnabled(true);
                             if (!volumeDragging[0]) {
-                                volumeBar.setProgress(Math.min(100, st.volume));
+                                volumeBar.setValue(Math.min(100, st.volume));
                                 tvVolume.setText("音量 " + st.volume + "%");
                             }
                         } else {

@@ -95,7 +95,7 @@ public final class SearchActivity extends AppCompatActivity {
         pill.setPadding(dp(12), 0, dp(6), 0);
         ImageView magnifier = IconHelper.iconView(this, R.drawable.ic_line_search, ThemeHelper.textSecondary(this), 18);
         pill.addView(magnifier);
-        input = new EditText(this);
+        input = M3Inputs.editText(this);
         input.setHint("搜索视频、UP 主或 BV 号");
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -110,7 +110,7 @@ public final class SearchActivity extends AppCompatActivity {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) { submit(input.getText().toString()); return true; }
             return false;
         });
-        pill.addView(input, new LinearLayout.LayoutParams(0,
+        pill.addView(M3Inputs.wrapTransparent(this, input), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         clearBtn = IconHelper.iconButton(this, R.drawable.ic_line_close,
                 ThemeHelper.textSecondary(this), 16, 8, "清除");

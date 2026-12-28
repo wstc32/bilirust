@@ -374,25 +374,25 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
 
     private void showCardMenu(android.content.Context ctx, BiliModels.VideoCard card) {
         String[] items = {"稍后再看", "不看TA", "复制链接"};
-        new android.app.AlertDialog.Builder(ctx)
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
                 .setItems(items, (d, which) -> {
                     org.bili.rust.bridge.BiliRepository repo =
                             org.bili.rust.bridge.BiliRepository.get(ctx);
                     if (which == 0 && card.bvid != null && !card.bvid.isEmpty()) {
                         repo.addWatchLater(card.bvid, new org.bili.rust.bridge.BiliRepository.Callback<Boolean>() {
                             @Override public void onSuccess(Boolean ok) {
-                                android.widget.Toast.makeText(ctx, "已加入稍后再看",
+                                org.bili.rust.ui.M3Feedback.snackbar(ctx, "已加入稍后再看",
                                         android.widget.Toast.LENGTH_SHORT).show();
                             }
                             @Override public void onError(String message) {
-                                android.widget.Toast.makeText(ctx, "加入失败: " + message,
+                                org.bili.rust.ui.M3Feedback.snackbar(ctx, "加入失败: " + message,
                                         android.widget.Toast.LENGTH_SHORT).show();
                             }
                         });
                     } else if (which == 1 && card.ownerMid > 0) {
                         UiPrefs.get(ctx).blockMid(card.ownerMid);
                         removeByMid(card.ownerMid);
-                        android.widget.Toast.makeText(ctx, "已屏蔽该UP主",
+                        org.bili.rust.ui.M3Feedback.snackbar(ctx, "已屏蔽该UP主",
                                 android.widget.Toast.LENGTH_SHORT).show();
                     } else if (which == 2) {
                         android.content.ClipboardManager cm = (android.content.ClipboardManager)
@@ -401,7 +401,7 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("bili",
                                     "https://www.bilibili.com/video/" + card.bvid));
                         }
-                        android.widget.Toast.makeText(ctx, "链接已复制",
+                        org.bili.rust.ui.M3Feedback.snackbar(ctx, "链接已复制",
                                 android.widget.Toast.LENGTH_SHORT).show();
                     }
                 })

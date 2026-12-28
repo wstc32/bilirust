@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
@@ -76,7 +77,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
         ImageView more = IconHelper.iconButton(this, R.drawable.ic_line_more_vert,
                 ThemeHelper.textPrimary(this), 24, 10, "更多");
         more.setClickable(true);
-        more.setOnClickListener(v -> new AlertDialog.Builder(this)
+        more.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setItems(new String[]{"系统通知", "刷新"}, (dlg, which) -> {
                     if (which == 0) MessageListActivity.launch(this, "sys", pendingOpen);
                     else loadAll();
@@ -249,6 +250,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
 
         FrameLayout avatarWrap = new FrameLayout(this);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (s.face != null && !s.face.isEmpty()) ImageLoader.loadCircle(avatar, s.face);
         avatarWrap.addView(avatar, new FrameLayout.LayoutParams(dp(50), dp(50)));

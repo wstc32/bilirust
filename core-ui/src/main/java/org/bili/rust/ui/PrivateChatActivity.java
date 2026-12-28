@@ -110,15 +110,14 @@ public final class PrivateChatActivity extends AppCompatActivity {
             composer.setOrientation(LinearLayout.HORIZONTAL);
             composer.setGravity(Gravity.CENTER_VERTICAL);
             composer.setPadding(dp(12), dp(8), dp(12), dp(8));
-            EditText input = new EditText(this);
+            EditText input = M3Inputs.editText(this);
             input.setHint("发消息…");
             input.setTextSize(14f);
             input.setTextColor(ThemeHelper.textPrimary(this));
             input.setHintTextColor(ThemeHelper.textSecondary(this));
-            input.setBackgroundResource(R.drawable.bg_search_pill);
-            input.setPadding(dp(14), dp(9), dp(14), dp(9));
+                        input.setPadding(dp(14), dp(9), dp(14), dp(9));
             input.setMaxLines(4);
-            composer.addView(input, new LinearLayout.LayoutParams(0,
+            composer.addView(M3Inputs.wrapComposer(this, input), new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView send = tv("发送", 14f, 0xFFFFFFFF, true);
             send.setGravity(Gravity.CENTER);
@@ -153,7 +152,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
                             @Override public void onError(String message) {
                                 if (isFinishing() || isDestroyed()) return;
                                 send.setEnabled(true);
-                                Toast.makeText(PrivateChatActivity.this,
+                                M3Feedback.snackbar(PrivateChatActivity.this,
                                         "发送失败：" + message, Toast.LENGTH_LONG).show();
                             }
                         });
@@ -237,7 +236,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
                             err.setPadding(dp(20), dp(40), dp(20), dp(40));
                             bubbleBox.addView(err);
                         } else {
-                            Toast.makeText(PrivateChatActivity.this,
+                            M3Feedback.snackbar(PrivateChatActivity.this,
                                     "加载失败：" + message, Toast.LENGTH_SHORT).show();
                             if (loadOlder != null) loadOlder.setText("加载更早消息");
                         }
@@ -268,6 +267,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
         String face = m.isSelf ? selfFace
                 : (m.senderFace != null && !m.senderFace.isEmpty() ? m.senderFace : peerFace);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (face != null && !face.isEmpty()) ImageLoader.loadCircle(avatar, face);
         LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(dp(36), dp(36));

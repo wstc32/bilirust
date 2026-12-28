@@ -198,12 +198,14 @@
                     android:paddingBottom="8dp"
                     android:visibility="gone">
 
-                    <EditText
-                        android:id="@+id/et_search"
+                    <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="0dp"
                         android:layout_height="38dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_search_pill"
+                        style="@style/Widget.Bili.TextInputPill"
+                        app:hintEnabled="false">
+                        <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/et_search"
                         android:hint="搜索视频、UP 主或 BV 号"
                         android:imeOptions="actionSearch"
                         android:inputType="text"
@@ -212,7 +214,8 @@
                         android:singleLine="true"
                         android:textColor="@color/cinema_text_primary"
                         android:textColorHint="@color/cinema_text_tertiary"
-                        android:textSize="13sp" />
+                        android:textSize="13sp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    </com.google.android.material.textfield.TextInputLayout>
 
                     <TextView
                         android:id="@+id/btn_do_search"
@@ -229,106 +232,49 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Pinned Filter Chips Strip -->
-                <HorizontalScrollView
+                <!-- Home tabs: M3 TabLayout, swipe paging with indicator sync -->
+                <LinearLayout
                     android:id="@+id/chip_strip"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingStart="12dp"
-                    android:paddingTop="2dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="2dp"
-                    android:scrollbars="none">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="12dp">
 
-                    <LinearLayout
-                        android:id="@+id/chip_container"
+                    <com.google.android.material.tabs.TabLayout
+                        android:id="@+id/home_tabs"
+                        style="@style/Widget.Bili.Tab"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        app:tabGravity="start"
+                        app:tabIndicatorFullWidth="false"
+                        app:tabMode="scrollable" />
+
+                    <TextView
+                        android:id="@+id/chip_manage"
                         android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_ghost_pill"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="+ 分区"
+                        android:textColor="@color/bili_pink"
+                        android:textSize="12sp" />
 
-                        <TextView
-                            android:id="@+id/chip_live"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="直播"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/chip_rcmd"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="推荐"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/chip_popular"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="热门"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/chip_region"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="分区"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/chip_bangumi"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="番剧"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <TextView
-                            android:id="@+id/chip_movie"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="4dp"
-                            android:gravity="center"
-                            android:paddingStart="13dp"
-                            android:paddingEnd="13dp"
-                            android:text="影视"
-                            android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
-
-                        <ImageView
-                            android:id="@+id/chip_refresh"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_chip_unselected"
-                            android:contentDescription="换一批推荐"
-                            android:padding="7dp"
-                            android:src="@drawable/ic_action_refresh" />
-                    </LinearLayout>
-                </HorizontalScrollView>
+                    <ImageView
+                        android:id="@+id/chip_refresh"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_chip_unselected"
+                        android:contentDescription="换一批推荐"
+                        android:padding="7dp"
+                        android:src="@drawable/ic_action_refresh" />
+                </LinearLayout>
 
                 <!-- Subtle First-Time Tip: Long-Press to Customize Grid Columns -->
                 <LinearLayout

@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.Context;
 import android.widget.Toast;
 
@@ -91,12 +92,12 @@ public final class BiliRegions {
             checked[i] = curSet.contains(ALL_SELECTABLE[i].rid);
         }
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("自定义发现页分区（推荐固定第一位）")
                 .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
                 .setNeutralButton("全选常用", (dialog, which) -> {
                     UiPrefs.get(ctx).setEnabledRegionIdsRaw("1,4,36,188,3,160,211,181");
-                    Toast.makeText(ctx, "已恢复常用分区", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "已恢复常用分区", Toast.LENGTH_SHORT).show();
                     if (onChanged != null) onChanged.run();
                 })
                 .setNegativeButton("取消", null)
@@ -111,7 +112,7 @@ public final class BiliRegions {
                         }
                     }
                     UiPrefs.get(ctx).setEnabledRegionIdsRaw(sb.toString());
-                    Toast.makeText(ctx, count == 0 ? "已设为仅显示推荐" : "已启用 " + count + " 个分区", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, count == 0 ? "已设为仅显示推荐" : "已启用 " + count + " 个分区", Toast.LENGTH_SHORT).show();
                     if (onChanged != null) onChanged.run();
                 })
                 .show();

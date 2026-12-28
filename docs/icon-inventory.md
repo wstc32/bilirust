@@ -2,13 +2,13 @@
 
 Rule: **no emoji or text symbols as icons anywhere in the UI** (body content,
 danmaku and user text are not icons and are untouched). Every icon is a
-VectorDrawable. New icons live in `core-ui/src/main/res/drawable/ic_line_*.xml`:
-24dp, viewport 24, 1.8 stroke, round caps/joins, white artwork — **always tint
-at the use site** (`android:tint` in layout, or `IconHelper` in code), otherwise
-the icon is white-on-white. They sit in the same visual family as the bottom-bar
-`ic_bili_*` icons (which are reused where they already exist: home / dynamic /
-live / person in the drawer). `core-cast` carries duplicates of the six icons it
-needs because it does not depend on `core-ui`.
+VectorDrawable containing the official **Material Symbols Rounded** path
+(Apache-2.0, see `NOTICE` and `docs/m3-adoption.md`): 24dp, white artwork —
+**always tint at the use site** (`android:tint` in layout, or `IconHelper`
+in code), otherwise the icon is white-on-white. Selected states use the
+`*_fill.xml` Fill variants. `core-cast` carries duplicates of the six icons
+it needs because it does not depend on `core-ui`. `ic_app_logo` is the app
+brand mark, not an icon.
 
 Code entry point: `org.bili.rust.ui.IconHelper`
 (`icon` / `iconView` / `iconButton` / `compoundStart` / `compoundEnd` /

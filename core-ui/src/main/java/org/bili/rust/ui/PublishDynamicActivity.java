@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.ClipData;
@@ -136,7 +137,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
 
         voteChip = chip("");
         voteChip.setVisibility(View.GONE);
-        voteChip.setOnClickListener(v -> new AlertDialog.Builder(this)
+        voteChip.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setItems(new String[]{"移除投票"}, (d, w) -> {
                     voteId = 0;
                     voteTitle = "";
@@ -225,12 +226,12 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     // ---- pickers ----
 
     private void pickTopic() {
-        EditText input = new EditText(this);
+        EditText input = M3Inputs.editText(this);
         input.setHint("话题名称");
         input.setText(topic);
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("选择话题")
-                .setView(input)
+                .setView(M3Inputs.wrap(this, input, "话题名称"))
                 .setPositiveButton("确定", (d, w) -> {
                     topic = input.getText().toString().trim().replace("#", "");
                     topicChip.setText(topic.isEmpty() ? "# 选择话题" : "#" + topic + "#");
@@ -241,7 +242,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
 
     private void pickSchedule() {
         if (timerPubTime > 0) {
-            new AlertDialog.Builder(this)
+            new MaterialAlertDialogBuilder(this)
                     .setItems(new String[]{"修改时间", "改为立即发布"}, (d, w) -> {
                         if (w == 0) showSchedulePickers();
                         else {
@@ -266,7 +267,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                 picked.set(Calendar.SECOND, 0);
                 long sec = picked.getTimeInMillis() / 1000;
                 if (sec <= System.currentTimeMillis() / 1000 + 60) {
-                    Toast.makeText(this, "定时时间需晚于当前时间", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(this, "定时时间需晚于当前时间", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 timerPubTime = sec;
@@ -278,7 +279,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     }
 
     private void pickVisibility() {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("可见范围")
                 .setItems(new String[]{"所有人可见", "仅粉丝可见"}, (d, w) -> {
                     onlyFans = w == 1;
@@ -289,7 +290,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     private void pickEmote() {
         String[] emotes = {"[doge]", "[笑哭]", "[打call]", "[OK]", "[星星眼]",
                 "[疑惑]", "[吃瓜]", "[脱单doge]", "[给心心]", "[妙啊]"};
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("表情")
                 .setItems(emotes, (d, w) -> insertAtCursor(emotes[w]))
                 .show();
@@ -298,7 +299,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     private void pickAt() {
         BiliModels.AccountSession session = repo.getSavedSession();
         if (session == null || session.mid <= 0) {
-            Toast.makeText(this, "登录后才能 @ 用户", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "登录后才能 @ 用户", Toast.LENGTH_SHORT).show();
             return;
         }
         repo.getRelations(session.mid, "followings", 1, 50,
@@ -307,13 +308,13 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                     public void onSuccess(List<BiliModels.RelationUser> users) {
                         if (isFinishing() || isDestroyed()) return;
                         if (users == null || users.isEmpty()) {
-                            Toast.makeText(PublishDynamicActivity.this,
+                            M3Feedback.snackbar(PublishDynamicActivity.this,
                                     "暂无关注用户可 @", Toast.LENGTH_SHORT).show();
                             return;
                         }
                         String[] names = new String[users.size()];
                         for (int i = 0; i < users.size(); i++) names[i] = users.get(i).uname;
-                        new AlertDialog.Builder(PublishDynamicActivity.this)
+                        new MaterialAlertDialogBuilder(PublishDynamicActivity.this)
                                 .setTitle("@ 用户")
                                 .setItems(names, (d, w) -> {
                                     BiliModels.RelationUser u = users.get(w);
@@ -328,7 +329,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                     @Override
                     public void onError(String message) {
                         if (!isFinishing() && !isDestroyed()) {
-                            Toast.makeText(PublishDynamicActivity.this, message,
+                            M3Feedback.snackbar(PublishDynamicActivity.this, message,
                                     Toast.LENGTH_SHORT).show();
                         }
                     }
@@ -339,16 +340,16 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText voteTitleInput = new EditText(this);
+        EditText voteTitleInput = M3Inputs.editText(this);
         voteTitleInput.setHint("投票标题");
-        EditText opt1 = new EditText(this);
+        EditText opt1 = M3Inputs.editText(this);
         opt1.setHint("选项一");
-        EditText opt2 = new EditText(this);
+        EditText opt2 = M3Inputs.editText(this);
         opt2.setHint("选项二");
-        box.addView(voteTitleInput);
-        box.addView(opt1);
-        box.addView(opt2);
-        new AlertDialog.Builder(this)
+        box.addView(M3Inputs.wrap(this, voteTitleInput, "投票标题"));
+        box.addView(M3Inputs.wrap(this, opt1, "选项一"));
+        box.addView(M3Inputs.wrap(this, opt2, "选项二"));
+        new MaterialAlertDialogBuilder(this)
                 .setTitle("发起投票")
                 .setView(box)
                 .setPositiveButton("创建", (d, w) -> {
@@ -357,7 +358,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                     options.add(opt1.getText().toString().trim());
                     options.add(opt2.getText().toString().trim());
                     if (t.isEmpty() || options.get(0).isEmpty() || options.get(1).isEmpty()) {
-                        Toast.makeText(this, "投票需要标题和两个选项", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(this, "投票需要标题和两个选项", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     repo.createVote(t, options, new BiliRepository.Callback<Long>() {
@@ -374,7 +375,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                         @Override
                         public void onError(String message) {
                             if (!isFinishing() && !isDestroyed()) {
-                                Toast.makeText(PublishDynamicActivity.this, message,
+                                M3Feedback.snackbar(PublishDynamicActivity.this, message,
                                         Toast.LENGTH_SHORT).show();
                             }
                         }
@@ -385,7 +386,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     }
 
     private void showMore() {
-        new AlertDialog.Builder(this)
+        new MaterialAlertDialogBuilder(this)
                 .setItems(new String[]{"选择话题", "定时发布", "可见范围", "添加图片"},
                         (d, w) -> {
                             if (w == 0) pickTopic();
@@ -399,7 +400,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
 
     private void pickImages() {
         if (imageUris.size() >= MAX_IMAGES) {
-            Toast.makeText(this, "最多添加 9 张图片", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "最多添加 9 张图片", Toast.LENGTH_SHORT).show();
             return;
         }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -438,7 +439,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
             thumb.setImageURI(imageUris.get(i));
             thumb.setContentDescription("已选图片 " + (i + 1) + "，点击移除");
             thumb.setClickable(true);
-            thumb.setOnClickListener(v -> new AlertDialog.Builder(this)
+            thumb.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                     .setItems(new String[]{"移除这张图片"}, (d, w) -> {
                         imageUris.remove(index);
                         rebuildImageGrid();
@@ -493,12 +494,12 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         if (publishing) return;
         BiliModels.AccountSession session = repo.getSavedSession();
         if (session == null || session.mid <= 0) {
-            Toast.makeText(this, "登录后才能发布动态", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "登录后才能发布动态", Toast.LENGTH_SHORT).show();
             return;
         }
         String body = bodyInput.getText().toString().trim();
         if (body.isEmpty() && imageUris.isEmpty() && voteId <= 0) {
-            Toast.makeText(this, "写点什么或选张图吧", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "写点什么或选张图吧", Toast.LENGTH_SHORT).show();
             return;
         }
         publishing = true;
@@ -513,7 +514,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                         @Override
                         public void onSuccess(String dynId) {
                             if (isFinishing() || isDestroyed()) return;
-                            Toast.makeText(PublishDynamicActivity.this,
+                            M3Feedback.snackbar(PublishDynamicActivity.this,
                                     timerPubTime > 0 ? "已定时发布" : "动态发布成功",
                                     Toast.LENGTH_SHORT).show();
                             finish();
@@ -525,7 +526,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                             publishBtn.setText("发布");
                             refreshPublishState();
                             if (!isFinishing() && !isDestroyed()) {
-                                Toast.makeText(PublishDynamicActivity.this, message,
+                                M3Feedback.snackbar(PublishDynamicActivity.this, message,
                                         Toast.LENGTH_LONG).show();
                             }
                         }
@@ -555,7 +556,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
             publishing = false;
             publishBtn.setText("发布");
             refreshPublishState();
-            Toast.makeText(this, "图片读取失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "图片读取失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
             return;
         }
         repo.uploadReplyImage(bytes, "dyn_" + index + ".jpg",
@@ -579,7 +580,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                         publishBtn.setText("发布");
                         refreshPublishState();
                         if (!isFinishing() && !isDestroyed()) {
-                            Toast.makeText(PublishDynamicActivity.this,
+                            M3Feedback.snackbar(PublishDynamicActivity.this,
                                     "图片上传失败：" + message, Toast.LENGTH_LONG).show();
                         }
                     }
@@ -631,7 +632,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     }
 
     private EditText plainInput(String hint, float size, boolean bold) {
-        EditText input = new EditText(this);
+        EditText input = M3Inputs.editText(this);
         input.setHint(hint);
         input.setTextSize(size);
         input.setTextColor(primary());

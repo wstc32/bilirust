@@ -110,15 +110,10 @@ public final class SettingsCenterDialog {
             for (int i = 0; i < GROUPS.length; i++) {
                 if (isTv && i == 0) continue; // TV does not use touchscreen gesture settings
                 final int idx = i;
-                TextView tab = new TextView(ctx);
-                tab.setText(GROUPS[i]);
-                tab.setTextSize(13f);
-                tab.setFocusable(true);
                 boolean sel = idx == activeGroup[0];
-                tab.setTextColor(sel ? 0xFFFB7299 : ThemeHelper.textSecondary(ctx));
-                tab.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-                tab.setBackgroundResource(sel ? R.drawable.bg_ghost_pill_active : R.drawable.bg_ghost_pill);
-                tab.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
+                com.google.android.material.chip.Chip tab =
+                        M3Chips.chip(ctx, GROUPS[i], sel);
+                tab.setFocusable(true);
                 LinearLayout.LayoutParams lp = wide
                         ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -201,7 +196,7 @@ public final class SettingsCenterDialog {
                 addChoiceRow(ctx, host, "重新显示播放器首次手势引导", "重置",
                         "下次进入播放器时再次弹出防呆分区图解", d, tv -> {
                             prefs.setHasSeenGestureGuide(false);
-                            Toast.makeText(ctx, "已重置：下次进入播放器将展示手势引导", Toast.LENGTH_SHORT).show();
+                            M3Feedback.snackbar(ctx, "已重置：下次进入播放器将展示手势引导", Toast.LENGTH_SHORT).show();
                         });
                 break;
             case 1: // 画质与解码
@@ -336,18 +331,18 @@ public final class SettingsCenterDialog {
                 addChoiceRow(ctx, host, "已屏蔽 UP 主名单", blockedCnt > 0 ? ("共 " + blockedCnt + " 人 · 清空") : "空",
                         "长按视频卡片或在 UP 主空间可屏蔽不想看到的创作者", d, tv -> {
                             if (prefs.getBlockedMids().isEmpty()) {
-                                Toast.makeText(ctx, "当前没有已屏蔽的 UP 主", Toast.LENGTH_SHORT).show();
+                                M3Feedback.snackbar(ctx, "当前没有已屏蔽的 UP 主", Toast.LENGTH_SHORT).show();
                                 return;
                             }
                             prefs.clearBlockedMids();
                             tv.setText("空");
-                            Toast.makeText(ctx, "已清空本地屏蔽 UP 主名单", Toast.LENGTH_SHORT).show();
+                            M3Feedback.snackbar(ctx, "已清空本地屏蔽 UP 主名单", Toast.LENGTH_SHORT).show();
                             if (onAccountChanged != null) onAccountChanged.run();
                         });
                 addChoiceRow(ctx, host, "重新显示「长按改列数」提示", "重置",
                         "回到发现页时再次提示长按底部导航或标题可自定义列数", d, tv -> {
                             prefs.setHasSeenColumnTip(false);
-                            Toast.makeText(ctx, "已重置列数提示", Toast.LENGTH_SHORT).show();
+                            M3Feedback.snackbar(ctx, "已重置列数提示", Toast.LENGTH_SHORT).show();
                             if (onAccountChanged != null) onAccountChanged.run();
                         });
                 break;
@@ -364,7 +359,7 @@ public final class SettingsCenterDialog {
                 addChoiceRow(ctx, host, "账号状态", (initSess != null && initSess.mid > 0) ? "退出登录" : "去登录", accLabel, d, tv -> {
                     BiliModels.AccountSession latestSess = repo.getSavedSession();
                     if (latestSess != null && latestSess.mid > 0) {
-                        new android.app.AlertDialog.Builder(ctx)
+                        new com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
                                 .setTitle("退出登录")
                                 .setMessage("确定要退出当前账号吗？")
                                 .setNegativeButton("取消", null)
@@ -372,7 +367,7 @@ public final class SettingsCenterDialog {
                                     repo.clearSession();
                                     tv.setText("去登录");
                                     if (onAccountChanged != null) onAccountChanged.run();
-                                    Toast.makeText(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
+                                    M3Feedback.snackbar(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
                                 }).show();
                     } else {
                         QrLoginDialog.show(ctx, s -> {

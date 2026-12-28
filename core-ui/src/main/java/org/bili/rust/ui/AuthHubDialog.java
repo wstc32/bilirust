@@ -315,7 +315,7 @@ public final class AuthHubDialog {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("BiliLogin", currentUrl[0]));
-                    Toast.makeText(ctx, "已复制登录链接", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "已复制登录链接", Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -342,7 +342,7 @@ public final class AuthHubDialog {
         addSecondaryBtn(ctx, body, anon ? "退出无痕浏览（恢复个性化推荐）" : "先开启无痕浏览（不登录不污染推荐）", anon, d, () -> {
             boolean next = !anon;
             repo.setIncognito(next);
-            Toast.makeText(ctx, next ? "已开启无痕浏览" : "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, next ? "已开启无痕浏览" : "已退出无痕浏览", Toast.LENGTH_SHORT).show();
             if (onSuccess != null) onSuccess.onSuccess(new BiliModels.AccountSession());
             dialog.dismiss();
         });
@@ -397,7 +397,7 @@ public final class AuthHubDialog {
         addSecondaryBtn(ctx, body, anon ? "退出无痕浏览（恢复账号推荐）" : "开启无痕浏览（mid=0 不污染推荐）", anon, d, () -> {
             boolean next = !anon;
             repo.setIncognito(next);
-            Toast.makeText(ctx, next ? "已开启无痕浏览" : "已退出无痕浏览", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, next ? "已开启无痕浏览" : "已退出无痕浏览", Toast.LENGTH_SHORT).show();
             if (onSuccess != null) onSuccess.onSuccess(cur);
             dialog.dismiss();
         });
@@ -422,13 +422,13 @@ public final class AuthHubDialog {
         }
 
         addSecondaryBtn(ctx, body, "退出当前账号", false, d, () -> {
-            new android.app.AlertDialog.Builder(ctx)
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
                     .setTitle("退出登录")
                     .setMessage("确定要退出当前账号吗？退出后需重新登录。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("确定退出", (di, w) -> {
                         repo.clearSession();
-                        Toast.makeText(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "已退出登录", Toast.LENGTH_SHORT).show();
                         if (onSuccess != null) onSuccess.onSuccess(new BiliModels.AccountSession());
                         dialog.dismiss();
                     }).show();
@@ -531,7 +531,7 @@ public final class AuthHubDialog {
         repo.loginWithCookies(sessdata, jct, uid, new BiliRepository.Callback<BiliModels.AccountSession>() {
             @Override
             public void onSuccess(BiliModels.AccountSession data) {
-                Toast.makeText(ctx, "登录成功：" + data.uname, Toast.LENGTH_SHORT).show();
+                M3Feedback.snackbar(ctx, "登录成功：" + data.uname, Toast.LENGTH_SHORT).show();
                 if (onSuccess != null) onSuccess.onSuccess(data);
                 if (dialog.isShowing()) dialog.dismiss();
             }
@@ -539,7 +539,7 @@ public final class AuthHubDialog {
             public void onError(String message) {
                 synced[0] = false;
                 if (dialog.isShowing()) {
-                    Toast.makeText(ctx, "同步登录态失败: " + message, Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "同步登录态失败: " + message, Toast.LENGTH_SHORT).show();
                 }
             }
         });
@@ -571,14 +571,13 @@ public final class AuthHubDialog {
         hint.setPadding(0, (int) (6 * d), 0, (int) (12 * d));
         root.addView(hint);
 
-        EditText et = new EditText(ctx);
+        EditText et = M3Inputs.editText(ctx);
         et.setHint("粘贴登录链接");
-        et.setBackgroundResource(R.drawable.bg_search_pill);
-        et.setTextColor(ThemeHelper.textPrimary(ctx));
+                et.setTextColor(ThemeHelper.textPrimary(ctx));
         et.setHintTextColor(0xFF71717A);
         et.setTextSize(12.5f);
         et.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
-        root.addView(et);
+        root.addView(M3Inputs.wrap(ctx, et, "粘贴登录链接"));
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -609,10 +608,10 @@ public final class AuthHubDialog {
             repo.confirmQrLogin(input, new BiliRepository.Callback<String>() {
                 @Override
                 public void onSuccess(String data) {
-                    Toast.makeText(ctx, data, Toast.LENGTH_LONG).show();
+                    M3Feedback.snackbar(ctx, data, Toast.LENGTH_LONG).show();
                     if (dialog.isShowing()) dialog.dismiss();
                 }
-                @Override public void onError(String message) { Toast.makeText(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show(); }
+                @Override public void onError(String message) { M3Feedback.snackbar(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show(); }
             });
         });
         row.addView(ok, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

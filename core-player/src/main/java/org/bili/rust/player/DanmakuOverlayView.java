@@ -59,6 +59,7 @@ public final class DanmakuOverlayView extends View {
     // Live rooms: danmaku is wall-clock driven, never gated on the video
     // timeline (buffering / audio-only voice rooms froze it before).
     private boolean liveMode = false;
+    private long lastLiveScheduledMs = 0L;
     private long liveEpochUptimeMs = 0L;
     private float textScale = 1.0f;
     private float speedFactor = 1.0f;
@@ -244,11 +245,42 @@ public final class DanmakuOverlayView extends View {
         postInvalidateOnAnimation();
     }
 
+    /**
+     * Incoming live danmaku from other viewers: queued and paced one by
+     * one (see LiveDanmakuPacing), never marked as self, so it renders
+     * with no border box. Only danmaku the user sent (addLocalDanmaku)
+     * gets the sakura border. Bursts stagger instead of landing in the
+     * same frame; a queue trailing the room too far drops the item.
+     */
+    public void addLiveDanmaku(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        long nowPos = getInterpolatedPositionMs();
+        long at = LiveDanmakuPacing.schedule(nowPos, lastLiveScheduledMs);
+        if (at < 0) return;
+        lastLiveScheduledMs = at;
+        BiliModels.DanmakuItem item = new BiliModels.DanmakuItem();
+        item.id = -System.nanoTime();
+        item.progressMs = (int) at;
+        item.mode = 1;
+        item.fontsize = 25;
+        item.color = 0xFFFFFF;
+        item.content = text.trim();
+        item.repeatCount = 1;
+        List<BiliModels.DanmakuItem> updated = new ArrayList<>(items.size() + 1);
+        int from = Math.max(0, items.size() - 240);
+        updated.addAll(items.subList(from, items.size()));
+        updated.add(item);
+        updated.sort(Comparator.comparingInt(a -> a.progressMs));
+        this.items = updated;
+        postInvalidateOnAnimation();
+    }
+
     public void setLiveMode(boolean live) {
         if (liveMode == live) return;
         liveMode = live;
         if (live) {
             liveEpochUptimeMs = SystemClock.uptimeMillis();
+            lastLiveScheduledMs = 0L;
             items = Collections.emptyList();
             assignedTracks.clear();
             postInvalidateOnAnimation();
@@ -384,7 +416,7 @@ public final class DanmakuOverlayView extends View {
             textPaint.setColor((danmakuAlpha << 24) | (rgb == 0 ? 0xFFFFFF : rgb));
 
             float mainW = textPaint.measureText(text);
-            String badge = d.repeatCount > 1 ? ("×" + d.repeatCount) : null;
+            String badge = (!liveMode && d.repeatCount > 1) ? ("×" + d.repeatCount) : null;
             float badgeW = badge != null ? (badgeTextPaint.measureText(badge) + textPaint.getTextSize() * 0.7f) : 0f;
             float totalW = mainW + (badge != null ? badgeW + 8f : 0f);
             long key = d.id != 0 ? d.id : (((long) d.progressMs << 20) ^ i);
@@ -420,7 +452,15 @@ public final class DanmakuOverlayView extends View {
                 float x = width - progress * (width + totalW);
                 float rightEdge = x + totalW;
                 int track = pickScrollTrack(key, x, minGap, maxRows);
-                if (track < 0) continue;
+                if (track < 0) {
+                    if (liveMode && x > width - totalW) {
+                        // No track whose tail has entered yet: hold this
+                        // item at the gate and retry shortly, one by one,
+                        // instead of overlapping or popping in mid-screen.
+                        d.progressMs = (int) (curPosMs + 120L);
+                    }
+                    continue;
+                }
                 if (rightEdge > scrollTrackLastRight[track]) {
                     scrollTrackLastRight[track] = rightEdge;
                 }

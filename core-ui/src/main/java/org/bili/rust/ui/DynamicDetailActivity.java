@@ -184,6 +184,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView avatar = new ImageView(this);
+        avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ImageLoader.loadCircle(avatar, d.authorFace);
@@ -404,7 +405,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                     seg.text != null ? seg.text.replace("@", "") : "", "",
                     card -> { if (pendingVideo != null) pendingVideo.onVideoClick(card); });
         } else if ("topic".equals(seg.kind)) {
-            Toast.makeText(this, seg.text, Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, seg.text, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -487,16 +488,15 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         btnImage.setOnClickListener(v -> pickImage.launch("image/*"));
         row.addView(btnImage);
 
-        etInput = new EditText(this);
+        etInput = M3Inputs.editText(this);
         etInput.setHint("发一条友善的评论...");
         etInput.setTextSize(13.5f);
         etInput.setMaxLines(4);
         etInput.setMinHeight(dp(42));
         etInput.setPadding(dp(14), dp(9), dp(14), dp(9));
-        etInput.setBackgroundResource(R.drawable.bg_search_pill);
-        etInput.setTextColor(ThemeHelper.textPrimary(this));
+                etInput.setTextColor(ThemeHelper.textPrimary(this));
         etInput.setHintTextColor(ThemeHelper.textSecondary(this));
-        row.addView(etInput, new LinearLayout.LayoutParams(0,
+        row.addView(M3Inputs.wrapComposer(this, etInput), new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         ImageView btnEmote = new ImageView(this);
@@ -524,12 +524,12 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         if (sending || item == null || item.commentOid <= 0) return;
         String text = etInput.getText().toString().trim();
         if (text.isEmpty() && pendingImageUri == null) {
-            Toast.makeText(this, "写点什么或选张图吧", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "写点什么或选张图吧", Toast.LENGTH_SHORT).show();
             return;
         }
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
-            Toast.makeText(this, "请先登录后发表评论", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(this, "请先登录后发表评论", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneTabletAuth(this, ns -> {
                 if (ns != null && ns.mid > 0) submit();
             });
@@ -559,14 +559,14 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                             }
                             @Override public void onError(String message) {
                                 sending = false;
-                                Toast.makeText(DynamicDetailActivity.this,
+                                M3Feedback.snackbar(DynamicDetailActivity.this,
                                         "图片上传失败: " + message, Toast.LENGTH_LONG).show();
                             }
                         });
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     sending = false;
-                    Toast.makeText(this, "读取图片失败", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(this, "读取图片失败", Toast.LENGTH_SHORT).show();
                 });
             }
         }).start();
@@ -578,7 +578,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                     @Override public void onSuccess(Boolean data) {
                         sending = false;
                         if (isFinishing() || isDestroyed()) return;
-                        Toast.makeText(DynamicDetailActivity.this, "评论发布成功", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(DynamicDetailActivity.this, "评论发布成功", Toast.LENGTH_SHORT).show();
                         etInput.setText("");
                         etInput.setHint("发一条友善的评论...");
                         replyTarget = null;
@@ -589,7 +589,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                     }
                     @Override public void onError(String message) {
                         sending = false;
-                        Toast.makeText(DynamicDetailActivity.this,
+                        M3Feedback.snackbar(DynamicDetailActivity.this,
                                 "发布失败: " + message, Toast.LENGTH_LONG).show();
                     }
                 });

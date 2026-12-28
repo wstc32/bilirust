@@ -1,6 +1,7 @@
 package org.bili.rust.ui;
 
-import android.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -154,7 +155,7 @@ public final class DeepLinkHelper {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding((int) (20 * d), (int) (14 * d), (int) (20 * d), (int) (6 * d));
 
-        EditText et = new EditText(ctx);
+        EditText et = M3Inputs.editText(ctx);
         et.setHint("输入空降时间（如 01:23 或 90）或粘贴 BV 号 / 链接");
         et.setSingleLine(true);
         String clip = readClipboardText(ctx);
@@ -162,9 +163,9 @@ public final class DeepLinkHelper {
         if (clipTarget != null && clipTarget.isValid()) {
             et.setText(clipTarget.bvid.isEmpty() ? ("https://live.bilibili.com/" + clipTarget.liveRoomId) : clipTarget.bvid);
         }
-        box.addView(et);
+        box.addView(M3Inputs.wrap(ctx, et, "空降时间 / BV 号 / 链接"));
 
-        new AlertDialog.Builder(ctx)
+        new MaterialAlertDialogBuilder(ctx)
                 .setTitle("一键跳转 / 空降")
                 .setView(box)
                 .setNegativeButton("取消", null)
@@ -181,7 +182,7 @@ public final class DeepLinkHelper {
                         if (durationMs > 0 && ms > durationMs) ms = Math.max(0, durationMs - 1000);
                         onTimeJump.onJump(ms);
                     } else {
-                        Toast.makeText(ctx, "格式支持：01:23、1:05:10、纯秒数或 BV 号/链接", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "格式支持：01:23、1:05:10、纯秒数或 BV 号/链接", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();

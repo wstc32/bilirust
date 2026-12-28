@@ -38,7 +38,7 @@ public final class MessageCenterDialog {
         BiliRepository repo = BiliRepository.get(ctx);
         BiliModels.AccountSession sess = repo.getSavedSession();
         if (sess == null || sess.mid <= 0) {
-            Toast.makeText(ctx, "请先登录后查看消息通知", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "请先登录后查看消息通知", Toast.LENGTH_SHORT).show();
             AuthHubDialog.showPhoneTabletAuth(ctx, ns -> {
                 if (ns != null && ns.mid > 0) show(ctx, onOpenVideo);
             });
@@ -138,6 +138,7 @@ public final class MessageCenterDialog {
                         row.setPadding((int) (8 * d), (int) (10 * d), (int) (8 * d), (int) (10 * d));
 
                         ImageView av = new ImageView(ctx);
+                        av.setBackgroundResource(R.drawable.bg_circle_avatar);
                         av.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         GradientDrawable avBg = new GradientDrawable();
                         avBg.setShape(GradientDrawable.OVAL);

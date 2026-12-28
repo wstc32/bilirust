@@ -104,4 +104,108 @@
         <item name="android:windowEnterAnimation">@anim/sheet_slide_up</item>
         <item name="android:windowExitAnimation">@anim/sheet_slide_down</item>
     </style>
+
+    <!-- ===== M3 tokens: typography (one scale, three form factors) ===== -->
+    <style name="TextAppearance.Bili" parent="TextAppearance.Material3.BodyMedium" />
+    <style name="TextAppearance.Bili.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="android:textSize">32sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Bili.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textSize">24sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Bili.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textSize">@dimen/text_section</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Bili.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Bili.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+    <style name="TextAppearance.Bili.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textSize">@dimen/text_body_small</item>
+    </style>
+    <style name="TextAppearance.Bili.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textSize">@dimen/text_caption</item>
+    </style>
+    <style name="TextAppearance.Bili.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Bili.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- ===== M3 tokens: shape (brand rounded corners) ===== -->
+    <style name="ShapeAppearance.Bili" parent="ShapeAppearance.Material3.SmallComponent" />
+    <style name="ShapeAppearance.Bili.Small" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/radius_sm</item>
+    </style>
+    <style name="ShapeAppearance.Bili.Medium" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/radius_md</item>
+    </style>
+    <style name="ShapeAppearance.Bili.Large" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="ShapeAppearance.Bili.Pill" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- ===== M3 standard components on brand tokens ===== -->
+    <style name="Widget.Bili.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="android:textAppearance">@style/TextAppearance.Bili.LabelLarge</item>
+    </style>
+    <style name="Widget.Bili.Tab" parent="Widget.Material3.TabLayout">
+        <item name="tabIndicatorColor">@color/bili_pink_brand</item>
+        <item name="tabSelectedTextColor">@color/bili_pink</item>
+        <item name="tabTextColor">@color/cinema_text_primary</item>
+        <item name="tabTextAppearance">@style/TextAppearance.Bili.LabelLarge</item>
+        <item name="tabIndicatorHeight">3dp</item>
+        <item name="tabIndicatorAnimationMode">elastic</item>
+    </style>
+    <style name="Widget.Bili.Slider" parent="Widget.Material3.Slider">
+        <item name="thumbColor">@color/bili_pink_brand</item>
+        <item name="trackColorActive">@color/bili_pink_brand</item>
+    </style>
+    <style name="Widget.Bili.Snackbar" parent="Widget.Material3.Snackbar">
+        <item name="shapeAppearance">@style/ShapeAppearance.Bili.Medium</item>
+    </style>
+    <style name="ThemeOverlay.Bili.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Bili.BottomSheet</item>
+    </style>
+    <style name="Widget.Bili.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="shapeAppearance">@style/ShapeAppearance.Bili.Large</item>
+        <item name="android:backgroundTint">@color/cinema_surface_1</item>
+    </style>
+    <style name="ThemeOverlay.Bili.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="materialAlertDialogTitleTextStyle">@style/TextAppearance.Bili.TitleMedium</item>
+        <item name="materialAlertDialogBodyTextStyle">@style/TextAppearance.Bili.BodyMedium</item>
+    </style>
+    <style name="Widget.Bili.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxCornerRadiusTopStart">@dimen/radius_md</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/radius_md</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/radius_md</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/radius_md</item>
+        <item name="hintTextAppearance">@style/TextAppearance.Bili.BodyMedium</item>
+    </style>
+    <style name="Widget.Bili.TextInputPill" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundColor">@color/cinema_pill_bg</item>
+        <item name="boxCornerRadiusTopStart">999dp</item>
+        <item name="boxCornerRadiusTopEnd">999dp</item>
+        <item name="boxCornerRadiusBottomStart">999dp</item>
+        <item name="boxCornerRadiusBottomEnd">999dp</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">0dp</item>
+        <item name="hintEnabled">false</item>
+    </style>
 </resources>
+

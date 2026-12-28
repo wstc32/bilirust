@@ -38,7 +38,8 @@ public final class SubReplySheetDialog {
         BiliRepository repo = BiliRepository.get(ctx);
         float d = ctx.getResources().getDisplayMetrics().density;
 
-        Dialog dialog = new Dialog(ctx);
+        com.google.android.material.bottomsheet.BottomSheetDialog dialog =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout root = new LinearLayout(ctx);
@@ -111,7 +112,7 @@ public final class SubReplySheetDialog {
 
                     @Override
                     public void onError(String message) {
-                        Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                     }
                 })
         );
@@ -138,14 +139,13 @@ public final class SubReplySheetDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cpLp.topMargin = (int) (8 * d);
 
-        EditText etReply = new EditText(ctx);
+        EditText etReply = M3Inputs.editText(ctx);
         etReply.setHint("回复 @" + (rootItem.uname != null ? rootItem.uname : "楼主") + "...");
         etReply.setTextColor(ThemeHelper.textPrimary(ctx));
         etReply.setHintTextColor(ThemeHelper.textSecondary(ctx));
         etReply.setTextSize(13f);
-        etReply.setBackgroundResource(R.drawable.bg_search_pill);
-        etReply.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
-        composer.addView(etReply, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                etReply.setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+        composer.addView(M3Inputs.wrapComposer(ctx, etReply), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView btnSend = new TextView(ctx);
         btnSend.setText("发送");
@@ -215,7 +215,7 @@ public final class SubReplySheetDialog {
                     etReply.setText("");
                     targetParentRpid[0] = rootItem.rpid;
                     etReply.setHint("回复 @" + rootItem.uname + "...");
-                    Toast.makeText(ctx, "回复已发送", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, "回复已发送", Toast.LENGTH_SHORT).show();
                     pn[0] = 1;
                     loadPageRef[0].run();
                 }
@@ -224,7 +224,7 @@ public final class SubReplySheetDialog {
                 public void onError(String message) {
                     if (!dialog.isShowing()) return;
                     btnSend.setEnabled(true);
-                    Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(ctx, message, Toast.LENGTH_SHORT).show();
                 }
             });
         });
@@ -232,12 +232,6 @@ public final class SubReplySheetDialog {
         loadPageRef[0].run();
 
         dialog.setContentView(root);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min((int) (screenW * 0.94f), (int) (540 * d)), ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
         dialog.show();
     }
 }

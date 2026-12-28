@@ -177,22 +177,22 @@ public final class LinkRouter {
                                    DynamicDetailActivity.OnVideoClick video,
                                    DynamicDetailActivity.OnLiveClick live) {
         if (ctx == null || idStr == null || idStr.isEmpty()) return;
-        Toast.makeText(ctx, "正在打开动态…", Toast.LENGTH_SHORT).show();
+        M3Feedback.snackbar(ctx, "正在打开动态…", Toast.LENGTH_SHORT).show();
         BiliRepository.get(ctx).getDynamicDetail(idStr,
                 new BiliRepository.Callback<BiliModels.DynamicItem>() {
                     @Override public void onSuccess(BiliModels.DynamicItem item) {
                         if (item != null) DynamicDetailActivity.launch(ctx, item, video, live);
-                        else Toast.makeText(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
+                        else M3Feedback.snackbar(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
                     }
                     @Override public void onError(String message) {
-                        Toast.makeText(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
+                        M3Feedback.snackbar(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
                     }
                 });
     }
 
     private static void resolveShort(Context ctx, String url, Host host, int depth) {
         String start = url.startsWith("http") ? url : "https://" + url;
-        Toast.makeText(ctx, "正在解析链接…", Toast.LENGTH_SHORT).show();
+        M3Feedback.snackbar(ctx, "正在解析链接…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             String resolved = followRedirects(start);
             new Handler(Looper.getMainLooper()).post(() -> {
@@ -235,7 +235,7 @@ public final class LinkRouter {
         try {
             ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (Exception e) {
-            Toast.makeText(ctx, "无法打开链接", Toast.LENGTH_SHORT).show();
+            M3Feedback.snackbar(ctx, "无法打开链接", Toast.LENGTH_SHORT).show();
         }
     }
 }
