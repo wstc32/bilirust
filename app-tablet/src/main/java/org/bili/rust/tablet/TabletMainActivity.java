@@ -242,9 +242,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btn_rail_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }));
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }, false));
         findViewById(R.id.btn_tablet_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }));
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); updateTabletColumnTip(); }, false));
         btnTabletMode.setOnClickListener(v -> {
             boolean next = !repo.isIncognito();
             repo.setIncognito(next);
@@ -311,8 +313,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
         View tabletMineTheme = findViewById(R.id.btn_tablet_mine_theme);
         if (tabletMineTheme != null) tabletMineTheme.setOnClickListener(v ->
-                org.bili.rust.ui.SettingsActivity.launch(this,
-                        () -> { refreshAccountUi(); updateModeUi(); rebuildTabletRegions(); }, false));
+                org.bili.rust.ui.ThemeCenterActivity.launch(this, this::recreate));
         View tabletMineNight = findViewById(R.id.btn_tablet_mine_night);
         if (tabletMineNight != null) tabletMineNight.setOnClickListener(v -> {
             org.bili.rust.ui.UiPrefs prefs = org.bili.rust.ui.UiPrefs.get(this);
@@ -414,8 +415,10 @@ public final class TabletMainActivity extends AppCompatActivity {
         updateModeUi();
         rebuildTabletRegions();
         updateVisibility();
+        ThemeHelper.applyActivityChrome(this, null, swipeRefresh, null, rail);
         reloadCurrent();
         autoRefreshProfile();
+        org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
     }
 
     private void refreshTabletMineLibrary() {

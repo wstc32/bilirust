@@ -94,6 +94,8 @@ public final class TvMainActivity extends AppCompatActivity {
     private boolean homeLoaded;
 
     private View gridContainer;
+    private android.view.ViewStub stubGridContainer;
+    private boolean gridInflated;
     private TextView tvGridTitle, tvGridEmptyMsg;
     private View gridEmpty;
     private TextView btnGridLogin, btnGridHome;
@@ -102,6 +104,10 @@ public final class TvMainActivity extends AppCompatActivity {
     private final RecyclerView.RecycledViewPool sharedLiveRowPool = new RecyclerView.RecycledViewPool();
     private VideoCardAdapter gridAdapter;
     private LiveRoomAdapter liveGridAdapter;
+    private final List<BiliRegions.Region> pendingRegionRows = new ArrayList<>();
+    private boolean pendingLiveRow = true;
+    private boolean earlyHomeFeedInFlight = false;
+    private List<BiliModels.VideoCard> earlyHomeFeedData;
     private int gridSpan = 4;
     private GridKind gridKind = GridKind.POPULAR;
     private int gridPage = 1;
@@ -119,6 +125,30 @@ public final class TvMainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Low-RAM TV mode + early Rust home-feed prefetch BEFORE setContentView,
+        // overlapping System.loadLibrary/Tokio/TLS/HTTP2 with XML layout inflation.
+        ImageLoader.setLowRamMode(true);
+        repo = BiliRepository.get(this);
+        earlyHomeFeedInFlight = true;
+        final int earlyFresh = homeFreshIdx++;
+        repo.getHomeFeed(earlyFresh, 12, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                earlyHomeFeedInFlight = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (!homeRows.isEmpty()) {
+                    rowVideoCallback(homeRows.get(0), false).onSuccess(data);
+                } else {
+                    earlyHomeFeedData = data;
+                }
+            }
+            @Override public void onError(String message) {
+                earlyHomeFeedInFlight = false;
+                if (!homeRows.isEmpty()) {
+                    homeRows.get(0).loading = false;
+                }
+            }
+        });
+
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_main);
@@ -129,7 +159,6 @@ public final class TvMainActivity extends AppCompatActivity {
             sysCtrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
         }
 
-        repo = BiliRepository.get(this);
         sharedVideoRowPool.setMaxRecycledViews(0, 16);
         sharedLiveRowPool.setMaxRecycledViews(0, 8);
         topBarScroll = findViewById(R.id.tv_top_bar_scroll);
@@ -156,7 +185,6 @@ public final class TvMainActivity extends AppCompatActivity {
                 tvRoot.setPadding(l, t, r, b));
 
         heroContainer = findViewById(R.id.hero_container);
-        favRows = findViewById(R.id.fav_rows);
         heroContainer.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) { contentRow = -2; contentPos = 0; }
         });
@@ -170,27 +198,76 @@ public final class TvMainActivity extends AppCompatActivity {
         tvHeroTitle = findViewById(R.id.tv_hero_title);
         tvHeroMeta = findViewById(R.id.tv_hero_meta);
         tvCastStatus = findViewById(R.id.tv_cast_status);
-
-        gridContainer = findViewById(R.id.grid_container);
-        tvGridTitle = findViewById(R.id.tv_grid_title);
-        tvGridEmptyMsg = findViewById(R.id.tv_grid_empty_msg);
-        gridEmpty = findViewById(R.id.grid_empty);
-        btnGridLogin = findViewById(R.id.btn_grid_login);
-        btnGridHome = findViewById(R.id.btn_grid_home);
-        rvGrid = findViewById(R.id.rv_tv_grid);
-        rvLiveGrid = findViewById(R.id.rv_tv_live_grid);
-        setupGrid();
+        stubGridContainer = findViewById(R.id.stub_grid_container);
 
         setupNav();
         buildHomeRows();
         refreshAccountUi();
         updateModeUi();
-        startCastReceiver();
-        selectTab(Tab.HOME);
-        autoRefreshProfile();
+        activeTab = Tab.HOME;
+        Tab[] tabs = Tab.values();
+        for (int i = 0; i < tabs.length; i++) {
+            boolean sel = tabs[i] == Tab.HOME;
+            tabNavItems.get(i).setSelected(sel);
+            tabNavItems.get(i).setTextColor(sel ? 0xFFFFFFFF : 0xFFD4D4D8);
+        }
+        showHome();
+        homeLoaded = true;
+        if (earlyHomeFeedData != null) {
+            List<BiliModels.VideoCard> ready = earlyHomeFeedData;
+            earlyHomeFeedData = null;
+            rowVideoCallback(homeRows.get(0), false).onSuccess(ready);
+        } else if (earlyHomeFeedInFlight) {
+            homeRows.get(0).loading = true;
+        } else {
+            loadRecommendRow(homeRows.get(0));
+        }
         // Deterministic initial focus: 首页 in the top nav.
         tabNavItems.get(Tab.HOME.ordinal()).post(() ->
                 tabNavItems.get(Tab.HOME.ordinal()).requestFocus());
+        // Phase 2 after first frame: hydrate remaining rows & non-critical background services.
+        getWindow().getDecorView().post(this::scheduleDeferredBoot);
+    }
+
+    private void scheduleDeferredBoot() {
+        handler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) ensureNextRows(true, 0);
+        }, 250L);
+        handler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) ensureNextRows(false, 2);
+        }, 1000L);
+        handler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) ensureNextRows(false, 2);
+        }, 2200L);
+        handler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) startCastReceiver();
+        }, 2800L);
+        handler.postDelayed(() -> {
+            if (!isFinishing() && !isDestroyed()) autoRefreshProfile();
+        }, 3200L);
+    }
+
+    private void ensureGridInflated() {
+        if (gridInflated) return;
+        gridInflated = true;
+        gridContainer = stubGridContainer != null ? stubGridContainer.inflate() : findViewById(R.id.grid_container);
+        favRows = gridContainer.findViewById(R.id.fav_rows);
+        tvGridTitle = gridContainer.findViewById(R.id.tv_grid_title);
+        tvGridEmptyMsg = gridContainer.findViewById(R.id.tv_grid_empty_msg);
+        gridEmpty = gridContainer.findViewById(R.id.grid_empty);
+        btnGridLogin = gridContainer.findViewById(R.id.btn_grid_login);
+        btnGridHome = gridContainer.findViewById(R.id.btn_grid_home);
+        rvGrid = gridContainer.findViewById(R.id.rv_tv_grid);
+        rvLiveGrid = gridContainer.findViewById(R.id.rv_tv_live_grid);
+        btnGridLogin.setOnClickListener(v -> QrLoginDialog.show(this, ns -> {
+            refreshAccountUi();
+            if (ns != null && ns.mid > 0) selectTab(activeTab);
+        }));
+        btnGridHome.setOnClickListener(v -> {
+            selectTab(Tab.HOME);
+            tabNavItems.get(Tab.HOME.ordinal()).requestFocus();
+        });
+        setupGrid();
     }
 
     private int dp(float v) {
@@ -234,14 +311,6 @@ public final class TvMainActivity extends AppCompatActivity {
             reloadActiveContent();
         });
         navLogin.setOnClickListener(v -> onLoginNavClicked());
-        btnGridLogin.setOnClickListener(v -> QrLoginDialog.show(this, ns -> {
-            refreshAccountUi();
-            if (ns != null && ns.mid > 0) selectTab(activeTab);
-        }));
-        btnGridHome.setOnClickListener(v -> {
-            selectTab(Tab.HOME);
-            tabNavItems.get(Tab.HOME.ordinal()).requestFocus();
-        });
     }
 
     private void scrollTopBarTo(View item) {
@@ -306,6 +375,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
     private int bangumiSubTab = 0;
     private void showBangumiTv() {
+        ensureGridInflated();
         homeScroll.setVisibility(View.GONE);
         gridContainer.setVisibility(View.VISIBLE);
         if (favRows != null) favRows.setVisibility(View.GONE);
@@ -429,7 +499,7 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void showHome() {
         homeScroll.setVisibility(View.VISIBLE);
-        gridContainer.setVisibility(View.GONE);
+        if (gridContainer != null) gridContainer.setVisibility(View.GONE);
         if (contentRow < 0) contentRow = 0;
     }
 
@@ -449,42 +519,67 @@ public final class TvMainActivity extends AppCompatActivity {
     private void buildHomeRows() {
         rowsContainer.removeAllViews();
         homeRows.clear();
-        homeRows.add(makeRow("为你推荐", 0, "换一批", v -> {
-            Row row = homeRows.get(0);
-            loadRecommendRow(row);
-        }));
-        homeRows.add(makeRow("正在直播", -1, "全部直播", v -> {
-            selectTab(Tab.LIVE);
-            tabNavItems.get(Tab.LIVE.ordinal()).requestFocus();
-        }));
-        for (BiliRegions.Region region : homeRegions()) {
-            final BiliRegions.Region r = region;
-            homeRows.add(makeRow(r.name, r.rid, "更多", v -> openRegionGrid(r)));
+        pendingRegionRows.clear();
+        pendingLiveRow = true;
+        // Phase 1: build ONLY Row 0 (为你推荐) synchronously for minimal cold-start inflate & RAM.
+        Row rec = makeRow("为你推荐", 0, "换一批", v -> {
+            if (!homeRows.isEmpty()) loadRecommendRow(homeRows.get(0));
+        });
+        homeRows.add(rec);
+        attachRowFocusListener(0, rec);
+        pendingRegionRows.addAll(homeRegions());
+    }
+
+    private void attachRowFocusListener(final int rowIdx, Row row) {
+        if (row.videoAdapter != null) {
+            row.videoAdapter.setOnVideoFocusListener((card, pos) -> {
+                contentRow = rowIdx;
+                contentPos = pos;
+                updateHeroVideo(card);
+                if (rowIdx >= homeRows.size() - 2) {
+                    ensureNextRows(false, 2);
+                }
+                if (row.regionRid == 0 && !row.loading
+                        && pos >= row.videoAdapter.getItemCount() - 4) {
+                    loadMoreRecommendRow(row);
+                }
+            });
         }
-        for (int i = 0; i < homeRows.size(); i++) {
-            final int rowIdx = i;
-            Row row = homeRows.get(i);
-            if (row.videoAdapter != null) {
-                row.videoAdapter.setOnVideoFocusListener((card, pos) -> {
-                    contentRow = rowIdx;
-                    contentPos = pos;
-                    updateHeroVideo(card);
-                    if (row.regionRid == 0 && !row.loading
-                            && pos >= row.videoAdapter.getItemCount() - 4) {
-                        loadMoreRecommendRow(row);
-                    }
-                });
-            }
-            if (row.liveAdapter != null) {
-                row.liveAdapter.setOnLiveFocusListener((room, pos) -> {
-                    contentRow = rowIdx;
-                    contentPos = pos;
-                    updateHeroLive(room);
-                    if (!row.loading && pos >= row.liveAdapter.getItemCount() - 4) {
-                        loadMoreLiveRow(row);
-                    }
-                });
-            }
+        if (row.liveAdapter != null) {
+            row.liveAdapter.setOnLiveFocusListener((room, pos) -> {
+                contentRow = rowIdx;
+                contentPos = pos;
+                updateHeroLive(room);
+                if (rowIdx >= homeRows.size() - 2) {
+                    ensureNextRows(false, 2);
+                }
+                if (!row.loading && pos >= row.liveAdapter.getItemCount() - 4) {
+                    loadMoreLiveRow(row);
+                }
+            });
+        }
+    }
+
+    private void ensureNextRows(boolean includeLive, int regionCount) {
+        if (includeLive && pendingLiveRow) {
+            pendingLiveRow = false;
+            int idx = homeRows.size();
+            Row liveRow = makeRow("正在直播", -1, "全部直播", v -> {
+                selectTab(Tab.LIVE);
+                tabNavItems.get(Tab.LIVE.ordinal()).requestFocus();
+            });
+            homeRows.add(liveRow);
+            attachRowFocusListener(idx, liveRow);
+            loadLiveRow(liveRow);
+        }
+        for (int i = 0; i < regionCount && !pendingRegionRows.isEmpty(); i++) {
+            final BiliRegions.Region r = pendingRegionRows.remove(0);
+            int idx = homeRows.size();
+            Row row = makeRow(r.name, r.rid, "更多", v -> openRegionGrid(r));
+            homeRows.add(row);
+            attachRowFocusListener(idx, row);
+            row.loading = true;
+            repo.getRegionFeed(r.rid, 1, 20, rowVideoCallback(row, false));
         }
     }
 
@@ -631,7 +726,7 @@ public final class TvMainActivity extends AppCompatActivity {
         String owner = card.ownerName != null ? card.ownerName : "";
         tvHeroMeta.setText("精选推荐 · " + owner + " · " + FormatUtils.formatCount(card.view)
                 + "次观看 · " + FormatUtils.formatDuration(card.duration));
-        ImageLoader.loadSized(ivHeroBg, card.pic, 1280, 360,
+        ImageLoader.loadSized(ivHeroBg, card.pic, 960, 270,
                 org.bili.rust.ui.ImageLoadLogic.PRIORITY_FIRST_SCREEN);
     }
 
@@ -642,7 +737,7 @@ public final class TvMainActivity extends AppCompatActivity {
         tvHeroTitle.setText(room.title != null ? room.title : "");
         tvHeroMeta.setText("LIVE 正在直播 · " + room.uname + " · "
                 + FormatUtils.formatCount(room.online) + "人气");
-        ImageLoader.loadSized(ivHeroBg, room.cover, 1280, 360,
+        ImageLoader.loadSized(ivHeroBg, room.cover, 960, 270,
                 org.bili.rust.ui.ImageLoadLogic.PRIORITY_FIRST_SCREEN);
     }
 
@@ -680,6 +775,7 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void showGrid(GridKind kind, String title) {
+        ensureGridInflated();
         gridKind = kind;
         homeScroll.setVisibility(View.GONE);
         gridContainer.setVisibility(View.VISIBLE);
@@ -1051,6 +1147,9 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void focusNextHeader(int rowIdx) {
+        if (rowIdx >= homeRows.size()) {
+            ensureNextRows(true, 2);
+        }
         if (rowIdx < 0 || rowIdx >= homeRows.size()) return; // bottom: stay
         homeRows.get(rowIdx).moreView.requestFocus();
         scrollHomeToRow(rowIdx);
@@ -1157,7 +1256,7 @@ public final class TvMainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (activeTab != Tab.HOME || gridContainer.getVisibility() == View.VISIBLE) {
+        if (activeTab != Tab.HOME || (gridContainer != null && gridContainer.getVisibility() == View.VISIBLE)) {
             selectTab(Tab.HOME);
             tabNavItems.get(Tab.HOME.ordinal()).requestFocus();
             return;

@@ -83,6 +83,18 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private long playUrlRequestedCid = 0L;
     private int loadGen = 0;
     private final Runnable entryCoverTimeout = this::hideEntryCover;
+    // Early parallel prefetch state (runs before setContentView / ExoPlayer init).
+    private boolean playerReady = false;
+    private int earlyGen = 0;
+    private long earlyPlayUrlCid = 0L;
+    private long earlySeekMs = 0L;
+    private boolean earlyDetailRequested = false;
+    private boolean earlyLiveRequested = false;
+    private BiliModels.PlayStreamInfo earlyPlayStream;
+    private BiliModels.LiveStreamInfo earlyLiveStream;
+    private BiliModels.VideoDetail earlyVideoDetail;
+    private boolean followStateSynced = false;
+    private final Runnable deferredFollowRunnable = this::triggerDeferredFollowSync;
     // 返回两次确认：第一次出下拉+提示，窗口内第二次才退出
     private long backConfirmDeadline = 0L;
     private static final long BACK_CONFIRM_WINDOW_MS = 2600L;
@@ -114,7 +126,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     };
 
     private void startCastWaitLoop() {
-        if (castWaitThread != null) return;
+        if (castWaitThread != null || !pollingCast || isFinishing() || isDestroyed()) return;
         castWaitThread = new Thread(() -> {
             while (pollingCast && !isFinishing() && !isDestroyed()) {
                 BiliModels.CastCommand cmd = repo.tvReceiverWaitCommandBlocking(12_000);
@@ -132,9 +144,95 @@ public final class TvPlayerActivity extends AppCompatActivity {
         castWaitThread.start();
     }
 
+    private void kickoffEarlyPrefetch(Intent intent) {
+        if (intent == null) return;
+        String rawBvid = intent.getStringExtra("bvid");
+        String targetBvid = rawBvid != null ? rawBvid : "";
+        long targetLive = intent.getLongExtra("live_room_id", 0);
+        long targetCid = intent.getLongExtra("cid", 0);
+        long initPos = Math.max(0L, intent.getLongExtra("pos_ms", 0));
+        if (targetBvid.isEmpty() && targetLive <= 0) {
+            DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(intent);
+            if (deep != null && deep.isValid()) {
+                targetBvid = deep.bvid != null ? deep.bvid : "";
+                targetLive = deep.liveRoomId;
+                if (deep.startMs > 0) initPos = deep.startMs;
+            }
+        }
+        int targetQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
+        int targetLiveQn = prefs.getLiveQn();
+        earlyGen = loadGen + 1;
+        earlySeekMs = initPos > 0 ? initPos : (!targetBvid.isEmpty() ? prefs.getVideoProgress(targetBvid) : 0L);
+        earlyPlayStream = null;
+        earlyLiveStream = null;
+        earlyVideoDetail = null;
+        earlyDetailRequested = false;
+        earlyLiveRequested = false;
+        earlyPlayUrlCid = 0L;
+        final int gen = earlyGen;
+
+        if (targetLive > 0) {
+            earlyLiveRequested = true;
+            repo.getLivePlayUrl(targetLive, targetLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+                @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                    if (isFinishing() || isDestroyed() || gen != earlyGen) return;
+                    if (playerReady && gen == loadGen && controller != null) {
+                        controller.playLiveStream(stream);
+                    } else {
+                        earlyLiveStream = stream;
+                    }
+                }
+                @Override public void onError(String message) {
+                    earlyLiveRequested = false;
+                }
+            });
+        } else if (!targetBvid.isEmpty()) {
+            earlyDetailRequested = true;
+            repo.getVideoDetail(targetBvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
+                @Override public void onSuccess(BiliModels.VideoDetail detail) {
+                    if (isFinishing() || isDestroyed() || gen != earlyGen) return;
+                    if (playerReady && gen == loadGen && controller != null) {
+                        applyVideoDetail(detail, earlySeekMs, gen);
+                    } else {
+                        earlyVideoDetail = detail;
+                    }
+                }
+                @Override public void onError(String message) {
+                    earlyDetailRequested = false;
+                }
+            });
+            if (targetCid > 0) {
+                earlyPlayUrlCid = targetCid;
+                repo.getPlayUrl(targetBvid, targetCid, targetQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
+                    @Override public void onSuccess(BiliModels.PlayStreamInfo stream) {
+                        if (isFinishing() || isDestroyed() || gen != earlyGen) return;
+                        if (playerReady && gen == loadGen && controller != null) {
+                            applyPlayStream(stream, earlySeekMs);
+                        } else {
+                            earlyPlayStream = stream;
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        earlyPlayUrlCid = 0L;
+                    }
+                });
+            }
+        }
+    }
+
+    private void triggerDeferredFollowSync() {
+        if (followStateSynced || currentOwnerMid <= 0 || isFinishing() || isDestroyed()) return;
+        followStateSynced = true;
+        handler.removeCallbacks(deferredFollowRunnable);
+        syncOwnerFollowState(currentOwnerMid);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         entryStartElapsed = android.os.SystemClock.elapsedRealtime();
+        repo = BiliRepository.get(this);
+        prefs = UiPrefs.get(this);
+        kickoffEarlyPrefetch(getIntent());
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_player);
@@ -145,8 +243,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
             sysCtrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
         }
 
-        repo = BiliRepository.get(this);
-        prefs = UiPrefs.get(this);
         org.bili.rust.player.HdrDolbyEngine.activateWindowColorMode(this, prefs.isHdrActivationEnabled());
         PlayerView playerView = findViewById(R.id.tv_player_view);
         danmakuView = findViewById(R.id.tv_danmaku_view);
@@ -234,6 +330,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             public void onFirstFrameRendered() {
                 if (isFinishing() || isDestroyed()) return;
                 hideEntryCover();
+                triggerDeferredFollowSync();
                 if (!firstFrameLogged) {
                     firstFrameLogged = true;
                     android.util.Log.i("TvPlayerEntry", "first frame +"
@@ -289,15 +386,23 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
         });
 
+        playerReady = true;
         handleIntent(getIntent());
         hideOsdImmediately();
-        startCastWaitLoop();
+        handler.postDelayed(this::startCastWaitLoop, 2200L);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        earlyGen = -1;
+        earlyPlayStream = null;
+        earlyLiveStream = null;
+        earlyVideoDetail = null;
+        earlyDetailRequested = false;
+        earlyLiveRequested = false;
+        earlyPlayUrlCid = 0L;
         handleIntent(intent);
         hideOsdImmediately();
     }
@@ -419,6 +524,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
         firstFrameLogged = false;
         playUrlRequestedCid = 0L;
         backConfirmDeadline = 0L;
+        followStateSynced = false;
+        handler.removeCallbacks(deferredFollowRunnable);
         loadGen++;
         entryStartElapsed = android.os.SystemClock.elapsedRealtime();
         showEntryCover(intent.getStringExtra("pic"));
@@ -431,6 +538,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (danmakuView != null) danmakuView.setLiveMode(true);
         if (btnTvPages != null) btnTvPages.setVisibility(View.GONE);
         if (btnTvQuality != null) btnTvQuality.setText(liveQnLabel(liveQn));
+        handler.postDelayed(deferredFollowRunnable, 2000L);
         repo.getLiveRoomInfo(roomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveRoomInfo info) {
@@ -442,21 +550,29 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 String t = (info.title != null && !info.title.isEmpty()) ? info.title : ("直播间 " + roomId);
                 String anchor = !currentOwnerName.isEmpty() ? (" · " + currentOwnerName) : "";
                 tvTitle.setText(area + t + anchor + online);
-                syncOwnerFollowState(currentOwnerMid);
+                if (followStateSynced) syncOwnerFollowState(currentOwnerMid);
             }
             @Override public void onError(String message) {}
         });
-        repo.getLivePlayUrl(roomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
-            @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                if (isFinishing() || isDestroyed() || gen != loadGen) return;
-                controller.playLiveStream(stream);
+        if (gen == earlyGen && earlyLiveRequested) {
+            if (earlyLiveStream != null) {
+                BiliModels.LiveStreamInfo s = earlyLiveStream;
+                earlyLiveStream = null;
+                controller.playLiveStream(s);
             }
-            @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed() || gen != loadGen) return;
-                hideEntryCover();
-                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
-            }
-        });
+        } else {
+            repo.getLivePlayUrl(roomId, liveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
+                @Override public void onSuccess(BiliModels.LiveStreamInfo stream) {
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                    controller.playLiveStream(stream);
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                    hideEntryCover();
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "直播拉流失败: " + message, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         if (liveDanmakuClient == null) liveDanmakuClient = new org.bili.rust.ui.LiveDanmakuClient();
         liveDanmakuClient.start(repo, roomId, list -> {
             if (isFinishing() || isDestroyed() || gen != loadGen || list == null || danmakuView == null || !danmakuView.isDanmakuEnabled()) return;
@@ -468,50 +584,81 @@ public final class TvPlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void applyVideoDetail(BiliModels.VideoDetail detail, long effectiveSeekMs, int gen) {
+        if (isFinishing() || isDestroyed() || gen != loadGen || detail == null) return;
+        currentAid = detail.aid;
+        currentReplyTotal = Math.max(0, detail.reply);
+        currentOwnerMid = detail.ownerMid;
+        currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
+        if (followStateSynced) syncOwnerFollowState(currentOwnerMid);
+        long targetCid = currentCid > 0 ? currentCid : detail.cid;
+        currentCid = targetCid;
+        videoPages = detail.pages;
+        if (btnTvPages != null) {
+            boolean multiP = videoPages != null && videoPages.size() > 1;
+            btnTvPages.setVisibility(multiP ? View.VISIBLE : View.GONE);
+            if (multiP) btnTvPages.setText("选集 (" + videoPages.size() + "P)");
+        }
+        tvTitle.setText(detail.title);
+        controller.resetDanmakuSegments();
+        controller.setSpeed(currentSpeed);
+        if (detail.pic != null && !detail.pic.isEmpty()
+                && entryCover != null && entryCover.getVisibility() == View.VISIBLE) {
+            org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, detail.pic, 960, 540);
+        }
+        if (playUrlRequestedCid != targetCid) {
+            playUrlRequestedCid = targetCid;
+            fetchPlayUrl(targetCid, effectiveSeekMs);
+        }
+        // 弹幕/防挡/推广段非首帧必需：延后加载，首帧与解码优先。
+        handler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed() || gen != loadGen) return;
+            loadDmMask(targetCid);
+            loadDanmakuDeferred(detail, targetCid, gen);
+        }, 1400L);
+    }
+
+    private void applyPlayStream(BiliModels.PlayStreamInfo stream, long seekMs) {
+        lastStream = stream;
+        if (stream.quality > 0) {
+            currentQn = stream.quality;
+            btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
+        }
+        controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+        controller.setSpeed(currentSpeed);
+    }
+
     private void loadVideo(long seekMs) {
         final int gen = loadGen;
         if (danmakuView != null) danmakuView.setLiveMode(false);
         final long effectiveSeekMs = seekMs > 0 ? seekMs : prefs.getVideoProgress(bvid);
-        // cid 已知时取流与详情并行，不串行等详情回来才拉流（进入卡一下主因）。
+        handler.postDelayed(deferredFollowRunnable, 2000L);
+        // cid 已知时取流与详情并行（优先复用 onCreate 提前发起的请求）。
         if (currentCid > 0 && playUrlRequestedCid != currentCid) {
             playUrlRequestedCid = currentCid;
-            android.util.Log.i("TvPlayerEntry", "fetchPlayUrl parallel cid=" + currentCid);
-            fetchPlayUrl(currentCid, effectiveSeekMs);
+            if (gen == earlyGen && earlyPlayUrlCid == currentCid) {
+                if (earlyPlayStream != null) {
+                    BiliModels.PlayStreamInfo s = earlyPlayStream;
+                    earlyPlayStream = null;
+                    applyPlayStream(s, effectiveSeekMs);
+                }
+            } else {
+                android.util.Log.i("TvPlayerEntry", "fetchPlayUrl parallel cid=" + currentCid);
+                fetchPlayUrl(currentCid, effectiveSeekMs);
+            }
+        }
+        if (gen == earlyGen && earlyDetailRequested) {
+            if (earlyVideoDetail != null) {
+                BiliModels.VideoDetail d = earlyVideoDetail;
+                earlyVideoDetail = null;
+                applyVideoDetail(d, effectiveSeekMs, gen);
+            }
+            return;
         }
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
-                if (isFinishing() || isDestroyed() || gen != loadGen) return;
-                currentAid = detail.aid;
-                currentReplyTotal = Math.max(0, detail.reply);
-                currentOwnerMid = detail.ownerMid;
-                currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
-                syncOwnerFollowState(currentOwnerMid);
-                long targetCid = currentCid > 0 ? currentCid : detail.cid;
-                currentCid = targetCid;
-                videoPages = detail.pages;
-                if (btnTvPages != null) {
-                    boolean multiP = videoPages != null && videoPages.size() > 1;
-                    btnTvPages.setVisibility(multiP ? View.VISIBLE : View.GONE);
-                    if (multiP) btnTvPages.setText("选集 (" + videoPages.size() + "P)");
-                }
-                tvTitle.setText(detail.title);
-                controller.resetDanmakuSegments();
-                controller.setSpeed(currentSpeed);
-                if (detail.pic != null && !detail.pic.isEmpty()
-                        && entryCover != null && entryCover.getVisibility() == View.VISIBLE) {
-                    org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, detail.pic, 960, 540);
-                }
-                if (playUrlRequestedCid != targetCid) {
-                    playUrlRequestedCid = targetCid;
-                    fetchPlayUrl(targetCid, effectiveSeekMs);
-                }
-                // 弹幕/防挡/推广段非首帧必需：延后加载，首帧与解码优先。
-                handler.postDelayed(() -> {
-                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
-                    loadDmMask(targetCid);
-                    loadDanmakuDeferred(detail, targetCid, gen);
-                }, 1400L);
+                applyVideoDetail(detail, effectiveSeekMs, gen);
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || gen != loadGen) return;
@@ -577,13 +724,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
                 if (isFinishing() || isDestroyed() || gen != loadGen) return;
-                lastStream = stream;
-                if (stream.quality > 0) {
-                    currentQn = stream.quality;
-                    btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
-                }
-                controller.playStreamWithAudio(stream, seekMs, currentAudioId);
-                controller.setSpeed(currentSpeed);
+                applyPlayStream(stream, seekMs);
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || gen != loadGen) return;

@@ -149,103 +149,11 @@
             </LinearLayout>
         </ScrollView>
 
-        <LinearLayout
-            android:id="@+id/grid_container"
+        <ViewStub
+            android:id="@+id/stub_grid_container"
+            android:inflatedId="@+id/grid_container"
+            android:layout="@layout/layout_tv_grid_container"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <!-- Favorites: two remote rows (默认收藏夹 / 自定义收藏夹),
-                 no touch dialog. Built in code, FAV tab only. -->
-            <LinearLayout
-                android:id="@+id/fav_rows"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingStart="42dp"
-                android:paddingEnd="42dp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/tv_grid_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="42dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="42dp"
-                android:paddingBottom="4dp"
-                android:textColor="#FFFFFF"
-                android:textSize="19sp"
-                android:textStyle="bold" />
-
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rv_tv_grid"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:clipToPadding="false"
-                    android:paddingStart="42dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="30dp"
-                    android:paddingBottom="30dp" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rv_tv_live_grid"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:clipToPadding="false"
-                    android:paddingStart="42dp"
-                    android:paddingTop="10dp"
-                    android:paddingEnd="30dp"
-                    android:paddingBottom="30dp"
-                    android:visibility="gone" />
-
-                <LinearLayout
-                    android:id="@+id/grid_empty"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tv_grid_empty_msg"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="这里还没有内容"
-                        android:textColor="#D4D4D8"
-                        android:textSize="16sp" />
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="18dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/btn_grid_login"
-                            style="@style/TvNavItem"
-                            android:paddingStart="22dp"
-                            android:paddingEnd="22dp"
-                            android:text="扫码登录" />
-
-                        <TextView
-                            android:id="@+id/btn_grid_home"
-                            style="@style/TvNavItem"
-                            android:layout_marginStart="14dp"
-                            android:paddingStart="22dp"
-                            android:paddingEnd="22dp"
-                            android:text="返回首页" />
-                    </LinearLayout>
-                </LinearLayout>
-            </FrameLayout>
-        </LinearLayout>
+            android:layout_height="match_parent" />
     </FrameLayout>
 </LinearLayout>

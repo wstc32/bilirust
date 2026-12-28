@@ -275,8 +275,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
         updateTabVisibility();
         updateModeToggleUi();
+        ThemeHelper.applyActivityChrome(this, null, swipeRefresh, nav, null);
         reloadCurrentTab();
         autoRefreshProfile();
+        org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
     }
 
     private boolean isWideFeed = false;
@@ -605,7 +607,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         findViewById(R.id.btn_top_search).setOnClickListener(v ->
                 org.bili.rust.ui.SearchActivity.launch(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
         findViewById(R.id.btn_top_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }, false));
         btnTopAvatar.setOnClickListener(v -> openAuthHub());
 
         findViewById(R.id.btn_do_search).setOnClickListener(v -> performSearch());
@@ -684,7 +687,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
         findViewById(R.id.drawer_settings).setOnClickListener(v -> {
             drawerLayout.closeDrawers();
-            SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); });
+            org.bili.rust.ui.SettingsActivity.launch(this,
+                    () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }, false);
         });
     }
 
@@ -1079,8 +1083,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 org.bili.rust.ui.ScanQrActivity.launch(this));
         View mineTheme = findViewById(R.id.btn_mine_theme);
         if (mineTheme != null) mineTheme.setOnClickListener(v ->
-                org.bili.rust.ui.SettingsActivity.launch(this,
-                        () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); }, false));
+                org.bili.rust.ui.ThemeCenterActivity.launch(this, this::recreate));
         View mineNight = findViewById(R.id.btn_mine_night);
         if (mineNight != null) mineNight.setOnClickListener(v -> {
             UiPrefs prefs = UiPrefs.get(this);
@@ -1095,7 +1098,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (mineEdit != null) mineEdit.setOnClickListener(v -> openAuthHub());
         findViewById(R.id.card_account).setOnClickListener(v -> openAuthHub());
         findViewById(R.id.btn_open_settings).setOnClickListener(v ->
-                SettingsCenterDialog.show(this, () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }));
+                org.bili.rust.ui.SettingsActivity.launch(this,
+                        () -> { refreshAccountUi(); updateModeToggleUi(); rebuildChips(); updateColumnTipUi(); }, false));
         findViewById(R.id.btn_logout).setOnClickListener(v -> {
             new MaterialAlertDialogBuilder(this)
                     .setTitle("退出登录")

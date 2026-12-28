@@ -11,31 +11,28 @@ use serde::Serialize;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
-struct CoreState {
-    rt: Runtime,
-    client: BiliClient,
-    tv_receiver: TvCastReceiver,
-}
+static RT: OnceLock<Runtime> = OnceLock::new();
+static CLIENT: OnceLock<BiliClient> = OnceLock::new();
+static TV_RECEIVER: OnceLock<TvCastReceiver> = OnceLock::new();
 
-static STATE: OnceLock<CoreState> = OnceLock::new();
-
-fn state() -> &'static CoreState {
-    STATE.get_or_init(|| {
-        let rt = tokio::runtime::Builder::new_multi_thread()
+fn runtime() -> &'static Runtime {
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("bili-rust-io")
             .thread_keep_alive(std::time::Duration::from_secs(30))
             .enable_all()
             .build()
-            .expect("failed to build tokio runtime");
-        let client = BiliClient::new().expect("failed to init BiliClient");
-        let tv_receiver = TvCastReceiver::new();
-        CoreState {
-            rt,
-            client,
-            tv_receiver,
-        }
+            .expect("failed to build tokio runtime")
     })
+}
+
+fn client() -> &'static BiliClient {
+    CLIENT.get_or_init(|| BiliClient::new().expect("failed to init BiliClient"))
+}
+
+fn tv_receiver() -> &'static TvCastReceiver {
+    TV_RECEIVER.get_or_init(TvCastReceiver::new)
 }
 
 fn jstr_to_string(env: &mut JNIEnv, s: JString) -> String {
@@ -96,7 +93,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetSession(
     let raw = jstr_to_string(&mut env, session_json);
     match serde_json::from_str::<AccountSession>(&raw) {
         Ok(session) => {
-            state().rt.block_on(state().client.set_session(session));
+            runtime().block_on(client().set_session(session));
             ok_json(&mut env, &true)
         }
         Err(e) => err_json(&mut env, e),
@@ -109,9 +106,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetIncognito(
     _class: JClass,
     enabled: jboolean,
 ) -> jstring {
-    state()
-        .rt
-        .block_on(state().client.set_incognito(enabled != 0));
+    runtime()
+        .block_on(client().set_incognito(enabled != 0));
     ok_json(&mut env, &(enabled != 0))
 }
 
@@ -122,9 +118,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHomeFeed(
     fresh_idx: jint,
     page_size: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_home_feed(fresh_idx, page_size))
+    match runtime()
+        .block_on(client().get_home_feed(fresh_idx, page_size))
     {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
@@ -138,7 +133,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPopular(
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_popular(pn, ps)) {
+    match runtime().block_on(client().get_popular(pn, ps)) {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
     }
@@ -152,9 +147,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRegionFeed(
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_region_feed(rid, pn, ps))
+    match runtime()
+        .block_on(client().get_region_feed(rid, pn, ps))
     {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
@@ -165,7 +159,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRegionFeed(
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiSections(
     mut env: JNIEnv, _class: JClass, season_type: jint,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_bangumi_sections(season_type)) {
+    match runtime().block_on(client().get_bangumi_sections(season_type)) {
         Ok(sections) => ok_json(&mut env, &sections),
         Err(e) => err_json(&mut env, e),
     }
@@ -175,7 +169,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiSect
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeResolveBangumiEp(
     mut env: JNIEnv, _class: JClass, ep_id: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.resolve_bangumi_ep(ep_id)) {
+    match runtime().block_on(client().resolve_bangumi_ep(ep_id)) {
         Ok(bvid) => ok_json(&mut env, &bvid),
         Err(e) => err_json(&mut env, e),
     }
@@ -185,7 +179,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeResolveBangumi
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiDetail(
     mut env: JNIEnv, _class: JClass, season_id: jlong, ep_id: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_bangumi_detail(season_id, ep_id)) {
+    match runtime().block_on(client().get_bangumi_detail(season_id, ep_id)) {
         Ok(v) => ok_json(&mut env, &v),
         Err(e) => err_json(&mut env, e),
     }
@@ -196,7 +190,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchSuggest(
     mut env: JNIEnv, _class: JClass, term: JString,
 ) -> jstring {
     let kw = jstr_to_string(&mut env, term);
-    match state().rt.block_on(state().client.search_suggest(&kw)) {
+    match runtime().block_on(client().search_suggest(&kw)) {
         Ok(v) => ok_json(&mut env, &v),
         Err(e) => err_json(&mut env, e),
     }
@@ -210,9 +204,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideos(
     page: jint,
 ) -> jstring {
     let kw = jstr_to_string(&mut env, keyword);
-    match state()
-        .rt
-        .block_on(state().client.search_videos(&kw, page))
+    match runtime()
+        .block_on(client().search_videos(&kw, page))
     {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
@@ -226,7 +219,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetVideoDetail
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.get_video_detail(&id)) {
+    match runtime().block_on(client().get_video_detail(&id)) {
         Ok(detail) => ok_json(&mut env, &detail),
         Err(e) => err_json(&mut env, e),
     }
@@ -239,7 +232,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelatedVide
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.get_related_videos(&id)) {
+    match runtime().block_on(client().get_related_videos(&id)) {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
     }
@@ -254,9 +247,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPlayUrl(
     qn: jint,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state()
-        .rt
-        .block_on(state().client.get_play_url(&id, cid, qn))
+    match runtime()
+        .block_on(client().get_play_url(&id, cid, qn))
     {
         Ok(stream) => ok_json(&mut env, &stream),
         Err(e) => err_json(&mut env, e),
@@ -272,9 +264,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPlayUrlMp4(
     qn: jint,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state()
-        .rt
-        .block_on(state().client.get_play_url_mp4(&id, cid, qn))
+    match runtime()
+        .block_on(client().get_play_url_mp4(&id, cid, qn))
     {
         Ok(url) => ok_json(&mut env, &url),
         Err(e) => err_json(&mut env, e),
@@ -292,9 +283,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDanmaku(
 ) -> jstring {
     let raw_filter = jstr_to_string(&mut env, filter_json);
     let cfg: DanmakuFilterConfig = serde_json::from_str(&raw_filter).unwrap_or_default();
-    match state()
-        .rt
-        .block_on(state().client.get_danmaku_segment(aid, cid, segment_index, &cfg))
+    match runtime()
+        .block_on(client().get_danmaku_segment(aid, cid, segment_index, &cfg))
     {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
@@ -310,7 +300,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDmMask(
     cid: jlong,
 ) -> jstring {
     let bvid = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.get_dm_mask(&bvid, cid)) {
+    match runtime().block_on(client().get_dm_mask(&bvid, cid)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -324,9 +314,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDmMaskSegme
     segment_index: jlong,
 ) -> jstring {
     let mask_url = jstr_to_string(&mut env, mask_url);
-    match state()
-        .rt
-        .block_on(state().client.get_dm_mask_segment(&mask_url, segment_index))
+    match runtime()
+        .block_on(client().get_dm_mask_segment(&mask_url, segment_index))
     {
         Ok(frames) => ok_json(&mut env, &frames),
         Err(e) => err_json(&mut env, e),
@@ -341,9 +330,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetReplies(
     next_offset: JString,
 ) -> jstring {
     let offset = jstr_to_string(&mut env, next_offset);
-    match state()
-        .rt
-        .block_on(state().client.get_replies(aid, &offset))
+    match runtime()
+        .block_on(client().get_replies(aid, &offset))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -359,9 +347,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRepliesSort
     mode: jint,
 ) -> jstring {
     let offset = jstr_to_string(&mut env, next_offset);
-    match state()
-        .rt
-        .block_on(state().client.get_replies_with_mode(aid, &offset, mode))
+    match runtime()
+        .block_on(client().get_replies_with_mode(aid, &offset, mode))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -374,7 +361,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHistory(
     _class: JClass,
     ps: jint,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_history(ps)) {
+    match runtime().block_on(client().get_history(ps)) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -385,7 +372,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetWatchLater(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_watch_later()) {
+    match runtime().block_on(client().get_watch_later()) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -397,7 +384,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetFavFolders(
     _class: JClass,
     mid: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_fav_folders(mid)) {
+    match runtime().block_on(client().get_fav_folders(mid)) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -411,9 +398,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetFavResource
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_fav_resources(media_id, pn, ps))
+    match runtime()
+        .block_on(client().get_fav_resources(media_id, pn, ps))
     {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
@@ -429,9 +415,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicFeed
 ) -> jstring {
     let off = jstr_to_string(&mut env, offset);
     let feed_type = jstr_to_string(&mut env, feed_type);
-    match state()
-        .rt
-        .block_on(state().client.get_dynamic_feed(&off, &feed_type))
+    match runtime()
+        .block_on(client().get_dynamic_feed(&off, &feed_type))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -460,9 +445,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveRooms(
     page: jint,
     page_size: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_live_rooms(page, page_size))
+    match runtime()
+        .block_on(client().get_live_rooms(page, page_size))
     {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
@@ -476,9 +460,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLivePlayUrl
     room_id: jlong,
     qn: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_live_play_url(room_id, qn))
+    match runtime()
+        .block_on(client().get_live_play_url(room_id, qn))
     {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
@@ -491,7 +474,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveRoomInf
     _class: JClass,
     room_id: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_live_room_info(room_id)) {
+    match runtime().block_on(client().get_live_room_info(room_id)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -503,7 +486,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveDanmuIn
     _class: JClass,
     room_id: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_live_danmu_info(room_id)) {
+    match runtime().block_on(client().get_live_danmu_info(room_id)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -515,9 +498,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetLiveDanmaku
     _class: JClass,
     room_id: jlong,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_live_danmaku_history(room_id))
+    match runtime()
+        .block_on(client().get_live_danmaku_history(room_id))
     {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
@@ -532,9 +514,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendLiveDanmak
     msg: JString,
 ) -> jstring {
     let text = jstr_to_string(&mut env, msg);
-    match state()
-        .rt
-        .block_on(state().client.send_live_danmaku(room_id, &text))
+    match runtime()
+        .block_on(client().send_live_danmaku(room_id, &text))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -549,9 +530,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeLikeVideo(
     like: jboolean,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state()
-        .rt
-        .block_on(state().client.like_video(&id, like != 0))
+    match runtime()
+        .block_on(client().like_video(&id, like != 0))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -567,9 +547,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCoinVideo(
     select_like: jboolean,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state()
-        .rt
-        .block_on(state().client.coin_video(&id, multiply, select_like != 0))
+    match runtime()
+        .block_on(client().coin_video(&id, multiply, select_like != 0))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -586,9 +565,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeFavoriteVideo(
 ) -> jstring {
     let add_ids = jstr_to_string(&mut env, add_media_ids);
     let del_ids = jstr_to_string(&mut env, del_media_ids);
-    match state()
-        .rt
-        .block_on(state().client.favorite_video(aid, &add_ids, &del_ids))
+    match runtime()
+        .block_on(client().favorite_video(aid, &add_ids, &del_ids))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -602,7 +580,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeAddWatchLater(
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.add_watch_later(&id)) {
+    match runtime().block_on(client().add_watch_later(&id)) {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
@@ -615,7 +593,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTripleVideo(
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.triple_video(&id)) {
+    match runtime().block_on(client().triple_video(&id)) {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
@@ -628,7 +606,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeShareVideo(
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state().rt.block_on(state().client.share_video(&id)) {
+    match runtime().block_on(client().share_video(&id)) {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
@@ -642,9 +620,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeLikeReply(
     rpid: jlong,
     like: jboolean,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.like_reply(aid, rpid, like != 0))
+    match runtime()
+        .block_on(client().like_reply(aid, rpid, like != 0))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -664,9 +641,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendDanmaku(
 ) -> jstring {
     let b = jstr_to_string(&mut env, bvid);
     let m = jstr_to_string(&mut env, msg);
-    match state().rt.block_on(
-        state()
-            .client
+    match runtime().block_on(
+        client()
             .send_danmaku(&b, cid, &m, progress_ms, mode, color as u32),
     ) {
         Ok(ok) => ok_json(&mut env, &ok),
@@ -684,9 +660,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReply(
     parent: jlong,
 ) -> jstring {
     let msg = jstr_to_string(&mut env, message);
-    match state()
-        .rt
-        .block_on(state().client.post_reply(aid, &msg, root, parent))
+    match runtime()
+        .block_on(client().post_reply(aid, &msg, root, parent))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -698,7 +673,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageSess
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_message_sessions()) {
+    match runtime().block_on(client().get_message_sessions()) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -711,7 +686,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed
     kind: JString,
 ) -> jstring {
     let k = jstr_to_string(&mut env, kind);
-    match state().rt.block_on(state().client.get_message_feed(&k)) {
+    match runtime().block_on(client().get_message_feed(&k)) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -725,9 +700,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSessionMsgs
     session_type: jlong,
     end_seqno: jlong,
 ) -> jstring {
-    match state().rt.block_on(
-        state()
-            .client
+    match runtime().block_on(
+        client()
             .get_session_msgs(talker_id, session_type, end_seqno),
     ) {
         Ok(list) => ok_json(&mut env, &list),
@@ -744,9 +718,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSendPrivateMes
     text: JString,
 ) -> jstring {
     let msg = jstr_to_string(&mut env, text);
-    match state().rt.block_on(
-        state()
-            .client
+    match runtime().block_on(
+        client()
             .send_private_message(receiver_id, receiver_type, &msg),
     ) {
         Ok(ok) => ok_json(&mut env, &ok),
@@ -761,9 +734,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSponsorSegm
     bvid: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, bvid);
-    match state()
-        .rt
-        .block_on(state().client.get_sponsor_segments(&id))
+    match runtime()
+        .block_on(client().get_sponsor_segments(&id))
     {
         Ok(segs) => ok_json(&mut env, &segs),
         Err(e) => err_json(&mut env, e),
@@ -777,7 +749,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeQrGenerate(
     flavor: JString,
 ) -> jstring {
     let flavor = jstr_to_string(&mut env, flavor);
-    match state().rt.block_on(state().client.qr_generate(&flavor)) {
+    match runtime().block_on(client().qr_generate(&flavor)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -792,7 +764,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeQrPoll(
 ) -> jstring {
     let key = jstr_to_string(&mut env, qrcode_key);
     let flavor = jstr_to_string(&mut env, flavor);
-    match state().rt.block_on(state().client.qr_poll(&key, &flavor)) {
+    match runtime().block_on(client().qr_poll(&key, &flavor)) {
         Ok(res) => ok_json(&mut env, &res),
         Err(e) => err_json(&mut env, e),
     }
@@ -828,8 +800,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastDiscover(
     _class: JClass,
     timeout_ms: jint,
 ) -> jstring {
-    match state()
-        .rt
+    match runtime()
         .block_on(discover_devices(timeout_ms.max(400) as u64))
     {
         Ok(devices) => ok_json(&mut env, &devices),
@@ -867,8 +838,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastSendComman
         volume,
         pin: jstr_to_string(&mut env, pin),
     };
-    match state()
-        .rt
+    match runtime()
         .block_on(send_bilicast_command(&h, port as u16, &command))
     {
         Ok(resp) => ok_json(&mut env, &resp),
@@ -884,8 +854,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastGetStatus(
     port: jint,
 ) -> jstring {
     let h = jstr_to_string(&mut env, host);
-    match state()
-        .rt
+    match runtime()
         .block_on(fetch_bilicast_status(&h, port as u16))
     {
         Ok(st) => ok_json(&mut env, &st),
@@ -904,8 +873,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastSendDlna(
     let c_url = jstr_to_string(&mut env, control_url);
     let m_url = jstr_to_string(&mut env, media_url);
     let t = jstr_to_string(&mut env, title);
-    match state()
-        .rt
+    match runtime()
         .block_on(send_dlna_play(&c_url, &m_url, &t))
     {
         Ok(()) => ok_json(&mut env, &true),
@@ -923,9 +891,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverStar
 ) -> jstring {
     let name = jstr_to_string(&mut env, device_name);
     let p = jstr_to_string(&mut env, pin);
-    match state()
-        .rt
-        .block_on(state().tv_receiver.start(name, p, port.max(0) as u16))
+    match runtime()
+        .block_on(tv_receiver().start(name, p, port.max(0) as u16))
     {
         Ok(bound_port) => ok_json(&mut env, &bound_port),
         Err(e) => err_json(&mut env, e),
@@ -937,7 +904,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverStop
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    state().rt.block_on(state().tv_receiver.stop());
+    runtime().block_on(tv_receiver().stop());
     ok_json(&mut env, &true)
 }
 
@@ -946,7 +913,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverPoll
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let cmd = state().rt.block_on(state().tv_receiver.poll_command());
+    let cmd = runtime().block_on(tv_receiver().poll_command());
     ok_json(&mut env, &cmd)
 }
 
@@ -956,9 +923,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverWait
     _class: JClass,
     timeout_ms: jint,
 ) -> jstring {
-    let cmd = state()
-        .rt
-        .block_on(state().tv_receiver.wait_command(timeout_ms.max(0) as u64));
+    let cmd = runtime()
+        .block_on(tv_receiver().wait_command(timeout_ms.max(0) as u64));
     ok_json(&mut env, &cmd)
 }
 
@@ -989,7 +955,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTvReceiverUpda
         volume,
         live: live != 0,
     };
-    state().rt.block_on(state().tv_receiver.update_status(st));
+    runtime().block_on(tv_receiver().update_status(st));
     ok_json(&mut env, &true)
 }
 
@@ -998,7 +964,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeRefreshProfile
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    match state().rt.block_on(state().client.refresh_profile()) {
+    match runtime().block_on(client().refresh_profile()) {
         Ok(sess) => ok_json(&mut env, &sess),
         Err(e) => err_json(&mut env, e),
     }
@@ -1011,7 +977,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeConfirmQrLogin
     qr_input: JString,
 ) -> jstring {
     let q = jstr_to_string(&mut env, qr_input);
-    match state().rt.block_on(state().client.confirm_qr_login(&q)) {
+    match runtime().block_on(client().confirm_qr_login(&q)) {
         Ok(msg) => ok_json(&mut env, &msg),
         Err(e) => err_json(&mut env, e),
     }
@@ -1025,8 +991,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeConfirmQrLogin
     public_env: jni::sys::jboolean,
 ) -> jstring {
     let q = jstr_to_string(&mut env, qr_input);
-    match state().rt.block_on(
-        state().client.confirm_qr_login_env(&q, public_env != 0)) {
+    match runtime().block_on(
+        client().confirm_qr_login_env(&q, public_env != 0)) {
         Ok(msg) => ok_json(&mut env, &msg),
         Err(e) => err_json(&mut env, e),
     }
@@ -1042,9 +1008,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideosOr
 ) -> jstring {
     let kw = jstr_to_string(&mut env, keyword);
     let ord = jstr_to_string(&mut env, order);
-    match state()
-        .rt
-        .block_on(state().client.search_videos_ordered(&kw, page, &ord))
+    match runtime()
+        .block_on(client().search_videos_ordered(&kw, page, &ord))
     {
         Ok(cards) => ok_json(&mut env, &cards),
         Err(e) => err_json(&mut env, e),
@@ -1056,7 +1021,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHotSearch(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_hot_search()) {
+    match runtime().block_on(client().get_hot_search()) {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
     }
@@ -1071,9 +1036,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSubReplies(
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_sub_replies(aid, root, pn, ps))
+    match runtime()
+        .block_on(client().get_sub_replies(aid, root, pn, ps))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -1086,7 +1050,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUserCard(
     _class: JClass,
     mid: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_user_card(mid)) {
+    match runtime().block_on(client().get_user_card(mid)) {
         Ok(card) => ok_json(&mut env, &card),
         Err(e) => err_json(&mut env, e),
     }
@@ -1100,9 +1064,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUserVideos(
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_user_videos(mid, pn, ps))
+    match runtime()
+        .block_on(client().get_user_videos(mid, pn, ps))
     {
         Ok(vids) => ok_json(&mut env, &vids),
         Err(e) => err_json(&mut env, e),
@@ -1115,7 +1078,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelation(
     _class: JClass,
     fid: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_relation(fid)) {
+    match runtime().block_on(client().get_relation(fid)) {
         Ok(info) => ok_json(&mut env, &info),
         Err(e) => err_json(&mut env, e),
     }
@@ -1128,9 +1091,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeModifyRelation
     fid: jlong,
     act: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.modify_relation(fid, act))
+    match runtime()
+        .block_on(client().modify_relation(fid, act))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -1147,9 +1109,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRelations(
     ps: jint,
 ) -> jstring {
     let k = jstr_to_string(&mut env, kind);
-    match state()
-        .rt
-        .block_on(state().client.get_relations(mid, &k, pn, ps))
+    match runtime()
+        .block_on(client().get_relations(mid, &k, pn, ps))
     {
         Ok(list) => ok_json(&mut env, &list),
         Err(e) => err_json(&mut env, e),
@@ -1161,7 +1122,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetUnreadCount
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_unread_count()) {
+    match runtime().block_on(client().get_unread_count()) {
         Ok(cnt) => ok_json(&mut env, &cnt),
         Err(e) => err_json(&mut env, e),
     }
@@ -1173,7 +1134,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeDeleteHistory(
     _class: JClass,
     aid: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.delete_history(aid)) {
+    match runtime().block_on(client().delete_history(aid)) {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
     }
@@ -1185,9 +1146,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeRemoveWatchLat
     _class: JClass,
     aid: jlong,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.remove_watch_later(aid))
+    match runtime()
+        .block_on(client().remove_watch_later(aid))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -1202,9 +1162,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeReportHeartbea
     cid: jlong,
     played_time_sec: jlong,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.report_heartbeat(aid, cid, played_time_sec))
+    match runtime()
+        .block_on(client().report_heartbeat(aid, cid, played_time_sec))
     {
         Ok(ok) => ok_json(&mut env, &ok),
         Err(e) => err_json(&mut env, e),
@@ -1218,7 +1177,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDynamicDeta
     id_str: JString,
 ) -> jstring {
     let id = jstr_to_string(&mut env, id_str);
-    match state().rt.block_on(state().client.get_dynamic_detail(&id)) {
+    match runtime().block_on(client().get_dynamic_detail(&id)) {
         Ok(item) => ok_json(&mut env, &item),
         Err(e) => err_json(&mut env, e),
     }
@@ -1230,7 +1189,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetArticleDeta
     _class: JClass,
     id: jlong,
 ) -> jstring {
-    match state().rt.block_on(state().client.get_article_detail(id)) {
+    match runtime().block_on(client().get_article_detail(id)) {
         Ok(item) => ok_json(&mut env, &item),
         Err(e) => err_json(&mut env, e),
     }
@@ -1246,9 +1205,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRepliesType
     mode: jint,
 ) -> jstring {
     let offset = jstr_to_string(&mut env, next_offset);
-    match state()
-        .rt
-        .block_on(state().client.get_replies_typed(oid, reply_type, &offset, mode))
+    match runtime()
+        .block_on(client().get_replies_typed(oid, reply_type, &offset, mode))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -1265,9 +1223,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSubRepliesT
     pn: jint,
     ps: jint,
 ) -> jstring {
-    match state()
-        .rt
-        .block_on(state().client.get_sub_replies_typed(oid, reply_type, root, pn, ps))
+    match runtime()
+        .block_on(client().get_sub_replies_typed(oid, reply_type, root, pn, ps))
     {
         Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
@@ -1289,7 +1246,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReplyTyped
     let pics_raw = jstr_to_string(&mut env, pictures_json);
     let pictures: Vec<bili_net::ReplyPicture> =
         serde_json::from_str(&pics_raw).unwrap_or_default();
-    match state().rt.block_on(state().client.post_reply_typed(
+    match runtime().block_on(client().post_reply_typed(
         oid,
         reply_type,
         &msg,
@@ -1316,9 +1273,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeUploadReplyIma
     };
     let name = jstr_to_string(&mut env, filename);
     let mime = jstr_to_string(&mut env, mime);
-    match state()
-        .rt
-        .block_on(state().client.upload_reply_image(data, &name, &mime))
+    match runtime()
+        .block_on(client().upload_reply_image(data, &name, &mime))
     {
         Ok(pic) => ok_json(&mut env, &pic),
         Err(e) => err_json(&mut env, e),
@@ -1344,7 +1300,7 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePublishDynamic
     let pics_json = jstr_to_string(&mut env, pics_json);
     let vote_title = jstr_to_string(&mut env, vote_title);
     let at_json = jstr_to_string(&mut env, at_json);
-    match state().rt.block_on(state().client.publish_dynamic(
+    match runtime().block_on(client().publish_dynamic(
         &title,
         &text,
         &pics_json,
@@ -1370,9 +1326,8 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCreateVote(
     let title = jstr_to_string(&mut env, title);
     let options_json = jstr_to_string(&mut env, options_json);
     let options: Vec<String> = serde_json::from_str(&options_json).unwrap_or_default();
-    match state()
-        .rt
-        .block_on(state().client.create_vote(&title, &options))
+    match runtime()
+        .block_on(client().create_vote(&title, &options))
     {
         Ok(vote_id) => ok_json(&mut env, &vote_id),
         Err(e) => err_json(&mut env, e),

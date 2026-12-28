@@ -125,8 +125,81 @@ public final class UiPrefs {
     public int getThemeMode() { return sp.getInt("theme_mode", 0); } // 0=daylight(pink), 1=night, 2=system
     public void setThemeMode(int mode) { sp.edit().putInt("theme_mode", mode).apply(); }
 
+    // 0=简洁白 1=少女粉 2=主题黑 3=高能红 4=咸蛋黄 5=早苗绿 6=宝石蓝 7=罗兰紫
+    public int getThemePalette() { return sp.getInt("theme_palette_id", 0); }
+    public void setThemePalette(int paletteId) { sp.edit().putInt("theme_palette_id", paletteId).apply(); }
+
+    // Custom Splash Screen (Go / HD only; default off for instant cold-start)
+    public boolean isSplashEnabled() { return sp.getBoolean("splash_enabled_v1", false); }
+    public void setSplashEnabled(boolean enabled) { sp.edit().putBoolean("splash_enabled_v1", enabled).apply(); }
+
+    public java.util.Set<String> getSelectedSplashIds() {
+        String raw = sp.getString("splash_selected_ids_v1", "");
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String s : raw.split(",")) {
+            String t = s.trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    public void setSelectedSplashIds(java.util.Set<String> ids) {
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        if (ids != null) {
+            for (String id : ids) {
+                if (id == null || id.trim().isEmpty()) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append(id.trim().replace(",", ""));
+            }
+        }
+        sp.edit().putString("splash_selected_ids_v1", sb.toString()).apply();
+    }
+
+    public java.util.List<String> getCustomSplashPaths() {
+        String raw = sp.getString("splash_custom_paths_v1", "");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String s : raw.split("\n")) {
+            String t = s.trim();
+            if (!t.isEmpty() && new java.io.File(t).isFile()) out.add(t);
+        }
+        return out;
+    }
+
+    public void setCustomSplashPaths(java.util.List<String> paths) {
+        StringBuilder sb = new StringBuilder();
+        if (paths != null) {
+            for (int i = 0; i < paths.size(); i++) {
+                String p = paths.get(i);
+                if (p == null || p.trim().isEmpty()) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(p.trim());
+            }
+        }
+        sp.edit().putString("splash_custom_paths_v1", sb.toString()).apply();
+    }
+
     public boolean isBackgroundAudioEnabled() { return sp.getBoolean("bg_audio_mode", false); }
     public void setBackgroundAudioEnabled(boolean v) { sp.edit().putBoolean("bg_audio_mode", v).apply(); }
+
+    // Official-style Settings extras
+    public int getSleepTimerMinutes() { return sp.getInt("sleep_timer_mins", 0); } // 0=off, 15, 30, 60
+    public void setSleepTimerMinutes(int mins) { sp.edit().putInt("sleep_timer_mins", Math.max(0, mins)).apply(); }
+
+    public boolean isPortraitFullscreenModeEnabled() { return sp.getBoolean("portrait_fullscreen_mode", true); }
+    public void setPortraitFullscreenModeEnabled(boolean v) { sp.edit().putBoolean("portrait_fullscreen_mode", v).apply(); }
+
+    public boolean isAutoGravityRotateEnabled() { return sp.getBoolean("auto_gravity_rotate", true); }
+    public void setAutoGravityRotateEnabled(boolean v) { sp.edit().putBoolean("auto_gravity_rotate", v).apply(); }
+
+    public boolean isAutoPiPOnLeaveEnabled() { return sp.getBoolean("auto_pip_on_leave", false); }
+    public void setAutoPiPOnLeaveEnabled(boolean v) { sp.edit().putBoolean("auto_pip_on_leave", v).apply(); }
+
+    public boolean isClipboardAutoJumpEnabled() { return sp.getBoolean("clipboard_auto_jump", true); }
+    public void setClipboardAutoJumpEnabled(boolean v) { sp.edit().putBoolean("clipboard_auto_jump", v).apply(); }
 
     // Accessibility Care Mode (anti-tremor / larger slop / disable complex gestures)
     public boolean isCareModeEnabled() { return sp.getBoolean("care_mode", false); }

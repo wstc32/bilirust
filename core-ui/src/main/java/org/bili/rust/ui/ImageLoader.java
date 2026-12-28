@@ -51,8 +51,10 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class ImageLoader {
     private static final int MAX_CACHE_KB = 48 * 1024;
+    private static final int LOW_RAM_CACHE_KB = 16 * 1024;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final long DISK_CAP_BYTES = 64L * 1024 * 1024;
+    private static volatile boolean lowRamMode = false;
     private static final int CACHE_KB = Math.min(MAX_CACHE_KB,
             (int) (Runtime.getRuntime().maxMemory() / 1024 / 12));
     private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(
@@ -61,6 +63,13 @@ public final class ImageLoader {
             return value.getByteCount() / 1024;
         }
     };
+
+    /** Low-RAM TV mode: cap memory LRU at 16 MB and decode non-circle covers as RGB_565. */
+    public static void setLowRamMode(boolean enabled) {
+        lowRamMode = enabled;
+        int cap = enabled ? LOW_RAM_CACHE_KB : Math.max(4096, CACHE_KB);
+        CACHE.resize(cap);
+    }
     /** baseUrl -> cacheKey of a cached tier, for instant placeholders. */
     private static final Map<String, String> BASE_INDEX = new HashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -548,9 +557,13 @@ public final class ImageLoader {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inSampleSize = ImageLoadLogic.sampleSize(
                 bounds.outWidth, bounds.outHeight, maxDim, maxPixels);
-        // Hardware-backed GPU bitmaps on Android P+ keep pixel memory off the Java heap
-        // and eliminate CPU->GPU texture upload hitches during fast scrolling.
-        if (allowHardware && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        if (lowRamMode && allowHardware) {
+            // 2 B/px RGB_565 halves cover memory and upload cost on low-RAM ARMv7 TV boxes.
+            // (allowHardware is false for circular avatars, which keep ARGB_8888 alpha.)
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+        } else if (allowHardware && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            // Hardware-backed GPU bitmaps on Android P+ keep pixel memory off the Java heap
+            // and eliminate CPU->GPU texture upload hitches during fast scrolling.
             opts.inPreferredConfig = Bitmap.Config.HARDWARE;
         } else {
             // ARGB_8888 to avoid RGB_565 colour banding on large screens.

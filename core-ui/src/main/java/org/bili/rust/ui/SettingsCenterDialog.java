@@ -296,12 +296,24 @@ public final class SettingsCenterDialog {
                 break;
             case 3: // 外观与样式
                 if (!isTv) {
-                    addChoiceRow(ctx, host, "主题配色", ThemeHelper.modeLabel(prefs.getThemeMode()),
-                            "对标官方清爽日间（纯白樱花粉）与护眼深色", d, tv -> {
-                                int next = (prefs.getThemeMode() + 1) % 3;
-                                prefs.setThemeMode(next);
-                                tv.setText(ThemeHelper.modeLabel(next));
-                                ThemeHelper.applyMode(next);
+                    addChoiceRow(ctx, host, "主题配色", ThemeHelper.paletteName(ctx),
+                            "8 款经典配色（简洁白 / 少女粉 / 主题黑 / 高能红 / 咸蛋黄 / 早苗绿 / 宝石蓝 / 罗兰紫）", d, tv -> {
+                                ThemeCenterActivity.launch(ctx, () -> {
+                                    tv.setText(ThemeHelper.paletteName(ctx));
+                                    if (onAccountChanged != null) onAccountChanged.run();
+                                });
+                            });
+                    String splashSummary = prefs.isSplashEnabled()
+                            ? ("已开启 · " + prefs.getSelectedSplashIds().size() + " 张")
+                            : "已关闭（冷启动秒开）";
+                    addChoiceRow(ctx, host, "开屏画面设置", splashSummary,
+                            "支持官方福利 / 会员专享 / 本地相册多选随机展示", d, tv -> {
+                                SplashConfigActivity.launch(ctx, () -> {
+                                    String next = prefs.isSplashEnabled()
+                                            ? ("已开启 · " + prefs.getSelectedSplashIds().size() + " 张")
+                                            : "已关闭（冷启动秒开）";
+                                    tv.setText(next);
+                                });
                             });
                 } else {
                     addInfoRow(ctx, host, "客厅影院主题", "电视端默认护眼深色模式，避免夜间白屏刺眼", d);

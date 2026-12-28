@@ -62,16 +62,20 @@ public final class BiliRepository {
     private void restoreState() {
         final String saved = prefs.getString(KEY_SESSION, "");
         final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
+        final boolean hasSession = saved != null && !saved.isEmpty();
+        if (!hasSession && !incognito) {
+            return;
+        }
         final long capturedSessionEpoch = sessionEpoch.get();
         final long capturedIncognitoEpoch = incognitoEpoch.get();
         executor.execute(() -> {
             try {
                 synchronized (nativeSessionLock) {
-                    if (sessionEpoch.get() == capturedSessionEpoch && saved != null && !saved.isEmpty()) {
+                    if (hasSession && sessionEpoch.get() == capturedSessionEpoch) {
                         BiliNative.nativeSetSession(saved);
                     }
-                    if (incognitoEpoch.get() == capturedIncognitoEpoch) {
-                        BiliNative.nativeSetIncognito(incognito);
+                    if (incognito && incognitoEpoch.get() == capturedIncognitoEpoch) {
+                        BiliNative.nativeSetIncognito(true);
                     }
                 }
             } catch (Throwable ignored) {

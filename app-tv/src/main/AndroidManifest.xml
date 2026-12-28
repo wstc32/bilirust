@@ -67,5 +67,25 @@
         <service
             android:name="org.bili.rust.player.AudioKeepAliveService"
             tools:node="remove" />
+
+        <activity
+            android:name="org.bili.rust.ui.ThemeCenterActivity"
+            tools:node="remove" />
+        <activity
+            android:name="org.bili.rust.ui.SplashConfigActivity"
+            tools:node="remove" />
+
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>
