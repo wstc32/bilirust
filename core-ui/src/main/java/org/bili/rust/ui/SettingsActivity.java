@@ -118,6 +118,7 @@ public final class SettingsActivity extends AppCompatActivity {
         textPrimary = dark ? 0xFFF4F4F5 : 0xFF18191C;
         textSecondary = dark ? 0xFFA1A1AA : 0xFF61666D;
         textMuted = dark ? 0xFF71717A : 0xFF9499A0;
+        ThemeHelper.applySystemBars(this, bgCard);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -965,6 +966,7 @@ public final class SettingsActivity extends AppCompatActivity {
     // =========================================================================
 
     private void buildTvSettingsUi(int screenW) {
+        ThemeHelper.applySystemBars(this, 0xFF141519);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF141519);

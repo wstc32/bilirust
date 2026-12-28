@@ -202,6 +202,7 @@ public final class TvMainActivity extends AppCompatActivity {
 
         setupNav();
         buildHomeRows();
+        applyTvAccentTheme();
         refreshAccountUi();
         updateModeUi();
         activeTab = Tab.HOME;
@@ -209,7 +210,7 @@ public final class TvMainActivity extends AppCompatActivity {
         for (int i = 0; i < tabs.length; i++) {
             boolean sel = tabs[i] == Tab.HOME;
             tabNavItems.get(i).setSelected(sel);
-            tabNavItems.get(i).setTextColor(sel ? 0xFFFFFFFF : 0xFFD4D4D8);
+            tabNavItems.get(i).setTextColor(sel ? tvAccent() : 0xFFD4D4D8);
         }
         showHome();
         homeLoaded = true;
@@ -330,7 +331,7 @@ public final class TvMainActivity extends AppCompatActivity {
         for (int i = 0; i < tabs.length; i++) {
             boolean sel = tabs[i] == tab;
             tabNavItems.get(i).setSelected(sel);
-            tabNavItems.get(i).setTextColor(sel ? 0xFFFFFFFF : 0xFFD4D4D8);
+            tabNavItems.get(i).setTextColor(sel ? tvAccent() : 0xFFD4D4D8);
         }
         contentPos = 0;
         switch (tab) {
@@ -466,6 +467,24 @@ public final class TvMainActivity extends AppCompatActivity {
         startActivity(new Intent(this, TvMineActivity.class));
     }
 
+    private int tvAccent() {
+        return org.bili.rust.ui.ThemeHelper.paletteById(
+                org.bili.rust.ui.UiPrefs.get(this).getThemePalette()).accentColor;
+    }
+
+    private void applyTvAccentTheme() {
+        org.bili.rust.ui.ThemeHelper.applySystemBars(this, 0xFF141519);
+        int accent = tvAccent();
+        if (tvHeroMeta != null) tvHeroMeta.setTextColor(accent);
+        if (tvCastStatus != null) tvCastStatus.setTextColor(accent);
+        Tab[] tabs = Tab.values();
+        for (int i = 0; i < tabs.length && i < tabNavItems.size(); i++) {
+            boolean sel = tabs[i] == activeTab;
+            tabNavItems.get(i).setSelected(sel);
+            tabNavItems.get(i).setTextColor(sel ? accent : 0xFFD4D4D8);
+        }
+    }
+
     private void refreshAccountUi() {
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s != null && s.mid > 0) {
@@ -473,14 +492,14 @@ public final class TvMainActivity extends AppCompatActivity {
             navLogin.setTextColor(0xFFFFFFFF);
         } else {
             navLogin.setText("登录");
-            navLogin.setTextColor(0xFFFB7299);
+            navLogin.setTextColor(tvAccent());
         }
     }
 
     private void updateModeUi() {
         boolean anon = repo.isIncognito();
         navMode.setText(anon ? "无痕" : "有痕");
-        navMode.setTextColor(anon ? 0xFFFB7299 : 0xFFD4D4D8);
+        navMode.setTextColor(anon ? tvAccent() : 0xFFD4D4D8);
     }
 
     private void autoRefreshProfile() {
@@ -909,7 +928,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private void markFavChipSelectedIn(View view, long folderId) {
         if (view instanceof TextView && view.getTag() instanceof Long) {
             boolean sel = (Long) view.getTag() == folderId;
-            ((TextView) view).setTextColor(sel ? 0xFFFB7299 : 0xFFE7E9EB);
+            ((TextView) view).setTextColor(sel ? tvAccent() : 0xFFE7E9EB);
             ((TextView) view).setTypeface(null, sel
                     ? android.graphics.Typeface.BOLD
                     : android.graphics.Typeface.NORMAL);
@@ -1369,6 +1388,7 @@ public final class TvMainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (castReceiver != null) castReceiver.resumePolling();
+        applyTvAccentTheme();
         refreshAccountUi();
         updateModeUi();
         if (getCurrentFocus() == null) {

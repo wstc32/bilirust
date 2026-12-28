@@ -3,8 +3,14 @@ package org.bili.rust.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.View;
 import android.view.Window;
+import android.widget.ImageView;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
@@ -13,10 +19,12 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.navigationrail.NavigationRailView;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 /**
  * Applies Official Bilibili 8 classic themes (简洁白 / 少女粉 / 主题黑 / 高能红 /
- * 咸蛋黄 / 早苗绿 / 宝石蓝 / 罗兰紫) as well as Daylight/Night/Follow-System modes.
+ * 咸蛋黄 / 早苗绿 / 宝石蓝 / 罗兰紫), dynamic status/navigation bar contrast,
+ * top/bottom chrome & Mine card accent tinting, and Daylight/Night/System modes.
  */
 public final class ThemeHelper {
     public static final int MODE_DAYLIGHT = 0;
@@ -62,14 +70,26 @@ public final class ThemeHelper {
         return PALETTES[id];
     }
 
+    /** True when the effective UI mode is dark (explicit dark mode OR system dark mode). */
+    public static boolean isNightActive(Context ctx) {
+        if (ctx == null) return false;
+        int mode = UiPrefs.get(ctx).getThemeMode();
+        if (mode == MODE_NIGHT) return true;
+        if (mode == MODE_DAYLIGHT) return false;
+        int uiMask = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
     public static Palette currentPalette(Context ctx) {
         if (ctx == null) return PALETTES[0];
         UiPrefs prefs = UiPrefs.get(ctx);
-        Palette p = paletteById(prefs.getThemePalette());
-        if (prefs.getThemeMode() == MODE_NIGHT && !p.isDark) {
-            return PALETTES[2];
+        Palette chosen = paletteById(prefs.getThemePalette());
+        if (isNightActive(ctx) && !chosen.isDark) {
+            // Preserve the user's chosen accent color on a dark cinema surface.
+            return new Palette(chosen.id, chosen.name, chosen.accentColor,
+                    0xFF18181D, 0xFFF4F4F5, true, chosen.badgeText);
         }
-        return p;
+        return chosen;
     }
 
     public static int accentColor(Context ctx) {
@@ -118,6 +138,26 @@ public final class ThemeHelper {
         return "清爽日间（哔哩粉）";
     }
 
+    /**
+     * Dynamically adapts status bar & navigation bar icon brightness to the actual
+     * top bar background luminance and dark mode state — never hardcoded white/black.
+     */
+    public static void applySystemBars(Activity act, int topBarBgColor) {
+        if (act == null) return;
+        Window w = act.getWindow();
+        if (w == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+        }
+        boolean night = isNightActive(act);
+        boolean lightStatusIcons = !night && isLightColor(topBarBgColor);
+        boolean lightNavIcons = !night;
+        WindowInsetsControllerCompat ctrl = new WindowInsetsControllerCompat(w, w.getDecorView());
+        ctrl.setAppearanceLightStatusBars(lightStatusIcons);
+        ctrl.setAppearanceLightNavigationBars(lightNavIcons);
+    }
+
     public static void applyActivityChrome(Activity act, View topBar,
                                            SwipeRefreshLayout swipe,
                                            BottomNavigationView bottomNav,
@@ -125,13 +165,14 @@ public final class ThemeHelper {
         if (act == null) return;
         Palette p = currentPalette(act);
         int accent = p.accentColor;
-        int inactive = p.isDark ? 0xFFA1A1AA : 0xFF757B84;
+        boolean dark = p.isDark;
+        int inactive = dark ? 0xFFA1A1AA : 0xFF757B84;
         int[][] states = new int[][]{
                 new int[]{android.R.attr.state_checked},
                 new int[]{-android.R.attr.state_checked}
         };
         ColorStateList navColors = new ColorStateList(states, new int[]{accent, inactive});
-        int pillBg = (accent & 0x00FFFFFF) | (p.isDark ? 0x33000000 : 0x1F000000);
+        int pillBg = (accent & 0x00FFFFFF) | (dark ? 0x38000000 : 0x24000000);
         ColorStateList indicatorColors = ColorStateList.valueOf(pillBg);
 
         if (swipe != null) {
@@ -141,21 +182,63 @@ public final class ThemeHelper {
             bottomNav.setItemIconTintList(navColors);
             bottomNav.setItemTextColor(navColors);
             bottomNav.setItemActiveIndicatorColor(indicatorColors);
+            int navBg = dark ? 0xFF18191E : 0xFFFFFFFF;
+            bottomNav.setBackgroundColor(navBg);
         }
         if (rail != null) {
             rail.setItemIconTintList(navColors);
             rail.setItemTextColor(navColors);
             rail.setItemActiveIndicatorColor(indicatorColors);
         }
-        if (topBar != null && p.id != 0 && !p.isDark) {
-            topBar.setBackgroundColor(p.headerBg);
+        int effectiveTopBg = dark ? 0xFF141519 : p.headerBg;
+        if (topBar != null) {
+            if (!dark && p.id != 0) {
+                topBar.setBackgroundColor(p.headerBg);
+            } else if (dark) {
+                topBar.setBackgroundColor(0xFF141519);
+            }
         }
-        Window w = act.getWindow();
-        if (w != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            boolean lightBar = !p.isDark && isLightColor(p.headerBg);
-            WindowInsetsControllerCompat ctrl = new WindowInsetsControllerCompat(w, w.getDecorView());
-            ctrl.setAppearanceLightStatusBars(lightBar);
+        applySystemBars(act, effectiveTopBg);
+    }
+
+    /** Tints header title & action icons so they stay legible on both colored and dark top bars. */
+    public static void applyHeaderTint(Context ctx, TextView title, ImageView... icons) {
+        if (ctx == null) return;
+        Palette p = currentPalette(ctx);
+        int fg = (!p.isDark && p.id != 0) ? p.headerFg : textPrimary(ctx);
+        if (title != null) title.setTextColor(fg);
+        if (icons != null) {
+            for (ImageView iv : icons) {
+                if (iv != null) iv.setColorFilter(fg);
+            }
         }
+    }
+
+    /** Gives the Mine profile banner card and level EXP bar a clear theme accent presence. */
+    public static void applyMineCardTheme(Context ctx, View cardAccount, LinearProgressIndicator expBar) {
+        if (ctx == null) return;
+        Palette p = currentPalette(ctx);
+        if (cardAccount != null) {
+            int start = p.isDark
+                    ? blendWithAlpha(p.accentColor, 0x38, 0x1A1C22)
+                    : (p.id == 0 ? 0xFFFDF2F6 : blendWithAlpha(p.headerBg, 0x36, 0xFFFFFF));
+            int end = p.isDark ? 0xFF18191F : 0xFFFFFFFF;
+            GradientDrawable grad = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM, new int[]{start, end});
+            cardAccount.setBackground(grad);
+        }
+        if (expBar != null) {
+            expBar.setIndicatorColor(p.accentColor);
+            expBar.setTrackColor((p.accentColor & 0x00FFFFFF) | (p.isDark ? 0x30000000 : 0x24000000));
+        }
+    }
+
+    private static int blendWithAlpha(int fg, int alpha, int bg) {
+        float a = alpha / 255f;
+        int r = Math.round(((fg >> 16) & 0xFF) * a + ((bg >> 16) & 0xFF) * (1f - a));
+        int g = Math.round(((fg >> 8) & 0xFF) * a + ((bg >> 8) & 0xFF) * (1f - a));
+        int b = Math.round((fg & 0xFF) * a + (bg & 0xFF) * (1f - a));
+        return Color.rgb(r, g, b);
     }
 
     private static boolean isLightColor(int color) {

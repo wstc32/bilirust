@@ -1453,10 +1453,17 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             return true;
         }
-        // 返回键两次确认退出：第一次出下拉并提示，窗口内第二次才退出；
-        // 超时未按下拉自动收起（hideOsdRunnable 清确认态），下次重新走第一次。
-        // 下巴聚焦时返回先退焦点收下拉（下方原逻辑），不算退出确认。
-        if (keyCode == KeyEvent.KEYCODE_BACK && !osdFocused) {
+        // 返回键三段式（解决单击呼出下巴与双击退出冲突）：
+        // 第1次（下巴隐藏）：呼出下巴并把焦点放到首个控制项，不弹退出提示；
+        // 第2次（下巴已显示且未在确认窗口）：进入确认窗口并提示「再按一次返回退出播放」；
+        // 第3次（确认窗口内再按）：退出播放器。
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!osdVisible) {
+                backConfirmDeadline = 0L;
+                showOsdBriefly();
+                if (btnTvQuality != null) btnTvQuality.requestFocus();
+                return true;
+            }
             long now = android.os.SystemClock.elapsedRealtime();
             if (now < backConfirmDeadline) {
                 backConfirmDeadline = 0L;
@@ -1466,7 +1473,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 showOsdBriefly();
                 org.bili.rust.ui.M3Feedback.snackbar(this,
                         "再按一次返回退出播放", Toast.LENGTH_SHORT).show();
-                // 确认窗口到点收下拉回播放态（比常规 OSD 停留短）
                 handler.removeCallbacks(hideOsdRunnable);
                 handler.postDelayed(hideOsdRunnable, BACK_CONFIRM_WINDOW_MS);
             }
@@ -1482,7 +1488,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             return true;
         }
         if (osdVisible && osdFocused) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_BACK) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 backConfirmDeadline = 0L;
                 hideOsdImmediately();
                 return true;

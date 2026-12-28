@@ -56,6 +56,7 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         int bgRoot = darkUi ? 0xFF141519 : ContextCompat.getColor(this, R.color.yt_surface_root);
         int bgCard = darkUi ? 0xFF1E2026 : 0xFFFFFFFF;
         int dividerColor = darkUi ? 0xFF2A2C33 : 0xFFEBECEF;
+        ThemeHelper.applySystemBars(this, bgCard);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

@@ -415,7 +415,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         updateModeUi();
         rebuildTabletRegions();
         updateVisibility();
-        ThemeHelper.applyActivityChrome(this, null, swipeRefresh, null, rail);
+        ThemeHelper.applyActivityChrome(this, findViewById(R.id.tablet_top_bar), swipeRefresh, null, rail);
+        ThemeHelper.applyHeaderTint(this, tvHeader);
+        ThemeHelper.applyMineCardTheme(this, null, pbTabletExp);
         reloadCurrent();
         autoRefreshProfile();
         org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
@@ -640,7 +642,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         btnManage.setText("+ 分区");
         btnManage.setGravity(android.view.Gravity.CENTER);
         btnManage.setTextSize(12f);
-        btnManage.setTextColor(0xFFD81B60);
+        btnManage.setTextColor(ThemeHelper.accentColor(this));
         btnManage.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
         btnManage.setPadding((int) (12 * d), 0, (int) (12 * d), 0);
         android.widget.LinearLayout.LayoutParams mlp = new android.widget.LinearLayout.LayoutParams(
@@ -828,7 +830,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         btnTabletMode.setBackgroundResource(anon
                 ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
                 : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-        btnTabletMode.setTextColor(anon ? 0xFFD81B60 : ThemeHelper.textSecondary(this));
+        btnTabletMode.setTextColor(anon ? ThemeHelper.accentColor(this) : ThemeHelper.textSecondary(this));
     }
 
     private void refreshAccountUi() {

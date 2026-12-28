@@ -275,7 +275,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
         updateTabVisibility();
         updateModeToggleUi();
-        ThemeHelper.applyActivityChrome(this, null, swipeRefresh, nav, null);
+        View appBar = findViewById(R.id.app_bar);
+        ThemeHelper.applyActivityChrome(this, appBar, swipeRefresh, nav, null);
+        View topRow = findViewById(R.id.top_bar_row);
+        if (topRow != null && !ThemeHelper.isNightActive(this) && ThemeHelper.currentPalette(this).id != 0) {
+            topRow.setBackgroundColor(ThemeHelper.headerBg(this));
+        }
+        ImageView ivMenu = findViewById(R.id.btn_menu) instanceof ImageView ? findViewById(R.id.btn_menu) : null;
+        ThemeHelper.applyHeaderTint(this, tvBrand, ivMenu);
+        ThemeHelper.applyMineCardTheme(this, findViewById(R.id.card_account), pbMineExp);
         reloadCurrentTab();
         autoRefreshProfile();
         org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
@@ -556,7 +564,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         btnModeToggle.setBackgroundResource(anon
                 ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
                 : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-        btnModeToggle.setTextColor(anon ? 0xFFD81B60 : ThemeHelper.textSecondary(this));
+        btnModeToggle.setTextColor(anon ? ThemeHelper.accentColor(this) : ThemeHelper.textSecondary(this));
     }
 
     private void openAuthHub() {

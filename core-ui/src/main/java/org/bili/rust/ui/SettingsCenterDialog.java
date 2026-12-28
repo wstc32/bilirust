@@ -317,6 +317,21 @@ public final class SettingsCenterDialog {
                             });
                 } else {
                     addInfoRow(ctx, host, "客厅影院主题", "电视端默认护眼深色模式，避免夜间白屏刺眼", d);
+                    int[] tvPalIds = {1, 3, 4, 5, 6, 7};
+                    addChoiceRow(ctx, host, "客厅主题强调色", ThemeHelper.paletteById(prefs.getThemePalette()).name,
+                            "同步应用于顶栏高亮、精选标签与投屏角标", d, tv -> {
+                                int curId = prefs.getThemePalette();
+                                int nextId = tvPalIds[0];
+                                for (int i = 0; i < tvPalIds.length; i++) {
+                                    if (tvPalIds[i] == curId) {
+                                        nextId = tvPalIds[(i + 1) % tvPalIds.length];
+                                        break;
+                                    }
+                                }
+                                prefs.setThemePalette(nextId);
+                                tv.setText(ThemeHelper.paletteById(nextId).name);
+                                if (onAccountChanged != null) onAccountChanged.run();
+                            });
                 }
                 addSwitchRow(ctx, host, "界面动效", "页面转场/弹窗滑入/淡入，200-300ms；关闭后全部直切",
                         prefs.isMotionEnabled(), prefs::setMotionEnabled, d);
