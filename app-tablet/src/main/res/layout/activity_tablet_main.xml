@@ -9,7 +9,8 @@
 
     <!-- HD sidebar: account / main nav / library / tools / incognito -->
     <LinearLayout
-        android:layout_width="208dp"
+        android:id="@+id/tablet_sidebar"
+        android:layout_width="200dp"
         android:layout_height="match_parent"
         android:background="@color/yt_surface_root"
         android:orientation="vertical"

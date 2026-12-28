@@ -147,6 +147,7 @@ public final class ImageViewerDialog {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
         dialog.show();
+        MotionHelper.zoomIn(root);
     }
 
     private static TextView button(Context ctx, String text) {

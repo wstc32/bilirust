@@ -113,6 +113,8 @@ public final class LiveRoomChrome {
         anchorName.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nameCol.addView(anchorName);
         anchorSub = label(ctx, "", 11f, 0xCCFFFFFF, false);
+        anchorSub.setMaxLines(1);
+        anchorSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nameCol.addView(anchorSub);
         top.addView(nameCol);
 
@@ -123,13 +125,21 @@ public final class LiveRoomChrome {
         followBg.setColor(ThemeHelper.brandPink(ctx));
         followBg.setCornerRadius(dp(999));
         followBtn.setBackground(followBg);
-        followBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        followBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        followBtn.setMinHeight(dp(40));
+        followBtn.setGravity(Gravity.CENTER);
+        followBtn.setSingleLine(true);
+        MotionHelper.addRipple(followBtn);
         followBtn.setClickable(true);
         followBtn.setOnClickListener(v -> callbacks.onFollow());
         top.addView(followBtn);
 
         audience = label(ctx, "", 12f, 0xFFFFFFFF, false);
-        audience.setPadding(dp(10), dp(6), dp(2), dp(6));
+        audience.setPadding(dp(8), dp(6), dp(2), dp(6));
+        audience.setSingleLine(true);
+        audience.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        audience.setMinHeight(dp(40));
+        audience.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(audience);
 
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
@@ -158,6 +168,9 @@ public final class LiveRoomChrome {
             bar.addView(emote, inputIdx + 1);
 
             likeBtn.setPadding(dp(8), dp(6), dp(10), dp(6));
+            likeBtn.setMinHeight(dp(40));
+            likeBtn.setSingleLine(true);
+            MotionHelper.addRipple(likeBtn);
             likeBtn.setClickable(true);
             likeBtn.setContentDescription("点赞");
             likeBtn.setOnClickListener(v -> {

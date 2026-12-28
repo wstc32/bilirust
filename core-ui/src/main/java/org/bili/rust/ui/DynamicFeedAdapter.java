@@ -250,7 +250,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     /** Circular pink + at the right end of the tab row: publish a dynamic. */
     private View buildPublishButton(Context ctx) {
         android.widget.ImageView btn = new android.widget.ImageView(ctx);
-        int size = dp(ctx, 34);
+        int size = dp(ctx, 40); // >=40dp touch target
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
         lp.gravity = Gravity.CENTER_VERTICAL;
         btn.setLayoutParams(lp);
@@ -260,7 +260,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         btn.setBackground(bg);
         btn.setImageResource(R.drawable.ic_line_plus);
         btn.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        btn.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
+        btn.setPadding(dp(ctx, 11), dp(ctx, 11), dp(ctx, 11), dp(ctx, 11));
+        MotionHelper.addRipple(btn);
         btn.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         btn.setClickable(true);
         btn.setContentDescription("发布动态");
@@ -274,11 +275,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout tab = new LinearLayout(ctx);
         tab.setOrientation(LinearLayout.VERTICAL);
         tab.setGravity(Gravity.CENTER_HORIZONTAL);
-        tab.setPadding(dp(ctx, 9), dp(ctx, 8), dp(ctx, 9), dp(ctx, 2));
+        float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                / ctx.getResources().getDisplayMetrics().density;
+        float scale = CompactLayoutLogic.crowdScale(widthDp);
+        tab.setPadding(dp(ctx, 9 * scale), dp(ctx, 8), dp(ctx, 9 * scale), dp(ctx, 2));
+        tab.setMinimumHeight(dp(ctx, 40));
         tab.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        tab.setMinimumWidth(dp(ctx, 52));
-        TextView tv = text(ctx, label, selected ? 16f : 15f,
+        tab.setMinimumWidth(dp(ctx, widthDp < 360f ? 44 : 52));
+        TextView tv = text(ctx, label, (selected ? 16f : 15f) * scale,
                 selected ? primary(ctx) : secondary(ctx), selected);
         tv.setSingleLine(true);
         tv.setLayoutParams(new LinearLayout.LayoutParams(
@@ -295,6 +300,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         bar.setLayoutParams(barLp);
         tab.addView(bar);
         tab.setClickable(true);
+        MotionHelper.addRipple(tab);
         tab.setContentDescription(label + "动态");
         tab.setOnClickListener(v -> {
             if (tabKey.equals(feedTab)) return;

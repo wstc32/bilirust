@@ -89,6 +89,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private boolean dynamicHasMore = true;
     private String dynamicFeedType = "all";
     private boolean loadingMore = false;
+    private int consecutiveEmptyAppends = 0;
+    private int loadMoreRetries = 0;
+    private int currentColumns = 2;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
     private Runnable lastMineLoader;
@@ -244,15 +247,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loadingMore || viewingMineSublist) return;
-                RecyclerView.LayoutManager lm = rv.getLayoutManager();
-                if (lm instanceof LinearLayoutManager) {
-                    int total = lm.getItemCount();
-                    int lastVisible = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
-                    if (total > 0 && lastVisible >= total - 4) {
-                        loadMoreCurrentTab();
-                    }
-                }
+                if (dy > 0) maybeLoadMore(rv);
+            }
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView rv, int state) {
+                // Settled at the bottom after an empty append: still
+                // check, so the feed never stalls waiting for a fling.
+                if (state == RecyclerView.SCROLL_STATE_IDLE) maybeLoadMore(rv);
             }
         });
 
@@ -373,14 +374,81 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         UiPrefs prefs = UiPrefs.get(this);
         int cur = prefs.getTabColumns(tabKey);
-        String[] labels = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
+        float widthDp = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        int maxCols = org.bili.rust.ui.CompactLayoutLogic.maxColumnsForWidth(widthDp - 10f);
+        String[] base = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
+        String[] labels = new String[base.length];
+        for (int i = 0; i < base.length; i++) {
+            labels[i] = (i > maxCols)
+                    ? base[i] + "（当前屏宽最多 " + maxCols + " 列，选后自动钳制）"
+                    : base[i];
+        }
         int checked = Math.max(0, Math.min(5, cur));
         org.bili.rust.ui.ChoiceSheetDialog.show(this, tabLabel + " · 网格列数", labels, checked, which -> {
-                    prefs.setTabColumns(tabKey, which);
+                    int applied = org.bili.rust.ui.CompactLayoutLogic.clampColumns(which, widthDp - 10f);
+                    prefs.setTabColumns(tabKey, applied);
                     applyResponsiveFeedLayout(cachedVideos);
-                    String msg = which == 0 ? tabLabel + "已恢复自动适配" : tabLabel + "已设为 " + which + " 列";
+                    String msg = which == 0 ? tabLabel + "已恢复自动适配"
+                            : applied < which
+                                    ? "当前屏宽卡片至少需 160dp，已钳制为 " + applied + " 列"
+                                    : tabLabel + "已设为 " + applied + " 列";
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                 });
+    }
+
+    private void maybeLoadMore(RecyclerView rv) {
+        if (loadingMore || viewingMineSublist) return;
+        RecyclerView.LayoutManager lm = rv.getLayoutManager();
+        if (lm == null) return;
+        int lastVisible;
+        if (lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+            lastVisible = org.bili.rust.ui.FeedPagingLogic.lastVisibleFromSpans(
+                    ((androidx.recyclerview.widget.StaggeredGridLayoutManager) lm)
+                            .findLastVisibleItemPositions(null));
+        } else if (lm instanceof LinearLayoutManager) {
+            lastVisible = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
+        } else {
+            return;
+        }
+        if (org.bili.rust.ui.FeedPagingLogic.shouldLoadMore(
+                lastVisible, lm.getItemCount(), currentColumns)) {
+            loadMoreCurrentTab();
+        }
+    }
+
+    /** Crowded top bar/tab row: shrink icons, text and padding with
+     *  available width; every control stays visible and >=40dp. */
+    private void applyCompactTopBar(float widthDp) {
+        float scale = org.bili.rust.ui.CompactLayoutLogic.crowdScale(widthDp);
+        float density = getResources().getDisplayMetrics().density;
+        int touch = Math.round(org.bili.rust.ui.CompactLayoutLogic.touchTargetDp(44f, widthDp) * density);
+        for (int id : new int[]{R.id.btn_menu, R.id.btn_top_bell, R.id.btn_top_avatar, R.id.btn_top_action}) {
+            View v = findViewById(id);
+            if (v == null) continue;
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            lp.width = touch;
+            lp.height = touch;
+            v.setLayoutParams(lp);
+        }
+        android.widget.TextView hint = findViewById(R.id.tv_search_hint);
+        if (hint != null) hint.setTextSize(13.5f * scale);
+        int chipPad = Math.round(13 * scale * density);
+        for (int id : new int[]{R.id.chip_live, R.id.chip_rcmd, R.id.chip_popular,
+                R.id.chip_region, R.id.chip_bangumi, R.id.chip_movie}) {
+            android.widget.TextView chip = findViewById(id);
+            if (chip == null) continue;
+            chip.setTextSize(15f * scale);
+            chip.setPadding(chipPad, 0, chipPad, 0);
+            chip.setMinHeight(Math.round(40 * density));
+        }
+        View refresh = findViewById(R.id.chip_refresh);
+        if (refresh != null) {
+            android.view.ViewGroup.LayoutParams lp = refresh.getLayoutParams();
+            lp.width = Math.round(40 * density);
+            lp.height = Math.round(40 * density);
+            refresh.setLayoutParams(lp);
+        }
     }
 
     private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
@@ -395,10 +463,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (dynamicAdapter != null) rvVideos.setAdapter(dynamicAdapter);
             return;
         }
+        applyCompactTopBar(widthDp);
         int customCols = UiPrefs.get(this).getTabColumns(currentTabGridKey());
+        // Cards never narrower than readable: 5 columns on a phone
+        // would crush title/UP/capsules, so clamp by min card width.
         int cols = customCols > 0
-                ? customCols
-                : (widthDp >= 600f ? Math.max(2, Math.min(6, (int) (widthDp / 280f))) : 2);
+                ? org.bili.rust.ui.CompactLayoutLogic.clampColumns(customCols, widthDp - 10f)
+                : (widthDp >= 600f
+                        ? org.bili.rust.ui.CompactLayoutLogic.autoColumns(widthDp - 10f)
+                        : Math.min(2, org.bili.rust.ui.CompactLayoutLogic.maxColumnsForWidth(widthDp - 10f)));
+        currentColumns = cols;
         boolean wide = cols >= 2;
         int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
         rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
@@ -413,6 +487,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 videoAdapter.setItems(preserveItems);
             }
         }
+        videoAdapter.setColumns(cols);
+        videoAdapter.setShowAvatar(cols == 1);
         if (cols >= 2) {
             // Official double-column waterfall: independent column heights.
             rvVideos.setLayoutManager(new androidx.recyclerview.widget.StaggeredGridLayoutManager(
@@ -1178,6 +1254,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void reloadCurrentTab() {
         loadingMore = false;
+        consecutiveEmptyAppends = 0;
+        loadMoreRetries = 0;
+        org.bili.rust.ui.MotionHelper.fadeIn(rvVideos);
         final int gen = ++feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
@@ -1247,26 +1326,31 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void loadMoreCurrentTab() {
+        if (loadingMore) return;
         loadingMore = true;
         final int gen = feedRequestGen;
+        // Cursor commits only on success: a failed page is retried
+        // with the same cursor instead of being silently skipped.
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
-            searchPage++;
-            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, newVideoAppendCallback(gen));
+            final int next = searchPage + 1;
+            repo.searchVideosOrdered(lastSearchQuery, next, lastSearchOrder,
+                    newVideoAppendCallback(gen, () -> searchPage = next));
             return;
         }
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
-                livePage++;
-                repo.getLiveRooms(livePage, 24, newLiveAppendCallback(gen));
+                final int next = livePage + 1;
+                repo.getLiveRooms(next, 24, newLiveAppendCallback(gen, () -> livePage = next));
             } else if (homeFilter == 1) {
-                popularPage++;
-                repo.getPopular(popularPage, 20, newVideoAppendCallback(gen));
+                final int next = popularPage + 1;
+                repo.getPopular(next, 20, newVideoAppendCallback(gen, () -> popularPage = next));
             } else if (homeFilter == 3 && selectedRegionRid > 0) {
-                regionPage++;
-                repo.getRegionFeed(selectedRegionRid, regionPage, 20, newVideoAppendCallback(gen));
+                final int next = regionPage + 1;
+                repo.getRegionFeed(selectedRegionRid, next, 20,
+                        newVideoAppendCallback(gen, () -> regionPage = next));
             } else {
-                freshIdx++;
-                repo.getHomeFeed(freshIdx, 20, newVideoAppendCallback(gen));
+                final int next = freshIdx + 1;
+                repo.getHomeFeed(next, 20, newVideoAppendCallback(gen, () -> freshIdx = next));
             }
         } else if (currentTab == R.id.nav_dynamic) {
             if (!dynamicHasMore || dynamicOffset.isEmpty()) {
@@ -1277,19 +1361,53 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     loadingMore = false;
+                    loadMoreRetries = 0;
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
-                    if (dynamicAdapter.appendItems(data.dynamics) == 0) dynamicHasMore = false;
+                    int added = dynamicAdapter.appendItems(data.dynamics);
+                    afterAppend(gen, added);
                 }
                 @Override public void onError(String message) {
-                    if (feedRequestGen == gen) loadingMore = false;
+                    onAppendError(gen);
                 }
             });
         } else if (currentTab == R.id.nav_live) {
-            livePage++;
-            repo.getLiveRooms(livePage, 24, newLiveAppendCallback(gen));
+            final int next = livePage + 1;
+            repo.getLiveRooms(next, 24, newLiveAppendCallback(gen, () -> livePage = next));
         } else {
             loadingMore = false;
+        }
+    }
+
+    /** Empty append (duplicate page / all filtered): chain to the next
+     *  cursor a bounded number of times instead of stalling. */
+    private void afterAppend(int gen, int added) {
+        if (added > 0) {
+            consecutiveEmptyAppends = 0;
+            return;
+        }
+        consecutiveEmptyAppends++;
+        if (org.bili.rust.ui.FeedPagingLogic.shouldChainAfterEmptyAppend(
+                added, consecutiveEmptyAppends - 1) && feedRequestGen == gen) {
+            rvVideos.post(this::loadMoreCurrentTab);
+        }
+    }
+
+    /** Failure: retry the same uncommitted cursor with backoff,
+     *  bounded; afterwards the next scroll can try again. */
+    private void onAppendError(int gen) {
+        if (feedRequestGen != gen) return;
+        if (org.bili.rust.ui.FeedPagingLogic.shouldRetryAfterError(loadMoreRetries)) {
+            long delay = org.bili.rust.ui.FeedPagingLogic.retryDelayMs(loadMoreRetries);
+            loadMoreRetries++;
+            rvVideos.postDelayed(() -> {
+                if (feedRequestGen != gen) { loadingMore = false; return; }
+                loadingMore = false;
+                loadMoreCurrentTab();
+            }, delay);
+        } else {
+            loadingMore = false;
+            loadMoreRetries = 0;
         }
     }
 
@@ -1360,31 +1478,37 @@ public final class PhoneMainActivity extends AppCompatActivity {
         };
     }
 
-    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoAppendCallback(int gen) {
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoAppendCallback(int gen, Runnable commitCursor) {
         return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
             @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 loadingMore = false;
+                loadMoreRetries = 0;
+                if (commitCursor != null) commitCursor.run();
                 List<BiliModels.VideoCard> filtered = currentListMode == VideoActionSheetHelper.ContextMode.FEED
                         ? filterBlocked(data) : data;
-                videoAdapter.appendItems(filtered);
+                int added = videoAdapter.appendItems(filtered);
                 cachedVideos = videoAdapter.snapshotItems();
+                afterAppend(gen, added);
             }
             @Override public void onError(String message) {
-                if (feedRequestGen == gen) loadingMore = false;
+                onAppendError(gen);
             }
         };
     }
 
-    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveAppendCallback(int gen) {
+    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveAppendCallback(int gen, Runnable commitCursor) {
         return new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
             @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 loadingMore = false;
-                liveAdapter.appendItems(data);
+                loadMoreRetries = 0;
+                if (commitCursor != null) commitCursor.run();
+                int added = liveAdapter.appendItems(data);
+                afterAppend(gen, added);
             }
             @Override public void onError(String message) {
-                if (feedRequestGen == gen) loadingMore = false;
+                onAppendError(gen);
             }
         };
     }
@@ -1447,7 +1571,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         Intent i = new Intent(this, PhonePlayerActivity.class);
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
-        startActivity(i);
+        org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 
     private void openLivePlayer(BiliModels.LiveRoomCard room) {
@@ -1455,7 +1579,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         i.putExtra("live_room_id", room.roomId);
         i.putExtra("title", room.title);
         i.putExtra("live_uname", room.uname);
-        startActivity(i);
+        org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 
     @Override

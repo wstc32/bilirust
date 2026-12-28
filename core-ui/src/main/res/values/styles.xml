@@ -100,4 +100,8 @@
         <item name="android:textColor">@color/cinema_text_primary</item>
         <item name="android:textSize">@dimen/text_body_small</item>
     </style>
+    <style name="BiliSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/sheet_slide_up</item>
+        <item name="android:windowExitAnimation">@anim/sheet_slide_down</item>
+    </style>
 </resources>

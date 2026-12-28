@@ -2683,4 +2683,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override public void onError(String message) {}
         });
     }
+
+    @Override
+    public void finish() {
+        super.finish();
+        org.bili.rust.ui.MotionHelper.finishWithSlide(this);
+    }
 }

@@ -54,6 +54,7 @@ public final class ChoiceSheetDialog {
             rowBg.setColor(selected ? ThemeHelper.brandPinkSoft(ctx) : Color.TRANSPARENT);
             row.setBackground(rowBg);
             row.setClickable(true);
+            MotionHelper.addRipple(row);
 
             TextView radio = new TextView(ctx);
             radio.setText(selected ? "●" : "○");
@@ -63,7 +64,10 @@ public final class ChoiceSheetDialog {
 
             TextView label = new TextView(ctx);
             label.setText(labels[i]);
-            label.setTextSize(15f);
+            label.setTextSize(ctx.getResources().getDisplayMetrics().widthPixels
+                    / ctx.getResources().getDisplayMetrics().density < 360f ? 14f : 15f);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setTextColor(selected ? ThemeHelper.brandPink(ctx) : ThemeHelper.textPrimary(ctx));
             if (selected) label.setTypeface(null, android.graphics.Typeface.BOLD);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -98,7 +102,10 @@ public final class ChoiceSheetDialog {
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.setLayout((int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.88f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.CENTER);
+            w.setGravity(Gravity.BOTTOM);
+            if (MotionHelper.enabled(ctx)) {
+                w.setWindowAnimations(R.style.BiliSheetAnimation);
+            }
         }
         dialog.show();
     }

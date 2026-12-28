@@ -888,8 +888,10 @@ impl BiliClient {
             .unwrap_or_default()
             .as_secs();
         let idx = fresh_idx.max(1);
-        // Combine monotonic fresh_idx with time-based salt so even cold starts & refreshes get fresh batches
-        let dynamic_idx = idx + ((now_sec / 37) % 19) as i32;
+        // Cursor must advance monotonically page to page. A time salt
+        // here made fresh_idx jump/wrap, re-serving pages the UI then
+        // deduped to zero, which read as "waterfall stopped".
+        let dynamic_idx = idx;
         let mut params = BTreeMap::new();
         params.insert("y_num".into(), "5".into());
         params.insert("fresh_type".into(), if idx > 1 { "4" } else { "3" }.into());
@@ -917,11 +919,11 @@ impl BiliClient {
                 if !items.is_empty() {
                     return Ok(items);
                 }
-                let fallback_pn = ((idx - 1 + ((now_sec / 31) % 10) as i32) % 15) + 1;
+                let fallback_pn = ((idx - 1) % 15) + 1;
                 self.get_popular(fallback_pn, page_size).await
             }
             Err(_) => {
-                let fallback_pn = ((idx - 1 + ((now_sec / 31) % 10) as i32) % 15) + 1;
+                let fallback_pn = ((idx - 1) % 15) + 1;
                 self.get_popular(fallback_pn, page_size).await
             }
         }

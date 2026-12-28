@@ -107,6 +107,8 @@ public final class UiPrefs {
     }
 
     // Feed filter
+    public boolean isMotionEnabled() { return sp.getBoolean("motion_enabled", true); }
+    public void setMotionEnabled(boolean v) { sp.edit().putBoolean("motion_enabled", v).apply(); }
     public boolean isFilterCommerceEnabled() { return sp.getBoolean("filter_commerce", true); }
     public void setFilterCommerceEnabled(boolean v) { sp.edit().putBoolean("filter_commerce", v).apply(); }
 

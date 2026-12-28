@@ -51,6 +51,11 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     private final OnVideoClickListener clickListener;
     private final CardStyle style;
     private boolean showAvatar;
+    private int columns = 1;
+
+    /** Column count the grid is actually using; drives capsule/meta
+     *  text shrinking on narrow cards instead of covering the cover. */
+    public void setColumns(int cols) { columns = Math.max(1, cols); }
     private OnVideoFocusListener focusListener;
     private OnVideoLongClickListener longClickListener;
 
@@ -175,11 +180,16 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         }
         if (!owner.isEmpty()) {
             if (meta.length() > 0) meta.append(" · ");
-            meta.append("UP ").append(owner);
+            meta.append(owner);
         }
         if (card.view > 0) {
             if (meta.length() > 0) meta.append(" · ");
-            meta.append(FormatUtils.formatCount(card.view)).append("次观看");
+            meta.append(FormatUtils.formatCount(card.view)).append("播放");
+        }
+        String when = relativeTime(card.pubdate);
+        if (!when.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(when);
         }
         h.meta.setText(meta.toString());
         h.meta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
@@ -196,8 +206,13 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
                 stats.add(" " + FormatUtils.formatCount(card.danmaku));
             }
             h.coverStats.setVisibility(stats.isEmpty() ? View.GONE : View.VISIBLE);
+            float screenDp = h.itemView.getResources().getDisplayMetrics().widthPixels
+                    / h.itemView.getResources().getDisplayMetrics().density;
+            float capsuleSp = CompactLayoutLogic.capsuleTextSp(screenDp / columns);
+            h.coverStats.setTextSize(capsuleSp);
+            if (h.badge != null) h.badge.setTextSize(capsuleSp);
             h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(),
-                    0xFFFFFFFF, 12.5f, stats.toArray()));
+                    0xFFFFFFFF, capsuleSp + 1f, stats.toArray()));
         }
         if (h.badge != null) {
             if (card.duration > 0) {
@@ -224,6 +239,15 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
 
         if (h.avatar != null && h.avatar.getParent() instanceof View) {
             ((View) h.avatar.getParent()).setVisibility(showAvatar ? View.VISIBLE : View.GONE);
+        }
+        if (h.meta.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp =
+                    (ViewGroup.MarginLayoutParams) h.meta.getLayoutParams();
+            int want = showAvatar ? Math.round(7 * h.meta.getResources().getDisplayMetrics().density) : 0;
+            if (mlp.getMarginStart() != want) {
+                mlp.setMarginStart(want);
+                h.meta.setLayoutParams(mlp);
+            }
         }
         if (h.avatar != null) {
             h.avatar.setText(owner.isEmpty() ? "U" : owner.substring(0, 1));
@@ -277,6 +301,16 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
                 }
             });
         }
+    }
+
+    static String relativeTime(long pubdateSec) {
+        if (pubdateSec <= 0) return "";
+        long diff = System.currentTimeMillis() / 1000L - pubdateSec;
+        if (diff < 3600) return Math.max(1, diff / 60) + "分钟前";
+        if (diff < 86400) return (diff / 3600) + "小时前";
+        if (diff < 86400L * 30) return (diff / 86400) + "天前";
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-M-d", java.util.Locale.CHINA);
+        return f.format(new java.util.Date(pubdateSec * 1000L));
     }
 
     private void showCardMenu(android.content.Context ctx, BiliModels.VideoCard card) {
