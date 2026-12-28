@@ -77,11 +77,11 @@ public final class UiPrefs {
     public void setHdrActivationEnabled(boolean v) { sp.edit().putBoolean("hdr_activation", v).apply(); }
 
     // Danmaku
-    public float getDanmakuAlpha() { return sp.getFloat("dm_alpha", 0.85f); }
-    public void setDanmakuAlpha(float v) { sp.edit().putFloat("dm_alpha", v).apply(); }
+    public float getDanmakuAlpha() { return sp.getFloat("dm_alpha_v2", 0.62f); }
+    public void setDanmakuAlpha(float v) { sp.edit().putFloat("dm_alpha_v2", v).apply(); }
 
-    public float getDanmakuSafeZone() { return sp.getFloat("dm_safe_zone", 0.72f); }
-    public void setDanmakuSafeZone(float v) { sp.edit().putFloat("dm_safe_zone", v).apply(); }
+    public float getDanmakuSafeZone() { return sp.getFloat("dm_safe_zone_v2", 0.92f); }
+    public void setDanmakuSafeZone(float v) { sp.edit().putFloat("dm_safe_zone_v2", v).apply(); }
 
     public float getDanmakuScale() { return sp.getFloat("dm_scale", 1.0f); }
     public void setDanmakuScale(float v) { sp.edit().putFloat("dm_scale", v).apply(); }

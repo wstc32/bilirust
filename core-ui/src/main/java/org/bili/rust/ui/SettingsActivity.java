@@ -80,7 +80,7 @@ public final class SettingsActivity extends AppCompatActivity {
 
         TextView badge = new TextView(this);
         badge.setText(isTv ? "TV 版" : (wide ? "HD 版" : "Go 版"));
-        badge.setTextColor(ThemeHelper.brandPink(this));
+        badge.setTextColor(isTv ? 0xFFFF9EBB : ThemeHelper.brandPink(this));
         badge.setTextSize(11.5f);
         badge.setTypeface(null, android.graphics.Typeface.BOLD);
         badge.setBackgroundResource(R.drawable.bg_ghost_pill_active);
@@ -89,7 +89,7 @@ public final class SettingsActivity extends AppCompatActivity {
         root.addView(topBar);
 
         View div = new View(this);
-        div.setBackgroundColor(ContextCompat.getColor(this, R.color.cinema_divider));
+        div.setBackgroundColor(isTv ? 0xFF2A2C33 : ContextCompat.getColor(this, R.color.cinema_divider));
         root.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Math.max(1, d)));
 
         // Content Host
@@ -129,7 +129,7 @@ public final class SettingsActivity extends AppCompatActivity {
                 int idx = (Integer) item.getTag();
                 boolean sel = idx == activeGroup[0];
                 item.setSelected(sel);
-                item.setTextColor(sel ? 0xFFFB7299
+                item.setTextColor(sel ? 0xFFFF9EBB
                         : (isTv ? 0xFFE7E9EB : ThemeHelper.textPrimary(this)));
                 item.setTypeface(null, sel
                         ? android.graphics.Typeface.BOLD
@@ -175,7 +175,7 @@ public final class SettingsActivity extends AppCompatActivity {
             split.addView(leftScroll, new LinearLayout.LayoutParams(navW, ViewGroup.LayoutParams.MATCH_PARENT));
 
             View vDiv = new View(this);
-            vDiv.setBackgroundColor(ContextCompat.getColor(this, R.color.cinema_divider));
+            vDiv.setBackgroundColor(isTv ? 0xFF2A2C33 : ContextCompat.getColor(this, R.color.cinema_divider));
             split.addView(vDiv, new LinearLayout.LayoutParams((int) Math.max(1, d), ViewGroup.LayoutParams.MATCH_PARENT));
             split.addView(detailScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             root.addView(split, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

@@ -56,6 +56,12 @@ pub struct AccountSession {
     pub bcoin: f64,
     #[serde(default)]
     pub senior_member: bool,
+    /// App access_token (android credential). Required to authorize
+    /// another device's QR login; web cookies alone get -400.
+    #[serde(default)]
+    pub access_token: String,
+    #[serde(default)]
+    pub refresh_token: String,
 }
 
 impl AccountSession {
@@ -3279,7 +3285,8 @@ impl BiliClient {
         }
 
         if code == 0 && !sessdata.is_empty() {
-            let existing_buvid3 = self.session.read().await.buvid3.clone();
+            let prev = self.session.read().await.clone();
+            let existing_buvid3 = prev.buvid3.clone();
             let mid = dede_userid.parse::<i64>().unwrap_or(0);
             let mut session = AccountSession {
                 mid,
@@ -3289,6 +3296,8 @@ impl BiliClient {
                 bili_jct,
                 dede_userid,
                 buvid3: existing_buvid3,
+                access_token: if prev.mid == mid { prev.access_token.clone() } else { String::new() },
+                refresh_token: if prev.mid == mid { prev.refresh_token.clone() } else { String::new() },
                 ..Default::default()
             };
             self.set_session(session.clone()).await;
@@ -3407,7 +3416,17 @@ impl BiliClient {
         Ok(session)
     }
 
-    /// Authorize another device's QR login (Web qrcode_key or TV auth_code) using current logged-in session.
+    /// Authorize another device's QR login using current session.
+    ///
+    /// Official app scan-confirm is NOT a web-cookie call: it needs
+    /// the android app credential (access_key + csrf + app sign);
+    /// cookie-only confirm returns -400 (owner device-verified).
+    /// Go only holds web cookies after QR login, so first exchange
+    /// cookie -> TV access_token (auth_code + h5 confirm + poll,
+    /// the cookie-to-access_key path), persist it, then:
+    /// - Web QR (qrcode_key): check -> scene -> confirm, all signed
+    ///   with the android appkey and access_key.
+    /// - TV QR (auth_code): h5/qrcode/confirm with cookie+csrf.
     pub async fn confirm_qr_login(&self, qr_input: &str) -> Result<String, NetError> {
         let session = self.session.read().await.clone();
         if session.sessdata.is_empty() || session.bili_jct.is_empty() {
@@ -3417,60 +3436,85 @@ impl BiliClient {
             });
         }
         let trimmed = qr_input.trim();
-        let qrcode_key = extract_query_param(trimmed, "qrcode_key")
-            .or_else(|| extract_query_param(trimmed, "auth_code"))
-            .unwrap_or_else(|| trimmed.to_string());
-        if qrcode_key.is_empty() {
+        let auth_code = extract_query_param(trimmed, "auth_code");
+        let qrcode_key = extract_query_param(trimmed, "qrcode_key");
+        if auth_code.is_none() && qrcode_key.is_none() && trimmed.is_empty() {
             return Err(NetError::Invalid("无效的二维码内容".to_string()));
         }
 
+        if let Some(code) = auth_code {
+            // TV/HD auth_code: h5 confirm authorizes that device.
+            let json = self.tv_h5_confirm(&code, &session).await?;
+            check_api_code(&json)?;
+            return Ok("已成功授权对方设备登录".to_string());
+        }
+
+        let qrcode_key = qrcode_key.unwrap_or_else(|| trimmed.to_string());
+        let mut access_token = self.ensure_access_token(&session).await?;
+        let mut last_err: Option<NetError> = None;
+        for attempt in 0..2 {
+            match self.web_qr_confirm_signed(&qrcode_key, &session, &access_token).await {
+                Ok(()) => return Ok("已成功授权对方设备登录".to_string()),
+                Err(e) => {
+                    last_err = Some(e);
+                    if attempt == 0 {
+                        // Stored token may be stale/revoked: exchange a
+                        // fresh one from the web cookie and retry once.
+                        let mut cleared = self.session.read().await.clone();
+                        cleared.access_token.clear();
+                        cleared.refresh_token.clear();
+                        self.set_session(cleared.clone()).await;
+                        access_token = self.ensure_access_token(&cleared).await?;
+                    }
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| NetError::Invalid("授权失败".to_string())))
+    }
+
+    fn app_headers(&self, session: &AccountSession) -> HeaderMap {
         let mut headers = HeaderMap::new();
-        headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
-        headers.insert(
-            REFERER,
-            HeaderValue::from_static(
-                "https://account.bilibili.com/h5/account-h5/auth/scan-web",
-            ),
-        );
+        headers.insert(USER_AGENT, HeaderValue::from_static(
+            "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2"));
+        headers.insert("app-key", HeaderValue::from_static("android64"));
+        headers.insert(REFERER, HeaderValue::from_static(DEFAULT_REFERER));
         if let Ok(hv) = HeaderValue::from_str(&session.cookie_header(false)) {
             headers.insert(COOKIE, hv);
         }
+        headers
+    }
 
-        // Current H5 scan flow (account.bilibili.com scan-web) is three
-        // steps: qrcode/check marks the code as scanned by this account,
-        // qrcode/scene reads the login scene, then qrcode/confirm
-        // authorizes. Confirming an unscanned code returns -400
-        // (verified anonymously: check/scene/confirm on a fresh code).
-        let check_url = format!(
-            "https://passport.bilibili.com/x/passport-login/web/qrcode/check?qrcode_key={}",
-            urlencoding::encode(&qrcode_key)
-        );
-        let check_json: Value = self
-            .http
-            .get(&check_url)
-            .headers(headers.clone())
-            .send()
-            .await?
-            .json()
-            .await?;
-        // check may return -400 when already marked scanned / env
-        // selection is pending; scene+confirm is the authoritative step.
+    async fn web_qr_confirm_signed(
+        &self, qrcode_key: &str, session: &AccountSession, access_token: &str,
+    ) -> Result<(), NetError> {
+        let headers = self.app_headers(session);
+        // 1) check: mark scanned by this account (signed).
+        let check_params = app_sign(vec![
+            ("access_key".into(), access_token.into()),
+            ("csrf".into(), session.bili_jct.clone()),
+            ("qrcode_key".into(), qrcode_key.into()),
+        ], ANDROID_APPKEY, ANDROID_APPSEC);
+        let check_json: Value = self.http
+            .get("https://passport.bilibili.com/x/passport-login/web/qrcode/check")
+            .headers(headers.clone()).query(&check_params)
+            .send().await?.json().await?;
         let _ = check_api_code(&check_json);
-        let scene_url = format!(
-            "https://passport.bilibili.com/x/passport-login/web/qrcode/scene?qrcode_key={}",
-            urlencoding::encode(&qrcode_key)
-        );
+        // 2) scene: login environment selection (signed).
+        let scene_params = app_sign(vec![
+            ("access_key".into(), access_token.into()),
+            ("csrf".into(), session.bili_jct.clone()),
+            ("qrcode_key".into(), qrcode_key.into()),
+        ], ANDROID_APPKEY, ANDROID_APPSEC);
         let mut transient = "false".to_string();
         let mut env_key = String::new();
-        if let Ok(resp) = self.http.get(&scene_url).headers(headers.clone()).send().await {
+        if let Ok(resp) = self.http
+            .get("https://passport.bilibili.com/x/passport-login/web/qrcode/scene")
+            .headers(headers.clone()).query(&scene_params).send().await {
             if let Ok(scene_json) = resp.json::<Value>().await {
                 let data = &scene_json["data"];
                 if let Some(t) = data["transient"].as_bool() {
                     transient = t.to_string();
                 }
-                // env_show_list: [{env_key/name/...}] public vs secure
-                // environment. Prefer secure, else first entry; field
-                // names vary, accept env_key/key/id/value.
                 if let Some(list) = data["env_show_list"].as_array() {
                     let pick = list.iter().find(|e| {
                         let n = e["name"].as_str().unwrap_or("");
@@ -3485,28 +3529,153 @@ impl BiliClient {
                 }
             }
         }
-
-        let form = [
-            ("qrcode_key", qrcode_key.as_str()),
-            ("transient", transient.as_str()),
-            ("env_key", env_key.as_str()),
-            ("verify_type", ""),
-            ("verify_code", ""),
-            ("verify_key", ""),
-            ("csrf", session.bili_jct.as_str()),
-        ];
-        let json: Value = self
-            .http
+        // 3) confirm (signed; empty env/verify fields stay in the
+        // signature as key=, which the server requires).
+        let form = app_sign(vec![
+            ("access_key".into(), access_token.into()),
+            ("csrf".into(), session.bili_jct.clone()),
+            ("env_key".into(), env_key),
+            ("qrcode_key".into(), qrcode_key.into()),
+            ("transient".into(), transient),
+            ("verify_code".into(), String::new()),
+            ("verify_key".into(), String::new()),
+            ("verify_type".into(), String::new()),
+        ], ANDROID_APPKEY, ANDROID_APPSEC);
+        let json: Value = self.http
             .post("https://passport.bilibili.com/x/passport-login/web/qrcode/confirm")
-            .headers(headers)
-            .form(&form)
-            .send()
-            .await?
-            .json()
-            .await?;
-        check_api_code(&json)?;
-        Ok("已成功授权对方设备登录".to_string())
+            .headers(headers).form(&form)
+            .send().await?.json().await?;
+        check_api_code(&json)
     }
+
+    /// h5 confirm of a TV auth_code with web cookie + csrf. This is
+    /// both "authorize that TV/HD" and, with a self-generated code,
+    /// the cookie -> access_token exchange.
+    async fn tv_h5_confirm(&self, auth_code: &str, session: &AccountSession) -> Result<Value, NetError> {
+        let mut headers = HeaderMap::new();
+        headers.insert(USER_AGENT, HeaderValue::from_static(
+            "Mozilla/5.0 (X11; Linux x86_64; rv:38.0) Gecko/20100101 Firefox/38.0 Iceweasel/38.2.1 BiliApp"));
+        let cookie = format!("SESSDATA={}; bili_jct={}", session.sessdata, session.bili_jct);
+        if let Ok(hv) = HeaderValue::from_str(&cookie) {
+            headers.insert(COOKIE, hv);
+        }
+        let form = [
+            ("auth_code", auth_code),
+            ("csrf", session.bili_jct.as_str()),
+            ("scanning_type", "3"),
+        ];
+        let json: Value = self.http
+            .post("https://passport.bilibili.com/x/passport-tv-login/h5/qrcode/confirm")
+            .headers(headers).form(&form)
+            .send().await?.json().await?;
+        Ok(json)
+    }
+
+    /// Return a usable app access_token, exchanging the web cookie
+    /// for one (TV auth_code + h5 confirm + poll) when not stored.
+    async fn ensure_access_token(&self, session: &AccountSession) -> Result<String, NetError> {
+        if !session.access_token.is_empty() {
+            return Ok(session.access_token.clone());
+        }
+        // 1) generate TV auth_code (BiliTV-signed; passport 412s
+        // without app UA / app-key / buvid headers)
+        let mut hd_headers = HeaderMap::new();
+        hd_headers.insert(USER_AGENT, HeaderValue::from_static(
+            "Mozilla/5.0 BiliDroid/2.0.1 (bbcallen@gmail.com) os/android model/android_hd mobi_app/android_hd build/2001100 channel/master innerVer/2001100 osVer/15 network/2"));
+        hd_headers.insert("app-key", HeaderValue::from_static("android_hd"));
+        hd_headers.insert("env", HeaderValue::from_static("prod"));
+        let buvid = if session.buvid3.is_empty() {
+            "XY0000000000000000000000000000000000".to_string()
+        } else { session.buvid3.clone() };
+        if let Ok(hv) = HeaderValue::from_str(&buvid) {
+            hd_headers.insert("buvid", hv);
+        }
+        let form = app_sign(vec![
+            ("local_id".into(), "0".into()),
+            ("mobi_app".into(), "android_hd".into()),
+            ("platform".into(), "android".into()),
+        ], TV_APPKEY, TV_APPSEC);
+        let gen: Value = self.http
+            .post("https://passport.bilibili.com/x/passport-tv-login/qrcode/auth_code")
+            .headers(hd_headers.clone())
+            .form(&form).send().await?.json().await?;
+        check_api_code(&gen)?;
+        let auth_code = gen["data"]["auth_code"].as_str().unwrap_or("").to_string();
+        if auth_code.is_empty() {
+            return Err(NetError::Invalid("换取授权凭证失败：未拿到 auth_code".into()));
+        }
+        // 2) confirm it with our own web cookie
+        let confirm = self.tv_h5_confirm(&auth_code, session).await?;
+        check_api_code(&confirm).map_err(|e| match e {
+            NetError::Api { code, message } => NetError::Api {
+                code, message: format!("换取授权凭证失败（h5 confirm）：{message}"),
+            },
+            other => other,
+        })?;
+        // 3) poll for access_token + fresh cookies
+        for _ in 0..15 {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let form = app_sign(vec![
+                ("auth_code".into(), auth_code.clone()),
+                ("local_id".into(), "0".into()),
+            ], TV_APPKEY, TV_APPSEC);
+            let poll: Value = self.http
+                .post("https://passport.bilibili.com/x/passport-tv-login/qrcode/poll")
+                .headers(hd_headers.clone())
+                .form(&form).send().await?.json().await?;
+            let code = poll["code"].as_i64().unwrap_or(-1);
+            if code == 86039 || code == 86090 {
+                continue;
+            }
+            check_api_code(&poll)?;
+            let data = &poll["data"];
+            let access_token = data["access_token"].as_str().unwrap_or("").to_string();
+            if access_token.is_empty() {
+                return Err(NetError::Invalid("换取授权凭证失败：poll 未返回 access_token".into()));
+            }
+            let mut updated = self.session.read().await.clone();
+            updated.access_token = access_token.clone();
+            if let Some(rt) = data["refresh_token"].as_str() {
+                if !rt.is_empty() { updated.refresh_token = rt.to_string(); }
+            }
+            if let Some(cookies) = data["cookie_info"]["cookies"].as_array() {
+                for c in cookies {
+                    let (name, value) = (c["name"].as_str().unwrap_or(""), c["value"].as_str().unwrap_or(""));
+                    if value.is_empty() { continue; }
+                    match name {
+                        "SESSDATA" => updated.sessdata = value.to_string(),
+                        "bili_jct" => updated.bili_jct = value.to_string(),
+                        "DedeUserID" => updated.dede_userid = value.to_string(),
+                        _ => {}
+                    }
+                }
+            }
+            self.set_session(updated).await;
+            return Ok(access_token);
+        }
+        Err(NetError::Invalid("换取授权凭证超时，请重试".into()))
+    }
+
+}
+
+const ANDROID_APPKEY: &str = "783bbb7264451d82";
+const ANDROID_APPSEC: &str = "2653583c8873dea268ab9386918b1d65";
+const TV_APPKEY: &str = "4409e2ce8ffd12b8";
+const TV_APPSEC: &str = "59b43e04ad6965f34319062b478f83dd";
+
+/// App signing: add appkey+ts, sort keys, md5(urlencoded + appsec).
+/// Empty values are kept as key= in the signature string.
+fn app_sign(mut params: Vec<(String, String)>, appkey: &str, appsec: &str) -> Vec<(String, String)> {
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    params.push(("appkey".into(), appkey.into()));
+    params.push(("ts".into(), ts.to_string()));
+    params.sort_by(|a, b| a.0.cmp(&b.0));
+    let joined = params.iter()
+        .map(|(k, v)| format!("{}={}", urlencoding::encode(k), urlencoding::encode(v)))
+        .collect::<Vec<_>>().join("&");
+    let sign = format!("{:x}", md5::compute(format!("{joined}{appsec}")));
+    params.push(("sign".into(), sign));
+    params
 }
 
 fn check_api_code(json: &Value) -> Result<(), NetError> {
@@ -6075,6 +6244,17 @@ mod tests {
         assert_eq!(extract_query_param(url, "DedeUserID").as_deref(), Some("12345"));
         assert_eq!(extract_query_param(url, "SESSDATA").as_deref(), Some("abc%2Cdef"));
         assert_eq!(extract_query_param(url, "bili_jct").as_deref(), Some("xyz"));
+    }
+
+    #[test]
+    fn app_sign_sorts_and_keeps_empty_values() {
+        let signed = app_sign(vec![
+            ("qrcode_key".into(), "abc".into()),
+            ("env_key".into(), String::new()),
+        ], ANDROID_APPKEY, ANDROID_APPSEC);
+        let keys: Vec<&str> = signed.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, vec!["appkey", "env_key", "qrcode_key", "ts", "sign"]);
+        assert_eq!(signed.last().unwrap().1.len(), 32);
     }
 
     #[test]

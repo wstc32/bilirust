@@ -34,7 +34,7 @@ import java.util.Set;
 public final class DanmakuOverlayView extends View {
     private static final int BASE_SCROLL_DURATION_MS = 8200;
     private static final int FIXED_DURATION_MS = 4000;
-    private static final int MAX_TRACKS = 10;
+    private static final int MAX_TRACKS = 16;
     // Hard cap on simultaneously drawn items: dense rooms on weak
     // tablet GPUs (Mali-G57) must not turn into a text-raster storm.
     private static final int MAX_DRAWN = 72;
@@ -68,8 +68,8 @@ public final class DanmakuOverlayView extends View {
     private long liveEpochUptimeMs = 0L;
     private float textScale = 1.0f;
     private float speedFactor = 1.0f;
-    private float safeZoneRatio = 0.72f;
-    private int danmakuAlpha = 225;
+    private float safeZoneRatio = 0.92f;
+    private int danmakuAlpha = 158;
     // Smart anti-occlusion mask (webmask): person silhouette punched out
     // of the danmaku layer. Null info = plain danmaku (graceful degrade).
     private BiliRepository maskRepo;
@@ -319,14 +319,14 @@ public final class DanmakuOverlayView extends View {
     }
 
     public void setSafeZoneRatio(float ratio) {
-        this.safeZoneRatio = Math.max(0.4f, Math.min(0.95f, ratio));
+        this.safeZoneRatio = Math.max(0.4f, Math.min(1.0f, ratio));
         assignedTracks.clear();
         postInvalidateOnAnimation();
     }
 
     public void setDanmakuAlpha(float alpha) {
         this.danmakuAlpha = Math.max(80, Math.min(255, Math.round(alpha * 255f)));
-        strokePaint.setAlpha((int) (this.danmakuAlpha * 0.85f));
+        strokePaint.setAlpha((int) (this.danmakuAlpha * 0.55f));
         badgeBgPaint.setAlpha((int) (this.danmakuAlpha * 0.92f));
         postInvalidateOnAnimation();
     }
@@ -377,18 +377,18 @@ public final class DanmakuOverlayView extends View {
         // ~3.8% of video height, capped at 20sp: the old 4.6%/26sp
         // made HD danmaku oversized (52px on the 1200p tablet) and
         // every glyph raster cost scales with area.
-        float adaptiveBase = Math.min(20f * sp, Math.max(11f * sp, height * 0.038f)) * textScale;
+        float adaptiveBase = Math.min(19f * sp, Math.max(11f * sp, height * 0.034f)) * textScale;
         if (Math.abs(textPaint.getTextSize() - adaptiveBase) > 0.5f) {
             textPaint.setTextSize(adaptiveBase);
             strokePaint.setTextSize(adaptiveBase);
-            strokePaint.setStrokeWidth(Math.max(2.0f, adaptiveBase * 0.12f));
+            strokePaint.setStrokeWidth(Math.max(1.5f, adaptiveBase * 0.09f));
             badgeTextPaint.setTextSize(adaptiveBase * 0.68f);
         }
 
         // Scale scroll duration slightly on wider landscape screens so speed feels natural across the whole width
         float widthScale = Math.max(1.0f, Math.min(1.45f, width / (380f * getResources().getDisplayMetrics().density)));
         int scrollDur = Math.max(1000, Math.round((BASE_SCROLL_DURATION_MS * widthScale) / speedFactor));
-        float lineHeight = Math.max(12f, textPaint.getTextSize() * 1.44f);
+        float lineHeight = Math.max(12f, textPaint.getTextSize() * 1.36f);
         float safeBottomY = Math.max(lineHeight * 3f, height * safeZoneRatio);
         int maxRows = Math.max(1, Math.min(MAX_TRACKS, (int) (safeBottomY / lineHeight)));
         if (assignedTracks.size() > 4000) {

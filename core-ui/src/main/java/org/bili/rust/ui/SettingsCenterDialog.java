@@ -267,9 +267,9 @@ public final class SettingsCenterDialog {
                         });
                 addChoiceRow(ctx, host, "弹幕安全区占比", Math.round(prefs.getDanmakuSafeZone() * 100) + "%",
                         "底部区域永久避让双语字幕与进度条", d, tv -> {
-                            float[] vals = {0.55f, 0.72f, 0.85f};
+                            float[] vals = {0.72f, 0.85f, 0.92f, 1.0f};
                             float cur = prefs.getDanmakuSafeZone();
-                            float next = 0.72f;
+                            float next = 0.92f;
                             for (int i = 0; i < vals.length; i++) {
                                 if (Math.abs(vals[i] - cur) < 0.05f) {
                                     next = vals[(i + 1) % vals.length];
@@ -281,9 +281,9 @@ public final class SettingsCenterDialog {
                         });
                 addChoiceRow(ctx, host, "弹幕不透明度", Math.round(prefs.getDanmakuAlpha() * 100) + "%",
                         "兼顾弹幕可读性与视频画面通透感", d, tv -> {
-                            float[] vals = {0.65f, 0.85f, 1.0f};
+                            float[] vals = {0.45f, 0.62f, 0.8f, 1.0f};
                             float cur = prefs.getDanmakuAlpha();
-                            float next = 0.85f;
+                            float next = 0.62f;
                             for (int i = 0; i < vals.length; i++) {
                                 if (Math.abs(vals[i] - cur) < 0.05f) {
                                     next = vals[(i + 1) % vals.length];
@@ -496,7 +496,14 @@ public final class SettingsCenterDialog {
         row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         MaterialSwitch sw = new MaterialSwitch(ctx);
-        if (tvRows) sw.setFocusable(false);
+        if (tvRows) {
+            sw.setFocusable(false);
+            int[][] swStates = {{android.R.attr.state_checked}, {}};
+            sw.setTrackTintList(new android.content.res.ColorStateList(swStates,
+                    new int[]{0xFFFB7299, 0xFF3C3F46}));
+            sw.setThumbTintList(new android.content.res.ColorStateList(swStates,
+                    new int[]{0xFFFFFFFF, 0xFFB8BDC4}));
+        }
         sw.setChecked(initial);
         sw.setContentDescription(title);
         sw.setOnCheckedChangeListener((b, checked) -> onChange.accept(checked));
@@ -538,7 +545,16 @@ public final class SettingsCenterDialog {
         badge.setText(value);
         badge.setTextColor(tvRows ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
         badge.setTextSize(12.5f);
-        badge.setBackgroundResource(R.drawable.bg_ghost_pill);
+        if (tvRows) {
+            android.graphics.drawable.GradientDrawable pill =
+                    new android.graphics.drawable.GradientDrawable();
+            pill.setColor(0xFF2B2D31);
+            pill.setStroke(Math.max(1, (int) d), 0xFF3C3F46);
+            pill.setCornerRadius(999f);
+            badge.setBackground(pill);
+        } else {
+            badge.setBackgroundResource(R.drawable.bg_ghost_pill);
+        }
         badge.setPadding((int) (14 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
         IconHelper.compoundEnd(badge, R.drawable.ic_line_chevron_right,
                 tvRows ? 0xFFD4D4D8 : ThemeHelper.textSecondary(ctx), 14);

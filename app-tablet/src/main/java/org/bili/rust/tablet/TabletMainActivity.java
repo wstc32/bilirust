@@ -880,11 +880,22 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (s.face != null && !s.face.isEmpty()) {
                 ivTabletAvatar.setVisibility(View.VISIBLE);
                 ImageLoader.loadCircle(ivTabletAvatar, s.face);
+                android.widget.ImageView sideIv = findViewById(R.id.iv_side_avatar);
+                if (sideIv != null) {
+                    sideIv.setVisibility(View.VISIBLE);
+                    ImageLoader.loadCircle(sideIv, s.face);
+                }
+                TextView sideLetter = findViewById(R.id.tv_side_avatar);
+                if (sideLetter != null) sideLetter.setVisibility(View.INVISIBLE);
                 ivTabletMineAvatar.setVisibility(View.VISIBLE);
                 ImageLoader.loadCircle(ivTabletMineAvatar, s.face);
             } else {
                 ivTabletAvatar.setVisibility(View.GONE);
                 ivTabletMineAvatar.setVisibility(View.GONE);
+                android.widget.ImageView sideIv2 = findViewById(R.id.iv_side_avatar);
+                if (sideIv2 != null) sideIv2.setVisibility(View.GONE);
+                TextView sideLetter2 = findViewById(R.id.tv_side_avatar);
+                if (sideLetter2 != null) sideLetter2.setVisibility(View.VISIBLE);
             }
         } else {
             tvAccount.setText("未登录");
@@ -904,6 +915,10 @@ public final class TabletMainActivity extends AppCompatActivity {
             btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_white_cta);
             ivTabletAvatar.setVisibility(View.GONE);
             ivTabletMineAvatar.setVisibility(View.GONE);
+            android.widget.ImageView sideIv3 = findViewById(R.id.iv_side_avatar);
+            if (sideIv3 != null) sideIv3.setVisibility(View.GONE);
+            TextView sideLetter3 = findViewById(R.id.tv_side_avatar);
+            if (sideLetter3 != null) sideLetter3.setVisibility(View.VISIBLE);
         }
     }
 

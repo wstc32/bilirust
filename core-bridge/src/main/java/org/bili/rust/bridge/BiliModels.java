@@ -437,6 +437,8 @@ public final class BiliModels {
         public long follower;
         public double bcoin;
         public boolean seniorMember;
+        public String accessToken = "";
+        public String refreshToken = "";
     }
 
     public static final class QrPollResult {

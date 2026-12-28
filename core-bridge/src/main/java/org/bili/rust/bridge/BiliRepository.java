@@ -138,6 +138,8 @@ public final class BiliRepository {
             obj.put("follower", session.follower);
             obj.put("bcoin", session.bcoin);
             obj.put("senior_member", session.seniorMember);
+            obj.put("access_token", session.accessToken);
+            obj.put("refresh_token", session.refreshToken);
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
@@ -742,6 +744,8 @@ public final class BiliRepository {
                 if (s.follower <= 0) s.follower = saved.follower;
                 if (s.bcoin <= 0) s.bcoin = saved.bcoin;
                 s.seniorMember = s.seniorMember || saved.seniorMember;
+                if (s.accessToken == null || s.accessToken.isEmpty()) s.accessToken = saved.accessToken;
+                if (s.refreshToken == null || s.refreshToken.isEmpty()) s.refreshToken = saved.refreshToken;
             }
             if (s.mid > 0 && !s.sessdata.isEmpty()) {
                 saveSession(s);
@@ -776,7 +780,27 @@ public final class BiliRepository {
     }
 
     public void confirmQrLogin(String qrInput, Callback<String> cb) {
-        runAsync(() -> String.valueOf(unwrapData(BiliNative.nativeConfirmQrLogin(qrInput))), cb);
+        runAsync(() -> {
+            String msg = String.valueOf(unwrapData(BiliNative.nativeConfirmQrLogin(qrInput)));
+            // Rust may have exchanged+persisted an app access_token
+            // during authorization; pull the full session back and
+            // save it so the token survives restart.
+            try {
+                JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
+                BiliModels.AccountSession full = parseSession(o);
+                BiliModels.AccountSession saved = getSavedSession();
+                if (saved != null) {
+                    if (full.accessToken == null || full.accessToken.isEmpty()) full.accessToken = saved.accessToken;
+                    if (full.refreshToken == null || full.refreshToken.isEmpty()) full.refreshToken = saved.refreshToken;
+                    if (full.sessdata == null || full.sessdata.isEmpty()) full.sessdata = saved.sessdata;
+                    if (full.biliJct == null || full.biliJct.isEmpty()) full.biliJct = saved.biliJct;
+                }
+                if (full.mid > 0 && full.sessdata != null && !full.sessdata.isEmpty()) {
+                    persistSessionToPrefs(full);
+                }
+            } catch (Exception ignored) {}
+            return msg;
+        }, cb);
     }
 
     private interface Task<T> {
@@ -861,6 +885,8 @@ public final class BiliRepository {
         s.follower = o.optLong("follower", 0);
         s.bcoin = o.optDouble("bcoin", 0.0);
         s.seniorMember = o.optBoolean("senior_member", false);
+        s.accessToken = o.optString("access_token");
+        s.refreshToken = o.optString("refresh_token");
         return s;
     }
 
