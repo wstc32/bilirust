@@ -113,6 +113,25 @@ pub struct VideoCard {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BangumiItem {
+    pub season_id: i64,
+    pub ep_id: i64,
+    pub title: String,
+    pub cover: String,
+    pub index_show: String,
+    pub score: String,
+    pub stat: String,
+    /// Only non-commercial badge kept (独家); 会员 badges dropped.
+    pub badge: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BangumiSection {
+    pub title: String,
+    pub items: Vec<BangumiItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoPage {
     pub cid: i64,
     pub page: i32,
@@ -983,6 +1002,68 @@ impl BiliClient {
             .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
             .unwrap_or_default();
         Ok(list)
+    }
+
+
+    async fn pgc_json(&self, url: &str) -> Option<Value> {
+        let headers = self.build_headers().await;
+        let json: Value = self.http.get(url).headers(headers).send().await.ok()?.json().await.ok()?;
+        if json["code"].as_i64().unwrap_or(-1) != 0 { return None; }
+        Some(json)
+    }
+
+    /// Official bangumi page sections from real PGC endpoints.
+    /// season_type: 1=番剧 4=国创. Sections degrade independently.
+    pub async fn get_bangumi_sections(&self, season_type: i32) -> Result<Vec<BangumiSection>, NetError> {
+        let st = if season_type == 4 { 4 } else { 1 };
+        let mut sections = Vec::new();
+        // 正在热播: PGC rank list
+        if let Some(json) = self.pgc_json(&format!(
+            "https://api.bilibili.com/pgc/web/rank/list?season_type={}&day=3", st)).await {
+            let items: Vec<BangumiItem> = json["result"]["list"].as_array()
+                .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                .unwrap_or_default();
+            if !items.is_empty() { sections.push(BangumiSection { title: "正在热播".into(), items }); }
+        }
+        // Index sections: order 4=评分 3=追番 2=播放 0=更新
+        for (order, title) in [(4, "大家都说好"), (3, "精选片单"), (2, "热播经典"), (0, "近期上线")] {
+            let url = format!("https://api.bilibili.com/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area=-1&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page=1&season_type={}&pagesize=12&type=1", st, order, st);
+            if let Some(json) = self.pgc_json(&url).await {
+                let items: Vec<BangumiItem> = json["data"]["list"].as_array()
+                    .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                    .unwrap_or_default();
+                if !items.is_empty() { sections.push(BangumiSection { title: title.into(), items }); }
+            }
+        }
+        // 时间表: timeline latest updates
+        if let Some(json) = self.pgc_json(&format!(
+            "https://api.bilibili.com/pgc/web/timeline/v2?season_type={}&day_before=6&day_after=6", st)).await {
+            let items: Vec<BangumiItem> = json["result"]["latest"].as_array()
+                .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                .unwrap_or_default();
+            if !items.is_empty() { sections.push(BangumiSection { title: "更新时间表".into(), items }); }
+        }
+        if sections.is_empty() {
+            return Err(NetError::Api { code: -1, message: "番剧数据加载失败".into() });
+        }
+        Ok(sections)
+    }
+
+    /// Resolve a PGC episode to a playable bvid via season detail.
+    pub async fn resolve_bangumi_ep(&self, ep_id: i64) -> Result<String, NetError> {
+        let json = self.pgc_json(&format!(
+            "https://api.bilibili.com/pgc/view/web/season?ep_id={}", ep_id)).await
+            .ok_or_else(|| NetError::Api { code: -1, message: "剧集解析失败".into() })?;
+        let eps = json["result"]["episodes"].as_array().cloned().unwrap_or_default();
+        for ep in &eps {
+            if value_i64(&ep["id"]) == ep_id || value_i64(&ep["ep_id"]) == ep_id {
+                if let Some(bv) = ep["bvid"].as_str().filter(|s| !s.is_empty()) {
+                    return Ok(bv.to_string());
+                }
+            }
+        }
+        eps.first().and_then(|ep| ep["bvid"].as_str()).map(|s| s.to_string())
+            .ok_or_else(|| NetError::Api { code: -1, message: "剧集无可播分集".into() })
     }
 
     /// Search videos using public WBI search API.
@@ -3369,6 +3450,34 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+    })
+}
+
+
+fn parse_bangumi_item(v: &Value) -> Option<BangumiItem> {
+    let title = v["title"].as_str().filter(|s| !s.is_empty())?.to_string();
+    let badge_raw = v["badge"].as_str().unwrap_or("");
+    // De-commercialised: member badges never render; 独家 is factual.
+    let badge = if badge_raw.contains("独家") { "独家".to_string() } else { String::new() };
+    let ep_id = {
+        let a = value_i64(&v["episode_id"]);
+        if a > 0 { a } else {
+            let b = value_i64(&v["first_ep"]["ep_id"]);
+            if b > 0 { b } else { value_i64(&v["new_ep"]["id"]) }
+        }
+    };
+    Some(BangumiItem {
+        season_id: value_i64(&v["season_id"]),
+        ep_id,
+        title,
+        cover: normalize_url(v["cover"].as_str().unwrap_or("")),
+        index_show: v["index_show"].as_str()
+            .or_else(|| v["new_ep"]["index_show"].as_str())
+            .or_else(|| v["pub_index"].as_str()).unwrap_or("").to_string(),
+        score: v["score"].as_str().or_else(|| v["rating"].as_str()).unwrap_or("").to_string(),
+        stat: v["order"].as_str().or_else(|| v["follows"].as_str())
+            .or_else(|| v["plays"].as_str()).unwrap_or("").to_string(),
+        badge,
     })
 }
 

@@ -176,6 +176,14 @@ public final class BiliRepository {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetRegionFeed(rid, pn, ps))), cb);
     }
 
+    public void getBangumiSections(int seasonType, Callback<List<BiliModels.BangumiSection>> cb) {
+        runAsync(() -> parseBangumiSections((JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(seasonType))), cb);
+    }
+
+    public void resolveBangumiEp(long epId, Callback<String> cb) {
+        runAsync(() -> unwrapData(BiliNative.nativeResolveBangumiEp(epId)).toString(), cb);
+    }
+
     public void searchVideos(String keyword, int page, Callback<List<BiliModels.VideoCard>> cb) {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeSearchVideos(keyword, page))), cb);
     }
@@ -798,6 +806,30 @@ public final class BiliRepository {
         s.bcoin = o.optDouble("bcoin", 0.0);
         s.seniorMember = o.optBoolean("senior_member", false);
         return s;
+    }
+
+    private List<BiliModels.BangumiSection> parseBangumiSections(JSONArray arr) {
+        List<BiliModels.BangumiSection> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            BiliModels.BangumiSection s = new BiliModels.BangumiSection();
+            s.title = o.optString("title");
+            JSONArray items = o.optJSONArray("items");
+            if (items != null) for (int j = 0; j < items.length(); j++) {
+                JSONObject it = items.optJSONObject(j);
+                if (it == null) continue;
+                BiliModels.BangumiItem b = new BiliModels.BangumiItem();
+                b.seasonId = it.optLong("season_id"); b.epId = it.optLong("ep_id");
+                b.title = it.optString("title"); b.cover = it.optString("cover");
+                b.indexShow = it.optString("index_show"); b.score = it.optString("score");
+                b.stat = it.optString("stat"); b.badge = it.optString("badge");
+                s.items.add(b);
+            }
+            if (!s.items.isEmpty()) out.add(s);
+        }
+        return out;
     }
 
     private static List<BiliModels.VideoCard> parseVideoCards(JSONArray arr) throws Exception {

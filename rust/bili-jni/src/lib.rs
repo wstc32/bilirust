@@ -142,6 +142,26 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRegionFeed(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiSections(
+    mut env: JNIEnv, _class: JClass, season_type: jint,
+) -> jstring {
+    match state().rt.block_on(state().client.get_bangumi_sections(season_type)) {
+        Ok(sections) => ok_json(&mut env, &sections),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeResolveBangumiEp(
+    mut env: JNIEnv, _class: JClass, ep_id: jlong,
+) -> jstring {
+    match state().rt.block_on(state().client.resolve_bangumi_ep(ep_id)) {
+        Ok(bvid) => ok_json(&mut env, &bvid),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSearchVideos(
     mut env: JNIEnv,
     _class: JClass,

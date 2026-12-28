@@ -27,6 +27,17 @@ public final class BiliModels {
         public long startMs;
     }
 
+    public static final class BangumiItem {
+        public long seasonId; public long epId;
+        public String title = ""; public String cover = "";
+        public String indexShow = ""; public String score = "";
+        public String stat = ""; public String badge = "";
+    }
+    public static final class BangumiSection {
+        public String title = "";
+        public final java.util.List<BangumiItem> items = new ArrayList<>();
+    }
+
     public static final class VideoPage {
         public long cid;
         public int page;
