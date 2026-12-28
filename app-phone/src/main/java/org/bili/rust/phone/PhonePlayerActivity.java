@@ -2817,6 +2817,17 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             exitPhoneFullscreen();
             return;
         }
+        // Layered back: dialogs/sheets consume back themselves first;
+        // then an active reply target, then expanded comments collapse;
+        // only a further back leaves the video.
+        if (replyTarget != null) {
+            clearReplyComposer();
+            return;
+        }
+        if (commentsExpanded) {
+            toggleCommentsInline();
+            return;
+        }
         super.onBackPressed();
     }
 
