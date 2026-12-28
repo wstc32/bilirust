@@ -38,8 +38,6 @@ public final class UiPrefs {
     public void setHasSeenGestureGuide(boolean v) { sp.edit().putBoolean("seen_gesture_guide", v).apply(); }
 
     // Visual & Appearance
-    public boolean isAmbientModeEnabled() { return sp.getBoolean("ambient_mode", true); }
-    public void setAmbientModeEnabled(boolean v) { sp.edit().putBoolean("ambient_mode", v).apply(); }
 
     public boolean isHeatmapEnabled() { return sp.getBoolean("heatmap", true); }
     public void setHeatmapEnabled(boolean v) { sp.edit().putBoolean("heatmap", v).apply(); }

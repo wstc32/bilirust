@@ -302,8 +302,6 @@ public final class SettingsCenterDialog {
                 } else {
                     addInfoRow(ctx, host, "客厅影院主题", "电视端默认护眼深色模式，避免夜间白屏刺眼", d);
                 }
-                addSwitchRow(ctx, host, "播放页环境光晕", "视频色彩柔和漫反射至标题区背景",
-                        prefs.isAmbientModeEnabled(), prefs::setAmbientModeEnabled, d);
                 addSwitchRow(ctx, host, "界面动效", "页面转场/弹窗滑入/淡入，200-300ms；关闭后全部直切",
                         prefs.isMotionEnabled(), prefs::setMotionEnabled, d);
                 addSwitchRow(ctx, host, "高能弹幕波形进度条", "进度条上方实时绘制高能密度曲线",

@@ -282,7 +282,6 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         updateReplySortPills();
 
-        findViewById(R.id.ambient_glow).setVisibility(prefs.isAmbientModeEnabled() ? View.VISIBLE : View.GONE);
         heatmapView.setVisibility(View.GONE);
         // YouTube-style native bottom-right bar: Gear (Quality/Audio) + adjacent Fullscreen button
         playerView.setFullscreenButtonClickListener(isFull -> setTabletFullscreen(!isTabletFullscreen));
@@ -1126,7 +1125,19 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 upSwipeClaim = 0;
                 boolean belowPlayer = belowPlayerContainer != null
                         && ev.getY() >= belowPlayerTop();
-                if (!belowPlayer || currentOwnerMid <= 0
+                // Action pill row scrolls horizontally itself: touches
+                // starting there never claim the UP-space swipe.
+                boolean inActionBar = false;
+                View actionScroll = findViewById(R.id.action_bar_scroll);
+                if (actionScroll != null && actionScroll.getVisibility() == View.VISIBLE) {
+                    int[] loc = new int[2];
+                    actionScroll.getLocationInWindow(loc);
+                    inActionBar = ev.getX() >= loc[0]
+                            && ev.getX() < loc[0] + actionScroll.getWidth()
+                            && ev.getY() >= loc[1]
+                            && ev.getY() < loc[1] + actionScroll.getHeight();
+                }
+                if (!belowPlayer || inActionBar || currentOwnerMid <= 0
                         || org.bili.rust.ui.SwipeNavLogic.startsInEdgeZone(
                                 ev.getX(), width, 24f * d)) {
                     upSwipeClaim = 2;
