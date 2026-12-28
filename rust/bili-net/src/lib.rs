@@ -3379,19 +3379,43 @@ impl BiliClient {
             .await?
             .json()
             .await?;
-        check_api_code(&check_json)?;
+        // check may return -400 when already marked scanned / env
+        // selection is pending; scene+confirm is the authoritative step.
+        let _ = check_api_code(&check_json);
         let scene_url = format!(
             "https://passport.bilibili.com/x/passport-login/web/qrcode/scene?qrcode_key={}",
             urlencoding::encode(&qrcode_key)
         );
+        let mut transient = "false".to_string();
+        let mut env_key = String::new();
         if let Ok(resp) = self.http.get(&scene_url).headers(headers.clone()).send().await {
-            let _ = resp.json::<Value>().await;
+            if let Ok(scene_json) = resp.json::<Value>().await {
+                let data = &scene_json["data"];
+                if let Some(t) = data["transient"].as_bool() {
+                    transient = t.to_string();
+                }
+                // env_show_list: [{env_key/name/...}] public vs secure
+                // environment. Prefer secure, else first entry; field
+                // names vary, accept env_key/key/id/value.
+                if let Some(list) = data["env_show_list"].as_array() {
+                    let pick = list.iter().find(|e| {
+                        let n = e["name"].as_str().unwrap_or("");
+                        n.contains("安全") || n.to_lowercase().contains("secure")
+                    }).or_else(|| list.first());
+                    if let Some(e) = pick {
+                        for k in ["env_key", "key", "id", "value"] {
+                            if let Some(v) = e[k].as_str() { env_key = v.to_string(); break; }
+                            if let Some(v) = e[k].as_i64() { env_key = v.to_string(); break; }
+                        }
+                    }
+                }
+            }
         }
 
         let form = [
             ("qrcode_key", qrcode_key.as_str()),
-            ("transient", "false"),
-            ("env_key", ""),
+            ("transient", transient.as_str()),
+            ("env_key", env_key.as_str()),
             ("verify_type", ""),
             ("verify_code", ""),
             ("verify_key", ""),

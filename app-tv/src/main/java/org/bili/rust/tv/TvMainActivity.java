@@ -975,10 +975,11 @@ public final class TvMainActivity extends AppCompatActivity {
             if (homeScroll.getVisibility() == View.VISIBLE && focus != null
                     && !isNavView(focus)) {
                 if (focus == heroContainer && key == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    // 精选推荐 -> 为你推荐 first card (or its 换一批).
-                    if (!focusRowItem(0, 0) && !homeRows.isEmpty()
-                            && homeRows.get(0).moreView != null) {
+                    // Banner -> 换一批 -> 为你推荐 cards, visual order.
+                    if (!homeRows.isEmpty() && homeRows.get(0).moreView != null) {
                         homeRows.get(0).moreView.requestFocus();
+                    } else {
+                        focusRowItem(0, 0);
                     }
                     return true;
                 }
@@ -987,10 +988,12 @@ public final class TvMainActivity extends AppCompatActivity {
                     return true;
                 }
                 if (contentPos == -2 && key == KeyEvent.KEYCODE_DPAD_UP) {
-                    // Row header （换一批/更多） -> hero (row 0) or nav.
+                    // Row header UP -> hero (row 0) or previous row cards.
                     if (contentRow <= 0 && heroContainer != null) {
                         heroContainer.requestFocus();
                         homeScroll.smoothScrollTo(0, 0);
+                    } else if (contentRow > 0 && focusRowItem(contentRow - 1, 0)) {
+                        // previous row
                     } else {
                         tabNavItems.get(activeTab.ordinal()).requestFocus();
                     }
@@ -1001,12 +1004,17 @@ public final class TvMainActivity extends AppCompatActivity {
                     focusRowItem(contentRow, 0);
                     return true;
                 }
-                if (key == KeyEvent.KEYCODE_DPAD_UP && contentRow == 0
-                        && contentPos >= 0 && !homeRows.isEmpty()
-                        && homeRows.get(0).moreView != null) {
-                    // First row UP reaches 换一批 instead of jumping
-                    // straight past it to the nav.
-                    homeRows.get(0).moreView.requestFocus();
+                if (key == KeyEvent.KEYCODE_DPAD_UP && contentPos >= 0
+                        && contentRow >= 0 && contentRow < homeRows.size()
+                        && homeRows.get(contentRow).moreView != null) {
+                    // Any row UP reaches its own header （换一批/更多）
+                    // first, never jumps past it.
+                    homeRows.get(contentRow).moreView.requestFocus();
+                    return true;
+                }
+                if (contentPos == -2 && key == KeyEvent.KEYCODE_DPAD_LEFT
+                        && contentRow >= 0 && contentRow < homeRows.size()) {
+                    focusRowItem(contentRow, 0);
                     return true;
                 }
                 if (key == KeyEvent.KEYCODE_DPAD_RIGHT && contentRow >= 0

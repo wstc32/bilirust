@@ -357,6 +357,15 @@ async fn discover_bilicast_tvs(wait: Duration) -> Result<Vec<CastDevice>, CastEr
     socket.set_broadcast(true)?;
     let bcast = SocketAddrV4::new(Ipv4Addr::BROADCAST, BILICAST_DISCOVERY_PORT);
     let _ = socket.send_to(DISCOVER_MAGIC.as_bytes(), bcast).await;
+    // Repeat: single broadcast is easily lost on busy Wi-Fi / TV sleep.
+    let sock2 = std::sync::Arc::new(socket);
+    let socket = sock2.clone();
+    tokio::spawn(async move {
+        for _ in 0..6 {
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            let _ = sock2.send_to(DISCOVER_MAGIC.as_bytes(), bcast).await;
+        }
+    });
 
     let mut found = Vec::new();
     let deadline = tokio::time::Instant::now() + wait;

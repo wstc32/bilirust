@@ -210,7 +210,7 @@ public final class CastSenderDialog {
 
         dialog.show();
 
-        repo.castDiscover(1800, new BiliRepository.Callback<List<BiliModels.CastDevice>>() {
+        repo.castDiscover(3500, new BiliRepository.Callback<List<BiliModels.CastDevice>>() {
             @Override
             public void onSuccess(List<BiliModels.CastDevice> found) {
                 releaseMulticastLock(lock);

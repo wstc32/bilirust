@@ -1043,6 +1043,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isOsdChinVisible() {
+        return osdBottomChin != null && osdBottomChin.getVisibility() == View.VISIBLE;
+    }
+
     private boolean isFocusInsideOsdChin() {
         if (osdBottomChin == null || osdBottomChin.getVisibility() != View.VISIBLE) return false;
         View focused = getCurrentFocus();
@@ -1085,7 +1089,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
                 || key == KeyEvent.KEYCODE_MEDIA_REWIND;
         if (seekKey && liveRoomId <= 0 && controller != null
-                && !isFocusInsideOsdChin()) {
+                && !isOsdChinVisible()) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 if (scrubKeyCode == 0) {
                     scrubKeyCode = key;
@@ -1093,7 +1097,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
                             || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) ? 1 : -1;
                     scrubStartElapsed = android.os.SystemClock.elapsedRealtime();
                     scrubTargetMs = controller.getCurrentPosition();
-                    showOsdBriefly();
                     handler.removeCallbacks(scrubTick);
                     handler.postDelayed(scrubTick, 120L);
                 }
@@ -1110,7 +1113,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 }
                 scrubKeyCode = 0;
                 if (seekOsd != null) seekOsd.setVisibility(View.GONE);
-                showOsdBriefly();
                 return true;
             }
             return true;
@@ -1137,7 +1139,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
             miniProgressBar.setProgress((int) Math.max(0, Math.min(1000,
                     scrubTargetMs * 1000L / duration)));
         }
-        showOsdBriefly();
     }
 
     /** TV quick jump: preset remote choices, no EditText / IME. */
@@ -1172,6 +1173,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
         boolean osdFocused = isFocusInsideOsdChin();
 
         // Allow D-Pad navigation & click when user is interacting with OSD bottom chin controls
+        if (osdVisible && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && !osdFocused) {
+            // Chin shown: L/R belong to chin buttons, never seek.
+            if (btnTvQuality != null) btnTvQuality.requestFocus();
+            showOsdBriefly();
+            return true;
+        }
         if (osdVisible && osdFocused) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_BACK) {
                 hideOsdImmediately();

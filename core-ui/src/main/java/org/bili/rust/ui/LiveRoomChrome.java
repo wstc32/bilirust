@@ -87,11 +87,11 @@ public final class LiveRoomChrome {
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(6), dp(32), dp(10), dp(8));
+        top.setPadding(dp(6), dp(4), dp(10), dp(8));
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(top, (v, insets) -> {
             int statusTop = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars()).top;
-            v.setPadding(dp(6), statusTop + dp(8), dp(10), dp(8));
+            v.setPadding(dp(6), Math.min(statusTop, dp(28)) + dp(4), dp(10), dp(8));
             return insets;
         });
         GradientDrawable topBg = new GradientDrawable(
