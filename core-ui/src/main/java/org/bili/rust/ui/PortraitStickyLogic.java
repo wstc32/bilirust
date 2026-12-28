@@ -96,9 +96,24 @@ public final class PortraitStickyLogic {
     public static int snapTargetPx(int collapsePx, int rangePx, int contentScrollYPx) {
         if (rangePx <= 0 || !isContentAtTop(contentScrollYPx)) return -1;
         if (collapsePx <= 0 || collapsePx >= rangePx) return -1;
-        // 20% threshold: a deliberate pull-up finishes shrinking; snapping
-        // back expanded pushed the content down on every repeated swipe.
         return collapsePx * 5 >= rangePx ? rangePx : 0;
+    }
+
+    /**
+     * Direction-aware snap: a deliberate drag in either direction completes
+     * that direction once it passes a small fraction of the range, instead
+     * of snapping back (pull-down from mini used to need >80% expansion to
+     * stick, which felt like the player could not be dragged at all).
+     * lastDeltaPx >0 = last movement shrinking, <0 = expanding.
+     */
+    public static int snapTargetPx(int collapsePx, int rangePx,
+                                   int contentScrollYPx, int lastDeltaPx) {
+        if (rangePx <= 0 || !isContentAtTop(contentScrollYPx)) return -1;
+        if (collapsePx <= 0 || collapsePx >= rangePx) return -1;
+        int small = Math.max(24, rangePx / 12);
+        if (lastDeltaPx > 0) return collapsePx >= small ? rangePx : 0;
+        if (lastDeltaPx < 0) return collapsePx <= rangePx - small ? 0 : rangePx;
+        return snapTargetPx(collapsePx, rangePx, contentScrollYPx);
     }
 
     /**

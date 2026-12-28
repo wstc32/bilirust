@@ -36,6 +36,7 @@ public final class StickyCollapseLayout extends FrameLayout
     private int collapsePx;
     private OnCollapseChangedListener listener;
     private ValueAnimator snapAnimator;
+    private int lastDeltaPx;
 
     public StickyCollapseLayout(@NonNull Context context) {
         super(context);
@@ -71,10 +72,17 @@ public final class StickyCollapseLayout extends FrameLayout
         return collapsePx;
     }
 
-    /** Direct set (host-driven drag on the player, state restore). */
+    /** Direct set (host-driven drag on the player, state restore).
+     *  Cancels any running snap so the animator never fights the finger. */
     public void setCollapsePx(int px) {
+        cancelSnap();
+        setCollapsePxInternal(px);
+    }
+
+    private void setCollapsePxInternal(int px) {
         int clamped = Math.max(0, Math.min(collapseRangePx, px));
         if (clamped == collapsePx) return;
+        if (snapAnimator == null) lastDeltaPx = clamped - collapsePx;
         collapsePx = clamped;
         if (listener != null) listener.onCollapseChanged(collapsePx);
     }
@@ -84,16 +92,16 @@ public final class StickyCollapseLayout extends FrameLayout
         int target = Math.max(0, Math.min(collapseRangePx, targetPx));
         if (target == collapsePx) return;
         snapAnimator = ValueAnimator.ofInt(collapsePx, target);
-        snapAnimator.setDuration(240);
+        snapAnimator.setDuration(Math.max(120, Math.min(240, Math.abs(target - collapsePx) / 4)));
         snapAnimator.setInterpolator(new DecelerateInterpolator());
-        snapAnimator.addUpdateListener(a -> setCollapsePx((int) a.getAnimatedValue()));
+        snapAnimator.addUpdateListener(a -> setCollapsePxInternal((int) a.getAnimatedValue()));
         snapAnimator.start();
     }
 
     /** Finger lifted mid-collapse: settle to expanded or mini. */
     public void snapIfNeeded(int contentScrollYPx) {
         int target = PortraitStickyLogic.snapTargetPx(
-                collapsePx, collapseRangePx, contentScrollYPx);
+                collapsePx, collapseRangePx, contentScrollYPx, lastDeltaPx);
         if (target >= 0) animateCollapseTo(target);
     }
 
@@ -151,7 +159,8 @@ public final class StickyCollapseLayout extends FrameLayout
         int[] parts = PortraitStickyLogic.consume(
                 dy, collapsePx, collapseRangePx, contentScrollY(target));
         if (parts[0] != 0) {
-            setCollapsePx(collapsePx + parts[0]);
+            lastDeltaPx = parts[0];
+            setCollapsePxInternal(collapsePx + parts[0]);
             consumed[1] += parts[0];
         }
     }

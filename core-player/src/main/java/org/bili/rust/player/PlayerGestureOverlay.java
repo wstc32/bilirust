@@ -395,14 +395,16 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 if (isLongPressSpeedActive || dragMode == DragMode.MULTI_TOUCH) return true;
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
-                float slop = (careMode ? 42f : 18f) * getResources().getDisplayMetrics().density;
+                float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop() * (careMode ? 2f : 1f);
 
                 if (dragMode == DragMode.NONE) {
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.25f && horizontalSeekEnabled) {
                         dragMode = DragMode.HORIZONTAL_SEEK;
-                    } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.25f && pageScrollEnabled) {
+                    } else if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx) && pageScrollEnabled) {
                         dragMode = DragMode.PAGE_SCROLL;
-                        lastTouchY = event.getY();
+                        // Replay the full distance from DOWN so the slop
+                        // dead-zone is not swallowed: 1:1 from first move.
+                        lastTouchY = downY;
                     } else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.25f && brightnessVolumeEnabled) {
                         dragMode = (downX < getWidth() * 0.5f) ? DragMode.LEFT_BRIGHTNESS : DragMode.RIGHT_VOLUME;
                     }

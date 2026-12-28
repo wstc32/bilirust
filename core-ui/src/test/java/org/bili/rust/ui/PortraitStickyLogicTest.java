@@ -93,6 +93,17 @@ public final class PortraitStickyLogicTest {
     }
 
     @Test
+    public void snapCompletesDeliberateDragEitherDirection() {
+        // Light pull-up past small fraction finishes shrinking.
+        assertEquals(992, PortraitStickyLogic.snapTargetPx(120, 992, 0, 30));
+        assertEquals(0, PortraitStickyLogic.snapTargetPx(40, 992, 0, 30));
+        // Light pull-down from mini finishes expanding (was: snapped back
+        // to mini unless >80% expanded -- felt undraggable).
+        assertEquals(0, PortraitStickyLogic.snapTargetPx(880, 992, 0, -30));
+        assertEquals(992, PortraitStickyLogic.snapTargetPx(970, 992, 0, -30));
+    }
+
+    @Test
     public void playbackNeverInterruptedByCollapse() {
         // Was playing, paused mid-collapse -> resume.
         assertTrue(PortraitStickyLogic.shouldResumePlayback(true, false, true));
