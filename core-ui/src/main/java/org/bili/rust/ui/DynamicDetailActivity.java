@@ -215,7 +215,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         if (plan.showBody || !d.segments.isEmpty()) {
             TextView body = text("", 15.5f, ThemeHelper.textPrimary(this), false);
             body.setLineSpacing(0, 1.3f);
-            RichTextHelper.apply(body, d.segments, d.text);
+            RichTextHelper.apply(body, d.segments, d.text, this::onSegmentClick);
             RichTextHelper.makeSelectable(body);
             LinearLayout.LayoutParams lp = wrapLp();
             lp.topMargin = dp(10);
@@ -255,7 +255,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             box.addView(text("@" + (d.forward.authorName != null ? d.forward.authorName : ""),
                     13.5f, ThemeHelper.textPrimary(this), true));
             TextView fbody = text("", 14.5f, ThemeHelper.textPrimary(this), false);
-            RichTextHelper.apply(fbody, d.forward.segments, d.forward.text);
+            RichTextHelper.apply(fbody, d.forward.segments, d.forward.text, this::onSegmentClick);
             RichTextHelper.makeSelectable(fbody);
             box.addView(fbody);
             if (!d.forward.images.isEmpty()) box.addView(buildImages(d.forward));
@@ -358,6 +358,15 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         if (item != null && item.commentOid > 0) {
             replyAdapter.setInlineSubReplies(repo, item.commentOid, item.commentType);
         }
+        replyAdapter.setOnSegmentClickListener(this::onSegmentClick);
+        replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
+            BiliModels.VideoCard card = item != null ? item.video : null;
+            if (card == null && item != null && item.forward != null) card = item.forward.video;
+            if (card != null && pendingVideo != null) {
+                card.startMs = targetMs;
+                pendingVideo.onVideoClick(card);
+            }
+        });
         replyAdapter.setOnReplyActionListener(target -> {
             replyTarget = target;
             if (etInput != null) {
@@ -368,6 +377,35 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         rv.setAdapter(replyAdapter);
         section.addView(rv);
         contentBox.addView(section);
+    }
+
+    /** Links stay in-app: live/video/dynamic/space/short-link dispatch. */
+    private void onSegmentClick(BiliModels.RichSegment seg) {
+        if ("web".equals(seg.kind)) {
+            String url = seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text;
+            LinkRouter.dispatch(this, url, new LinkRouter.Host() {
+                @Override public void onVideo(BiliModels.VideoCard card) {
+                    if (pendingVideo != null) pendingVideo.onVideoClick(card);
+                }
+                @Override public void onLive(long roomId) {
+                    if (pendingLive != null) pendingLive.onLiveClick(roomId, "", "");
+                }
+                @Override public void onDynamic(String idStr) {
+                    LinkRouter.openDynamic(DynamicDetailActivity.this, idStr,
+                            pendingVideo, pendingLive);
+                }
+                @Override public void onSpace(long mid) {
+                    UpSpaceDialog.show(DynamicDetailActivity.this, mid, "", "",
+                            card -> { if (pendingVideo != null) pendingVideo.onVideoClick(card); });
+                }
+            });
+        } else if ("at".equals(seg.kind) && seg.rid > 0) {
+            UpSpaceDialog.show(this, seg.rid,
+                    seg.text != null ? seg.text.replace("@", "") : "", "",
+                    card -> { if (pendingVideo != null) pendingVideo.onVideoClick(card); });
+        } else if ("topic".equals(seg.kind)) {
+            Toast.makeText(this, seg.text, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void loadReplies(boolean first) {

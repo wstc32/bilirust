@@ -217,7 +217,10 @@ public final class TabletMainActivity extends AppCompatActivity {
                             openLivePlayer(room);
                         });
         });
+        applySidebarWidth();
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
+        videoAdapter.setShowAvatar(computeColumns() == 1);
+        videoAdapter.setColumns(computeColumns(), contentWidthDp());
         rvVideos.setLayoutManager(gridLayoutManager);
         rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(
                 Math.round(5 * getResources().getDisplayMetrics().density)));
@@ -385,9 +388,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             currentTab = item.getItemId();
             viewingMineSublist = false;
             updateVisibility();
-            if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
+            applyGridColumns();
             reloadCurrent();
             return true;
         });
@@ -665,38 +666,44 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
         UiPrefs prefs = UiPrefs.get(this);
         int cur = prefs.getTabColumns(tabKey);
-        int maxCols = org.bili.rust.ui.CompactLayoutLogic.maxColumnsForWidth(contentWidthDp());
-        String[] base = {"自动适配（推荐）", "1 列（单列大图）", "2 列（双列舒适）", "3 列（三列标准）", "4 列（四列宽屏）", "5 列（五列极客）"};
-        String[] labels = new String[base.length];
-        for (int i = 0; i < base.length; i++) {
-            labels[i] = i > maxCols
-                    ? base[i] + "（当前内容区最多 " + maxCols + " 列，选后自动钳制）"
-                    : base[i];
-        }
+        String[] labels = {"自动适配（推荐）", "1 列（单列大图）", "2 列（双列舒适）", "3 列（三列标准）", "4 列（四列宽屏）", "5 列（五列极客）"};
         int checked = Math.max(0, Math.min(5, cur));
         org.bili.rust.ui.ChoiceSheetDialog.show(this, tabLabel + " · 网格列数", labels, checked, which -> {
-                    int applied = org.bili.rust.ui.CompactLayoutLogic.clampColumns(which, contentWidthDp());
+                    int applied = org.bili.rust.ui.CompactLayoutLogic.userColumns(which);
                     prefs.setTabColumns(tabKey, applied);
-                    if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) {
-                videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
-                videoAdapter.setColumns(computeColumns());
-            }
+                    applyGridColumns();
                     String msg = which == 0 ? tabLabel + "已恢复自动适配"
-                            : applied < which
-                                    ? "卡片至少需 160dp 宽，已钳制为 " + applied + " 列"
-                                    : tabLabel + "已设为 " + applied + " 列";
+                            : tabLabel + "已设为 " + applied + " 列";
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                 });
     }
 
-    /** Content width = screen minus the actual sidebar (200dp full /
-     *  64dp icon rail), never the whole screen. */
-    private float contentWidthDp() {
-        float widthDp = getResources().getDisplayMetrics().widthPixels
+    /** Window width in dp (fold/split aware), not physical screen. */
+    private float windowWidthDp() {
+        int sw = getResources().getConfiguration().screenWidthDp;
+        if (sw > 0) return sw;
+        return getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density;
+    }
+
+    /** Content width = window minus the actual sidebar, never the
+     *  whole window; drives auto columns and card component sizes. */
+    private float contentWidthDp() {
+        float widthDp = windowWidthDp();
         return widthDp - org.bili.rust.ui.CompactLayoutLogic.sidebarWidthDp(widthDp);
+    }
+
+    /** Push current span + content width into grid and adapter
+     *  (avatar only in single column). Safe before either exists. */
+    private void applyGridColumns() {
+        int cols = computeColumns();
+        if (gridLayoutManager != null && gridLayoutManager.getSpanCount() != cols) {
+            gridLayoutManager.setSpanCount(cols);
+        }
+        if (videoAdapter != null) {
+            videoAdapter.setShowAvatar(cols == 1);
+            videoAdapter.setColumns(cols, contentWidthDp());
+        }
     }
 
     /** Sidebar stays <=200dp and collapses to a 64dp icon rail when
@@ -704,8 +711,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void applySidebarWidth() {
         View sidebar = findViewById(R.id.tablet_sidebar);
         if (sidebar == null) return;
-        float widthDp = getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
+        float widthDp = windowWidthDp();
         float density = getResources().getDisplayMetrics().density;
         boolean collapsed = org.bili.rust.ui.CompactLayoutLogic.sidebarCollapsed(widthDp);
         android.view.ViewGroup.LayoutParams lp = sidebar.getLayoutParams();
@@ -741,22 +747,23 @@ public final class TabletMainActivity extends AppCompatActivity {
         // Dynamic tab is a single-column mixed feed, not a video grid.
         if (currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist) return 1;
         float availDp = contentWidthDp();
-        int custom = UiPrefs.get(this).getTabColumns(currentTabGridKey());
-        if (custom > 0) {
-            return org.bili.rust.ui.CompactLayoutLogic.clampColumns(custom, availDp);
-        }
-        return org.bili.rust.ui.CompactLayoutLogic.autoColumns(availDp);
+        UiPrefs prefs = UiPrefs.get(this);
+        String gridKey = currentTabGridKey();
+        // HD unset = auto; explicit 1..5 honoured exactly at any
+        // window size (components shrink), explicit auto stays auto.
+        return org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+                prefs.getTabColumns(gridKey), prefs.hasTabColumns(gridKey),
+                0, availDp);
     }
 
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // Fold/unfold/split: sidebar + span recomputed in place;
+        // manager and adapter are reused so scroll position and
+        // loaded items survive (no Activity rebuild).
         applySidebarWidth();
-        if (gridLayoutManager != null) {
-            gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
-        }
+        applyGridColumns();
     }
 
     private void autoRefreshProfile() {
@@ -856,9 +863,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         tvHeader.setText(title);
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
-        if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
+        applyGridColumns();
         rvVideos.setAdapter(videoAdapter);
         applyTopBarForPage();
         loader.run();
@@ -961,9 +966,7 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void reloadCurrent() {
         loadingMore = false;
-        if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
+        applyGridColumns();
         final int gen = ++feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
@@ -1112,9 +1115,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         etSearch.setText(kw);
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
-        if (gridLayoutManager != null) gridLayoutManager.setSpanCount(computeColumns());
-            if (videoAdapter != null) videoAdapter.setShowAvatar(computeColumns() == 1);
-            videoAdapter.setColumns(computeColumns());
+        applyGridColumns();
         rvVideos.setAdapter(videoAdapter);
         tvHeader.setText("搜索 · " + kw);
         applyTopBarForPage();
@@ -1247,6 +1248,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         Intent i = new Intent(this, TabletPlayerActivity.class);
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
+        if (card.startMs > 0) i.putExtra("pos_ms", card.startMs);
         org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 

@@ -1,5 +1,6 @@
 package org.bili.rust.ui;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -7,97 +8,266 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Lightweight zero-dependency async image loader with LRU cache, smooth 180ms fade-in,
- * and circular avatar cropping (with hdslb CDN small-avatar optimization).
+ * Zero-dependency async image loader, visible-first:
+ * - two lanes: a reserved small-image pool (avatars/emotes, never
+ *   blocked by covers/originals) and a priority main pool
+ *   (settled-visible > fast-fling-bound > off-screen prefetch);
+ * - memory LRU + 64MB disk cache of encoded bytes;
+ * - CDN size tier matched to display size (see ImageLoadLogic);
+ * - queued fetches whose waiters all scrolled away are cancelled
+ *   before hitting the network; duplicate requests are merged,
+ *   and a visible waiter upgrades a queued prefetch's priority;
+ * - progressive placeholder: a cached smaller tier of the same
+ *   image shows instantly while the right tier loads;
+ * - full-size viewer: 普清 preview and original fetch in parallel
+ *   (latency = max, not sum), neighbours preloaded at preview tier.
  */
 public final class ImageLoader {
     private static final int MAX_CACHE_KB = 48 * 1024;
     private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-    private static final int CACHE_KB = Math.min(MAX_CACHE_KB, (int) (Runtime.getRuntime().maxMemory() / 1024 / 12));
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(Math.max(4096, CACHE_KB)) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) {
+    private static final long DISK_CAP_BYTES = 64L * 1024 * 1024;
+    private static final int CACHE_KB = Math.min(MAX_CACHE_KB,
+            (int) (Runtime.getRuntime().maxMemory() / 1024 / 12));
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(
+            Math.max(4096, CACHE_KB)) {
+        @Override protected int sizeOf(String key, Bitmap value) {
             return value.getByteCount() / 1024;
         }
     };
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(5);
+    /** baseUrl -> cacheKey of a cached tier, for instant placeholders. */
+    private static final Map<String, String> BASE_INDEX = new HashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final java.util.Map<String, java.util.List<java.lang.ref.WeakReference<ImageView>>>
-            IN_FLIGHT = new java.util.HashMap<>();
+    private static final Map<String, Entry> IN_FLIGHT = new HashMap<>();
+    private static final AtomicLong SEQ = new AtomicLong();
+    private static final AtomicInteger QUEUED_PREFETCH = new AtomicInteger();
     private static volatile boolean scrolling;
+    private static volatile boolean fastScrolling;
+    private static volatile File diskDir;
+    private static final AtomicLong diskBytes = new AtomicLong(-1);
 
-    /** While flinging, skip fade-in churn so frames stay for scrolling. */
+    // Code-level counters (no fabricated device numbers): read via statsSnapshot().
+    private static final AtomicLong memHits = new AtomicLong();
+    private static final AtomicLong diskHits = new AtomicLong();
+    private static final AtomicLong networkFetches = new AtomicLong();
+    private static final AtomicLong networkBytes = new AtomicLong();
+    private static final AtomicLong deduped = new AtomicLong();
+    private static final AtomicLong cancelledQueued = new AtomicLong();
+    private static final AtomicLong prefetchDropped = new AtomicLong();
+
+    public static String statsSnapshot() {
+        return "memHit=" + memHits.get() + " diskHit=" + diskHits.get()
+                + " netFetch=" + networkFetches.get() + " netKB=" + networkBytes.get() / 1024
+                + " dedup=" + deduped.get() + " cancelledQueued=" + cancelledQueued.get()
+                + " prefetchDropped=" + prefetchDropped.get()
+                + " memCacheKB=" + CACHE.size() + " diskKB=" + Math.max(0, diskBytes.get()) / 1024;
+    }
+
+    private static ThreadPoolExecutor pool(int threads) {
+        return new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS,
+                new PriorityBlockingQueue<>());
+    }
+    /** Covers / originals / prefetch, priority-ordered. */
+    private static final ThreadPoolExecutor MAIN_POOL = pool(4);
+    /** Reserved for avatars/emotes: big downloads cannot block them. */
+    private static final ThreadPoolExecutor SMALL_POOL = pool(2);
+
+    private static final class Task implements Runnable, Comparable<Task> {
+        final int priority;
+        final long seq = SEQ.incrementAndGet();
+        final Runnable body;
+        Task(int priority, Runnable body) { this.priority = priority; this.body = body; }
+        @Override public void run() { body.run(); }
+        @Override public int compareTo(Task o) {
+            int c = Integer.compare(priority, o.priority);
+            return c != 0 ? c : Long.compare(seq, o.seq);
+        }
+    }
+
+    private static final class Entry {
+        final String cacheKey;
+        String deliverTag; // tag waiters must still carry
+        final List<java.lang.ref.WeakReference<ImageView>> waiters = new ArrayList<>();
+        boolean prefetch;
+        boolean prefetchQueued;
+        Task task;
+        ThreadPoolExecutor pool;
+        int priority;
+        Entry(String cacheKey, String deliverTag) {
+            this.cacheKey = cacheKey;
+            this.deliverTag = deliverTag;
+        }
+        int liveWaiters() {
+            int n = 0;
+            for (java.lang.ref.WeakReference<ImageView> ref : waiters) {
+                ImageView t = ref.get();
+                if (t != null && deliverTag.equals(t.getTag())) n++;
+            }
+            return n;
+        }
+    }
+
+    /** While flinging, skip fade churn; fast flings also demote
+     *  newly bound items below settled-visible ones. */
     public static void setScrolling(boolean value) {
         scrolling = value;
+        if (!value) fastScrolling = false;
     }
+    public static void setFastScrolling(boolean value) { fastScrolling = value; }
+    public static boolean isFastScrolling() { return fastScrolling; }
 
     private ImageLoader() {}
 
     public static void load(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, false);
+        loadInternal(target, rawUrl, false, false, 0, 0);
     }
 
     public static void loadCircle(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, true, false);
+        loadInternal(target, rawUrl, true, false, 0, 0);
     }
 
-    /** Loads official emote PNG/GIF icons without cover-cropping the hdslb CDN suffix. */
+    /** Official emote icons: no CDN suffix, small-image lane. */
     public static void loadEmote(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, true);
+        loadInternal(target, rawUrl, false, true, 0, 0);
     }
 
-    /** Sized load: asks the CDN for roughly the display size, not full HD. */
+    /** Sized load: CDN tier matched to display size, not full HD. */
     public static void loadSized(ImageView target, String rawUrl, int widthPx, int heightPx) {
         loadInternal(target, rawUrl, false, false, widthPx, heightPx);
     }
 
     /**
-     * Full-size load for the image viewer: progressive 普清 (@1080w) placeholder,
-     * then the original (no CDN suffix) decoded at full resolution.
-     * BUG FIX: this used to reuse the emote path, which samples decode to <=256px,
-     * so viewer images (dynamic + comment pictures) were mosaic-blurry.
+     * Full-size viewer load: 普清 (@1080w) preview and the original
+     * are fetched in parallel; the preview (often already cached by
+     * neighbour preload) paints first and the original replaces it.
      */
     public static void loadFull(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, false, 0, 0, true);
+        if (target == null) return;
+        if (rawUrl == null || rawUrl.isEmpty()) {
+            target.setTag(null);
+            target.setImageDrawable(null);
+            return;
+        }
+        initDisk(target.getContext());
+        String base = originalUrl(rawUrl);
+        String fullKey = "f:" + base;
+        String previewKey = "p:" + base;
+        target.setTag(fullKey);
+        target.setAlpha(1f);
+        Bitmap full = CACHE.get(fullKey);
+        if (full != null) {
+            memHits.incrementAndGet();
+            target.setTag(fullKey + ":done");
+            target.setImageBitmap(full);
+            return;
+        }
+        Bitmap preview = CACHE.get(previewKey);
+        if (preview != null) {
+            memHits.incrementAndGet();
+            target.setImageBitmap(preview);
+        } else {
+            target.setImageDrawable(new ColorDrawable(0xFF1A1A1E));
+            if (base.contains("hdslb.com")) {
+                enqueue(previewKey, fullKey, target, false,
+                        ImageLoadLogic.PRIORITY_VISIBLE, MAIN_POOL,
+                        () -> fetchAndDecode(previewKey, base + "@1080w.webp",
+                                1280, 2_000_000, MAX_IMAGE_BYTES, true));
+            }
+        }
+        enqueue(fullKey, fullKey, target, false,
+                ImageLoadLogic.PRIORITY_VISIBLE, MAIN_POOL,
+                () -> fetchAndDecode(fullKey, base, 8192, 16_000_000,
+                        48 * 1024 * 1024, false),
+                bmp -> target.setTag(fullKey + ":done"));
+    }
+
+    /** Preload a neighbour's 普清 preview (not the original) so
+     *  swiping to it paints instantly. Lowest main-pool priority. */
+    public static void prefetchFullPreview(Context ctx, String rawUrl) {
+        if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
+        initDisk(ctx);
+        String base = originalUrl(rawUrl);
+        if (!base.contains("hdslb.com")) return;
+        String previewKey = "p:" + base;
+        if (CACHE.get(previewKey) != null) return;
+        enqueue(previewKey, previewKey, null, true,
+                ImageLoadLogic.PRIORITY_PREFETCH, MAIN_POOL,
+                () -> fetchAndDecode(previewKey, base + "@1080w.webp",
+                        1280, 2_000_000, MAX_IMAGE_BYTES, true));
+    }
+
+    /** Off-screen cover prefetch at the same tier it will display. */
+    public static void prefetch(Context ctx, String rawUrl, int widthPx, int heightPx) {
+        if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
+        initDisk(ctx);
+        String url = ImageLoadLogic.sizedUrl(normalize(rawUrl), widthPx, heightPx);
+        String key = "r:" + url;
+        if (CACHE.get(key) != null) return;
+        int maxDim = Math.max(320, ImageLoadLogic.tierWidth(widthPx) * 5 / 4);
+        enqueue(key, key, null, true, ImageLoadLogic.PRIORITY_PREFETCH, MAIN_POOL,
+                () -> fetchAndDecode(key, url, maxDim, 2_000_000, MAX_IMAGE_BYTES, true));
+    }
+
+    /** Off-screen avatar prefetch on the small lane, below visible. */
+    public static void prefetchCircle(Context ctx, String rawUrl) {
+        if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
+        initDisk(ctx);
+        String url = ImageLoadLogic.avatarUrl(normalize(rawUrl), 96);
+        String key = "c:" + url;
+        if (CACHE.get(key) != null) return;
+        enqueue(key, key, null, true, ImageLoadLogic.PRIORITY_SMALL_PREFETCH, SMALL_POOL,
+                () -> {
+                    Bitmap b = fetchAndDecode(key, url, 192, 200_000, MAX_IMAGE_BYTES, true);
+                    return b == null ? null : cropCircle(b);
+                });
     }
 
     /** Original-image URL: hdslb CDN size suffix (@...w_...h...) stripped. */
     public static String originalUrl(String rawUrl) {
         if (rawUrl == null) return "";
-        String url = rawUrl.startsWith("//") ? "https:" + rawUrl
+        return ImageLoadLogic.baseUrl(normalize(rawUrl));
+    }
+
+    private static String normalize(String rawUrl) {
+        return rawUrl.startsWith("//") ? "https:" + rawUrl
                 : rawUrl.replace("http://", "https://");
-        if (url.contains("hdslb.com")) {
-            int at = url.indexOf('@');
-            if (at > 0) url = url.substring(0, at);
-        }
-        return url;
     }
 
     /** Download original image bytes (for saving); callback on a worker thread. */
     public static void downloadOriginal(String rawUrl, java.util.function.Consumer<byte[]> cb) {
         String url = originalUrl(rawUrl);
-        POOL.execute(() -> {
+        MAIN_POOL.execute(new Task(ImageLoadLogic.PRIORITY_FAST_SCROLL, () -> {
             byte[] bytes = null;
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setConnectTimeout(8000);
+                conn = open(url);
                 conn.setReadTimeout(20000);
-                conn.setRequestProperty("Referer", "https://www.bilibili.com/");
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
                 try (InputStream is = conn.getInputStream()) {
                     bytes = readBoundedBytes(is, 48 * 1024 * 1024);
                 }
@@ -106,157 +276,331 @@ public final class ImageLoader {
                 if (conn != null) conn.disconnect();
             }
             cb.accept(bytes);
-        });
+        }));
     }
 
-    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote) {
-        loadInternal(target, rawUrl, circle, emote, 0, 0);
-    }
-
-    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote,
-                                     int wantW, int wantH) {
-        loadInternal(target, rawUrl, circle, emote, wantW, wantH, false);
-    }
-
-    private static void loadInternal(ImageView target, String rawUrl, boolean circle, boolean emote,
-                                     int wantW, int wantH, boolean full) {
+    private static void loadInternal(ImageView target, String rawUrl, boolean circle,
+                                     boolean emote, int wantW, int wantH) {
         if (target == null) return;
         if (rawUrl == null || rawUrl.isEmpty()) {
             target.setTag(null);
             target.setImageDrawable(null);
             return;
         }
-        String url = full ? originalUrl(rawUrl)
-                : rawUrl.startsWith("//") ? "https:" + rawUrl : rawUrl.replace("http://", "https://");
-        if (!emote && !full && url.contains("hdslb.com") && !url.contains("@")) {
-            if (circle) {
-                url = url + "@128w_128h_1c.webp";
-            } else if (wantW > 0 && wantH > 0) {
-                int w = Math.max(96, Math.min(1280, wantW));
-                int h = Math.max(96, Math.min(1280, wantH));
-                url = url + "@" + w + "w_" + h + "h_1c.webp";
+        initDisk(target.getContext());
+        String url = normalize(rawUrl);
+        int maxDim;
+        if (circle) {
+            int px = target.getWidth();
+            if (px <= 0 && target.getLayoutParams() != null) px = target.getLayoutParams().width;
+            url = ImageLoadLogic.avatarUrl(url, px);
+            maxDim = 192;
+        } else if (emote) {
+            maxDim = 256;
+        } else if (wantW > 0) {
+            url = ImageLoadLogic.sizedUrl(url, wantW, wantH);
+            maxDim = Math.max(320, ImageLoadLogic.tierWidth(wantW) * 5 / 4);
+        } else {
+            int px = target.getWidth();
+            if (px <= 0 && target.getLayoutParams() != null) px = target.getLayoutParams().width;
+            if (px > 0) {
+                url = ImageLoadLogic.sizedUrl(url, px, 0);
+                maxDim = Math.max(320, ImageLoadLogic.tierWidth(px) * 5 / 4);
             } else {
-                // Default cover: match typical card width instead of always HD.
                 int screenW = target.getResources().getDisplayMetrics().widthPixels;
-                url = url + (screenW >= 1600 ? "@1024w_576h_1c.webp" : "@720w_405h_1c.webp");
+                url = ImageLoadLogic.sizedUrl(url, screenW >= 1600 ? 1024 : 720, 0);
+                maxDim = 1280;
             }
         }
-        String cacheKey = (full ? "f:" : emote ? "e:" : circle ? "c:" : "r:") + url;
+        String cacheKey = (emote ? "e:" : circle ? "c:" : "r:") + url;
         target.setTag(cacheKey);
+        target.animate().cancel();
+        target.setAlpha(1f);
 
         Bitmap cached = CACHE.get(cacheKey);
         if (cached != null) {
-            target.animate().cancel();
-            target.setAlpha(1f);
+            memHits.incrementAndGet();
             target.setImageBitmap(cached);
             return;
         }
+        // Progressive placeholder: another cached tier of this image,
+        // else a flat cover colour (avatars stay transparent so the
+        // letter avatar behind them shows through).
+        Bitmap placeholder = null;
+        synchronized (BASE_INDEX) {
+            String otherKey = BASE_INDEX.get(ImageLoadLogic.baseUrl(url));
+            if (otherKey != null && !otherKey.equals(cacheKey)) {
+                placeholder = CACHE.get(otherKey);
+            }
+        }
+        if (placeholder != null) {
+            target.setImageBitmap(placeholder);
+        } else {
+            target.setImageDrawable(circle || emote ? null : new ColorDrawable(0xFF232329));
+        }
 
-        target.setImageDrawable(null);
-        target.setAlpha(scrolling ? 1f : 0f);
+        boolean small = circle || emote;
+        int priority = small ? ImageLoadLogic.PRIORITY_SMALL_VISIBLE
+                : ImageLoadLogic.visiblePriority(fastScrolling);
+        final String fetchUrl = url;
+        final int decodeMax = maxDim;
+        enqueue(cacheKey, cacheKey, target, false, priority,
+                small ? SMALL_POOL : MAIN_POOL,
+                () -> {
+                    Bitmap b = fetchAndDecode(cacheKey, fetchUrl, decodeMax,
+                            small ? 200_000 : 2_000_000, MAX_IMAGE_BYTES, true);
+                    if (b != null && circle) {
+                        Bitmap circ = cropCircle(b);
+                        if (circ != b) b.recycle();
+                        b = circ;
+                    }
+                    return b;
+                });
+    }
+
+    private interface Fetcher { Bitmap fetch(); }
+
+    private static void enqueue(String cacheKey, String deliverTag, ImageView target,
+                                boolean prefetch, int priority,
+                                ThreadPoolExecutor pool, Fetcher fetcher) {
+        enqueue(cacheKey, deliverTag, target, prefetch, priority, pool, fetcher, null);
+    }
+
+    /** Merge duplicates; a visible waiter upgrades a queued
+     *  prefetch/fast-scroll task to its own priority. */
+    private static void enqueue(String cacheKey, String deliverTag, ImageView target,
+                                boolean prefetch, int priority,
+                                ThreadPoolExecutor pool, Fetcher fetcher,
+                                java.util.function.Consumer<ImageView> onDelivered) {
+        Entry entry;
         synchronized (IN_FLIGHT) {
-            java.util.List<java.lang.ref.WeakReference<ImageView>> waiters = IN_FLIGHT.get(cacheKey);
-            if (waiters != null) {
-                waiters.add(new java.lang.ref.WeakReference<>(target));
+            entry = IN_FLIGHT.get(cacheKey);
+            if (entry != null) {
+                deduped.incrementAndGet();
+                if (target != null) {
+                    entry.waiters.add(new java.lang.ref.WeakReference<>(target));
+                }
+                if (!prefetch && entry.prefetch) entry.prefetch = false;
+                if (target != null) entry.deliverTag = deliverTag;
+                if (priority < entry.priority && entry.task != null
+                        && entry.pool != null && entry.pool.remove(entry.task)) {
+                    // Still queued: requeue at the higher priority.
+                    if (entry.prefetchQueued) {
+                        entry.prefetchQueued = false;
+                        QUEUED_PREFETCH.decrementAndGet();
+                    }
+                    entry.priority = priority;
+                    entry.pool = pool;
+                    final Entry taskEntry = entry;
+                    entry.task = new Task(priority, () -> runEntry(taskEntry, fetcher, onDelivered));
+                    pool.execute(entry.task);
+                }
                 return;
             }
-            java.util.List<java.lang.ref.WeakReference<ImageView>> first = new java.util.ArrayList<>();
-            first.add(new java.lang.ref.WeakReference<>(target));
-            IN_FLIGHT.put(cacheKey, first);
+            if (prefetch && QUEUED_PREFETCH.get() > 32) {
+                prefetchDropped.incrementAndGet();
+                return;
+            }
+            entry = new Entry(cacheKey, deliverTag);
+            entry.prefetch = prefetch;
+            entry.priority = priority;
+            entry.pool = pool;
+            if (target != null) entry.waiters.add(new java.lang.ref.WeakReference<>(target));
+            IN_FLIGHT.put(cacheKey, entry);
         }
-        final String fetchUrl = url;
-        POOL.execute(() -> {
-            if (full && fetchUrl.contains("hdslb.com")) {
-                // Progressive: 普清 placeholder first, original replaces it.
-                Bitmap preview = fetchBitmap(fetchUrl + "@1080w.webp", 1280, 2_000_000, MAX_IMAGE_BYTES);
-                if (preview != null) {
-                    MAIN.post(() -> {
-                        if (cacheKey.equals(target.getTag())
-                                && target.getDrawable() == null) {
-                            target.setAlpha(1f);
-                            target.setImageBitmap(preview);
-                        }
-                    });
+        if (prefetch) { entry.prefetchQueued = true; QUEUED_PREFETCH.incrementAndGet(); }
+        final Entry taskEntry = entry;
+        entry.task = new Task(priority, () -> runEntry(taskEntry, fetcher, onDelivered));
+        pool.execute(entry.task);
+    }
+
+    private static void runEntry(Entry entry, Fetcher fetcher,
+                                 java.util.function.Consumer<ImageView> onDelivered) {
+        if (entry.prefetchQueued) {
+            entry.prefetchQueued = false;
+            QUEUED_PREFETCH.decrementAndGet();
+        }
+        // Fast-scroll skip: nobody on screen wants this any more.
+        if (!ImageLoadLogic.shouldFetchQueued(entry.liveWaiters(), entry.prefetch)) {
+            cancelledQueued.incrementAndGet();
+            synchronized (IN_FLIGHT) { IN_FLIGHT.remove(entry.cacheKey, entry); }
+            return;
+        }
+        Bitmap bmp = null;
+        try {
+            bmp = fetcher.fetch();
+        } catch (Throwable ignored) {
+        }
+        if (bmp != null) {
+            CACHE.put(entry.cacheKey, bmp);
+            synchronized (BASE_INDEX) {
+                String key = entry.cacheKey;
+                int colon = key.indexOf(':');
+                if (colon >= 0) {
+                    BASE_INDEX.put(ImageLoadLogic.baseUrl(key.substring(colon + 1)), key);
                 }
             }
-            Bitmap bmp = full
-                    ? fetchBitmap(fetchUrl, 8192, 16_000_000, 48 * 1024 * 1024)
-                    : fetchBitmap(fetchUrl, (circle || emote) ? 256 : 1280,
-                            2_000_000, MAX_IMAGE_BYTES);
-            if (bmp == null) {
-                synchronized (IN_FLIGHT) {
-                    IN_FLIGHT.remove(cacheKey);
+        }
+        final Bitmap finalBmp = bmp;
+        MAIN.post(() -> {
+            synchronized (IN_FLIGHT) { IN_FLIGHT.remove(entry.cacheKey, entry); }
+            if (finalBmp == null) return;
+            for (java.lang.ref.WeakReference<ImageView> ref : entry.waiters) {
+                ImageView t = ref.get();
+                if (t != null && entry.deliverTag.equals(t.getTag())) {
+                    t.setAlpha(1f);
+                    t.setImageBitmap(finalBmp);
+                    if (onDelivered != null) onDelivered.accept(t);
                 }
-                MAIN.post(() -> {
-                    if (cacheKey.equals(target.getTag())) target.setAlpha(1f);
-                });
-            }
-            if (bmp != null) {
-                if (circle) {
-                    Bitmap circ = cropCircle(bmp);
-                    if (circ != bmp) bmp.recycle();
-                    bmp = circ;
-                }
-                CACHE.put(cacheKey, bmp);
-                final Bitmap finalBmp = bmp;
-                MAIN.post(() -> {
-                    java.util.List<java.lang.ref.WeakReference<ImageView>> waiters;
-                    synchronized (IN_FLIGHT) {
-                        waiters = IN_FLIGHT.remove(cacheKey);
-                    }
-                    if (waiters == null) return;
-                    for (java.lang.ref.WeakReference<ImageView> ref : waiters) {
-                        ImageView t = ref.get();
-                        if (t != null && cacheKey.equals(t.getTag())) {
-                            t.setImageBitmap(finalBmp);
-                            if (scrolling) {
-                                t.setAlpha(1f);
-                            } else {
-                                t.animate().alpha(1f).setDuration(180).start();
-                            }
-                        }
-                    }
-                });
             }
         });
     }
 
-    private static Bitmap fetchBitmap(String urlStr, int maxDim, long maxPixels, int maxBytes) {
+    /** Disk cache first, then network; decode capped by display size. */
+    private static Bitmap fetchAndDecode(String cacheKey, String urlStr, int maxDim,
+                                         long maxPixels, int maxBytes, boolean useDisk) {
+        byte[] bytes = useDisk ? readDisk(cacheKey) : null;
+        if (bytes != null) {
+            Bitmap bmp = decode(bytes, maxDim, maxPixels);
+            if (bmp != null) {
+                diskHits.incrementAndGet();
+                return bmp;
+            }
+            File f = diskFile(cacheKey); // corrupt entry: drop, refetch
+            if (f != null) f.delete();
+        }
+        bytes = fetchBytes(urlStr, maxBytes);
+        if (bytes == null) return null;
+        networkFetches.incrementAndGet();
+        networkBytes.addAndGet(bytes.length);
+        if (useDisk) writeDisk(cacheKey, bytes);
+        return decode(bytes, maxDim, maxPixels);
+    }
+
+    private static HttpURLConnection open(String urlStr) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(6000);
+        conn.setReadTimeout(8000);
+        conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+        conn.setRequestProperty("Accept", "image/webp,image/*,*/*;q=0.8");
+        return conn;
+    }
+
+    private static byte[] fetchBytes(String urlStr, int maxBytes) {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setConnectTimeout(6000);
-            conn.setReadTimeout(8000);
-            conn.setRequestProperty("Referer", "https://www.bilibili.com/");
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn = open(urlStr);
             try (InputStream is = conn.getInputStream()) {
-                byte[] bytes = readBoundedBytes(is, maxBytes);
-                if (bytes == null || bytes.length == 0) return null;
-
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-
-                // Sample by both dimension and pixel budget: long/tall originals
-                // keep their width readable without OOM (16MP cap for viewer).
-                int sample = 1;
-                while ((bounds.outWidth / sample) > maxDim
-                        || (bounds.outHeight / sample) > maxDim
-                        || ((long) (bounds.outWidth / sample) * (bounds.outHeight / sample)) > maxPixels) {
-                    sample *= 2;
-                }
-
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inSampleSize = sample;
-                // Always decode ARGB_8888 to avoid 16-bit RGB_565 color banding on large screens
-                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                return readBoundedBytes(is, maxBytes);
             }
         } catch (Throwable ignored) {
             return null;
         } finally {
             if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static Bitmap decode(byte[] bytes, int maxDim, long maxPixels) {
+        if (bytes == null || bytes.length == 0) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = ImageLoadLogic.sampleSize(
+                bounds.outWidth, bounds.outHeight, maxDim, maxPixels);
+        // ARGB_8888 to avoid RGB_565 colour banding on large screens.
+        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
+
+    // ---- disk cache (encoded bytes, LRU by last-modified) ----
+
+    private static void initDisk(Context ctx) {
+        if (ctx == null || diskDir != null) return;
+        synchronized (ImageLoader.class) {
+            if (diskDir != null) return;
+            try {
+                File dir = new File(ctx.getApplicationContext().getCacheDir(), "bili_img_cache");
+                if (!dir.exists()) dir.mkdirs();
+                diskDir = dir;
+                // One background scan to seed the size estimate.
+                SMALL_POOL.execute(new Task(ImageLoadLogic.PRIORITY_SMALL_PREFETCH, () -> {
+                    long total = 0;
+                    File[] files = dir.listFiles();
+                    if (files != null) for (File f : files) total += f.length();
+                    diskBytes.set(total);
+                }));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static File diskFile(String cacheKey) {
+        File dir = diskDir;
+        if (dir == null) return null;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(cacheKey.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return new File(dir, sb + ".img");
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static byte[] readDisk(String cacheKey) {
+        File f = diskFile(cacheKey);
+        if (f == null || !f.isFile() || f.length() == 0
+                || f.length() > MAX_IMAGE_BYTES) return null;
+        try (InputStream is = new FileInputStream(f)) {
+            byte[] bytes = readBoundedBytes(is, MAX_IMAGE_BYTES);
+            if (bytes != null && System.currentTimeMillis() - f.lastModified() > 86_400_000L) {
+                f.setLastModified(System.currentTimeMillis());
+            }
+            return bytes;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static void writeDisk(String cacheKey, byte[] bytes) {
+        File f = diskFile(cacheKey);
+        if (f == null || bytes.length == 0) return;
+        try {
+            File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+            try (FileOutputStream os = new FileOutputStream(tmp)) {
+                os.write(bytes);
+            }
+            long oldLen = f.isFile() ? f.length() : 0;
+            if (tmp.renameTo(f)) {
+                if (diskBytes.get() >= 0) diskBytes.addAndGet(bytes.length - oldLen);
+                trimDisk();
+            } else {
+                tmp.delete();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void trimDisk() {
+        File dir = diskDir;
+        long total = diskBytes.get();
+        if (dir == null || total < 0) return;
+        long evict = ImageLoadLogic.diskBytesToEvict(total, DISK_CAP_BYTES);
+        if (evict <= 0) return;
+        File[] files = dir.listFiles((d, name) -> name.endsWith(".img"));
+        if (files == null) return;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (File f : files) {
+            if (evict <= 0) break;
+            long len = f.length();
+            if (f.delete()) {
+                evict -= len;
+                diskBytes.addAndGet(-len);
+            }
         }
     }
 
@@ -267,9 +611,7 @@ public final class ImageLoader {
         int n;
         while ((n = is.read(buf)) != -1) {
             total += n;
-            if (total > maxBytes) {
-                return null;
-            }
+            if (total > maxBytes) return null;
             bos.write(buf, 0, n);
         }
         return bos.toByteArray();
@@ -278,7 +620,7 @@ public final class ImageLoader {
     private static Bitmap cropCircle(Bitmap src) {
         int size = Math.min(src.getWidth(), src.getHeight());
         if (size <= 0) return src;
-        int outSize = Math.min(size, 128);
+        int outSize = Math.min(size, 192);
         Bitmap out = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -287,7 +629,8 @@ public final class ImageLoader {
         paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
         int x0 = (src.getWidth() - size) / 2;
         int y0 = (src.getHeight() - size) / 2;
-        canvas.drawBitmap(src, new Rect(x0, y0, x0 + size, y0 + size), new Rect(0, 0, outSize, outSize), paint);
+        canvas.drawBitmap(src, new Rect(x0, y0, x0 + size, y0 + size),
+                new Rect(0, 0, outSize, outSize), paint);
         return out;
     }
 }

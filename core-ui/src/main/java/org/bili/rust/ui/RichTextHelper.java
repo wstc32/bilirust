@@ -46,13 +46,15 @@ public final class RichTextHelper {
                              String fallbackText, OnSegmentClickListener listener) {
         if (tv == null) return;
         if (segments == null || segments.isEmpty()) {
-            fallbackText = shortenUrls(fallbackText);
-            tv.setText(fallbackText != null ? fallbackText : "");
-            // Let the emote panel resolve known tokens as a fallback.
-            if (fallbackText != null && fallbackText.contains("[")) {
-                android.text.SpannableString ss = new android.text.SpannableString(fallbackText);
-                EmoteManager.getInstance().applyEmoteSpans(tv, ss);
-                tv.setText(ss);
+            String raw = fallbackText != null ? fallbackText : "";
+            SpannableStringBuilder fb = new SpannableStringBuilder();
+            boolean fbLink = appendTextWithLinks(fb, raw, listener);
+            android.text.SpannableString ss = new android.text.SpannableString(fb);
+            if (raw.contains("[")) EmoteManager.getInstance().applyEmoteSpans(tv, ss);
+            tv.setText(ss);
+            if (fbLink && listener != null) {
+                tv.setMovementMethod(LinkMovementMethod.getInstance());
+                tv.setHighlightColor(Color.TRANSPARENT);
             }
             return;
         }
@@ -90,8 +92,9 @@ public final class RichTextHelper {
                     }
                 }, start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                // text and goods (plain-text degradation), URLs shortened.
-                sb.append(shortenUrls(text));
+                // text and goods (plain-text degradation); naked URLs become
+                // clickable short labels routed in-app by the listener.
+                if (appendTextWithLinks(sb, text, listener)) hasLink = true;
             }
         }
         tv.setText(sb);
@@ -99,6 +102,40 @@ public final class RichTextHelper {
             tv.setMovementMethod(LinkMovementMethod.getInstance());
             tv.setHighlightColor(Color.TRANSPARENT);
         }
+    }
+
+    /** Append text, turning naked URLs into clickable 网页链接 labels. */
+    static boolean appendTextWithLinks(SpannableStringBuilder sb, String text,
+                                       OnSegmentClickListener listener) {
+        if (text == null || text.isEmpty()) return false;
+        java.util.regex.Matcher m = NAKED_URL.matcher(text);
+        boolean found = false;
+        int last = 0;
+        while (m.find()) {
+            found = true;
+            sb.append(text, last, m.start());
+            int start = sb.length();
+            sb.append("网页链接");
+            final String url = m.group();
+            sb.setSpan(new ClickableSpan() {
+                @Override public void onClick(@NonNull View widget) {
+                    if (listener != null) {
+                        BiliModels.RichSegment seg = new BiliModels.RichSegment();
+                        seg.kind = "web";
+                        seg.text = url;
+                        seg.jumpUrl = url;
+                        listener.onSegmentClick(seg);
+                    }
+                }
+                @Override public void updateDrawState(@NonNull TextPaint ds) {
+                    ds.setColor(LINK_BLUE);
+                    ds.setUnderlineText(false);
+                }
+            }, start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            last = m.end();
+        }
+        sb.append(text, last, text.length());
+        return found;
     }
 
     /** Long-press selects text with system handles (partial + select-all copy). */

@@ -125,11 +125,22 @@ public final class StickyCollapseLayout extends FrameLayout
         cancelSnap();
     }
 
+    /** Real page-content scroll offset; inner lists report scrollY=0. */
+    private int contentScrollY(View target) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof androidx.core.widget.NestedScrollView) {
+                return child.getScrollY();
+            }
+        }
+        return target != null ? target.getScrollY() : 0;
+    }
+
     @Override
     public void onStopNestedScroll(@NonNull View target, int type) {
         parentHelper.onStopNestedScroll(target, type);
         if (type == ViewCompat.TYPE_TOUCH) {
-            snapIfNeeded(target.getScrollY());
+            snapIfNeeded(contentScrollY(target));
         }
     }
 
@@ -138,7 +149,7 @@ public final class StickyCollapseLayout extends FrameLayout
                                   @NonNull int[] consumed, int type) {
         if (!collapseEnabled || dy == 0 || collapseRangePx <= 0) return;
         int[] parts = PortraitStickyLogic.consume(
-                dy, collapsePx, collapseRangePx, target.getScrollY());
+                dy, collapsePx, collapseRangePx, contentScrollY(target));
         if (parts[0] != 0) {
             setCollapsePx(collapsePx + parts[0]);
             consumed[1] += parts[0];
@@ -160,8 +171,20 @@ public final class StickyCollapseLayout extends FrameLayout
     @Override
     public boolean onNestedPreFling(@NonNull View target, float velocityX,
                                     float velocityY) {
-        // Let the content fling; pre-scroll arbitrates each fling frame,
-        // so a fling up shrinks first and a fling down expands only at top.
+        if (!collapseEnabled || collapseRangePx <= 0) return false;
+        // A content fling while the player is still shrinking fights the
+        // height change: viewport grows, max-scroll shrinks, and the
+        // scroller clamps back down frame after frame (content squeezed
+        // downward, jitter). Consume the fling into the collapse instead;
+        // once mini (or fully expanded at top) content flings normally.
+        if (velocityY > 0 && collapsePx < collapseRangePx) {
+            animateCollapseTo(collapseRangePx);
+            return true;
+        }
+        if (velocityY < 0 && collapsePx > 0 && contentScrollY(target) <= 1) {
+            animateCollapseTo(0);
+            return true;
+        }
         return false;
     }
 

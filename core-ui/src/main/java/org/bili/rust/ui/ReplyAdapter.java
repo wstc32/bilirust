@@ -42,7 +42,30 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     }
 
     private static final java.util.regex.Pattern TS_PATTERN =
-            java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?!\\d)");
+            java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})[:：](\\d{2})(?:[:：](\\d{2}))?(?!\\d)");
+
+    /** Valid timestamps in text as [start,end,targetMs]; rejects 12:99 etc. */
+    static java.util.List<long[]> findTimestamps(String text) {
+        java.util.List<long[]> out = new java.util.ArrayList<>();
+        if (text == null || (!text.contains(":") && !text.contains("："))) return out;
+        Matcher m = TS_PATTERN.matcher(text);
+        while (m.find()) {
+            long g1 = Long.parseLong(m.group(1));
+            long g2 = Long.parseLong(m.group(2));
+            String g3 = m.group(3);
+            long sec;
+            if (g3 != null) {
+                long g3v = Long.parseLong(g3);
+                if (g2 >= 60 || g3v >= 60) continue;
+                sec = g1 * 3600L + g2 * 60L + g3v;
+            } else {
+                if (g2 >= 60) continue;
+                sec = g1 * 60L + g2;
+            }
+            out.add(new long[]{m.start(), m.end(), sec * 1000L});
+        }
+        return out;
+    }
     private static final int[] COLORS = {0xFFFB7299, 0xFF2563EB, 0xFF7C3AED, 0xFF059669, 0xFFD97706};
 
     private static final class Row {
@@ -73,6 +96,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
     private OnTimestampClickListener timestampListener;
     private OnReplyActionListener replyActionListener;
     private OnSubReplyClickListener subReplyClickListener;
+    private RichTextHelper.OnSegmentClickListener segmentListener;
     private BiliRepository subRepo;
     private long subAid;
     private int subReplyType = 1;
@@ -91,6 +115,11 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
 
     public void setOnSubReplyClickListener(OnSubReplyClickListener l) {
         this.subReplyClickListener = l;
+    }
+
+    /** Topic/@/web segment clicks (links dispatched in-app by host). */
+    public void setOnSegmentClickListener(RichTextHelper.OnSegmentClickListener l) {
+        this.segmentListener = l;
     }
 
     /** Enables inline (first-level) sub-reply expansion instead of a popup dialog. */
@@ -182,62 +211,55 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
         String uname = item.uname != null && !item.uname.isEmpty() ? item.uname : "用户";
         h.user.setText(uname);
         String rawMsg = item.message != null ? item.message : "";
-        SpannableString ss = new SpannableString(rawMsg);
-        boolean matched = false;
-        if (timestampListener != null && rawMsg.contains(":")) {
-            Matcher m = TS_PATTERN.matcher(rawMsg);
-            while (m.find()) {
-                String g1 = m.group(1);
-                String g2 = m.group(2);
-                String g3 = m.group(3);
-                long sec;
-                if (g3 != null) {
-                    sec = Long.parseLong(g1) * 3600L + Long.parseLong(g2) * 60L + Long.parseLong(g3);
-                } else {
-                    sec = Long.parseLong(g1) * 60L + Long.parseLong(g2);
-                }
-                final long targetMs = sec * 1000L;
-                final String label = m.group(0);
-                matched = true;
-                ss.setSpan(new ClickableSpan() {
-                    @Override
-                    public void onClick(@NonNull View widget) {
-                        timestampListener.onTimestampClick(targetMs, label);
-                    }
-                    @Override
-                    public void updateDrawState(@NonNull android.text.TextPaint ds) {
-                        ds.setColor(0xFFD81B60);
-                        ds.setUnderlineText(false);
-                        ds.setFakeBoldText(true);
-                    }
-                }, m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
         if (item.segments != null && !item.segments.isEmpty()) {
-            // Rust resolved emotes (incl. collectible packs); keep timestamp spans
-            // by rendering segments first, then re-applying clickable spans is
-            // skipped for brevity when segments exist.
-            RichTextHelper.apply(h.msg, item.segments, rawMsg);
-            if (matched) {
-                android.text.SpannableString withTs =
-                        new android.text.SpannableString(h.msg.getText());
-                for (ClickableSpan span : ss.getSpans(0, ss.length(), ClickableSpan.class)) {
-                    int st = ss.getSpanStart(span);
-                    int en = ss.getSpanEnd(span);
-                    if (st >= 0 && en <= withTs.length()) {
-                        withTs.setSpan(span, st, en, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    }
-                }
-                h.msg.setText(withTs);
-            }
+            RichTextHelper.apply(h.msg, item.segments, rawMsg, segmentListener);
+        } else if (segmentListener != null && rawMsg.contains("http")) {
+            RichTextHelper.apply(h.msg, null, rawMsg, segmentListener);
+            android.text.SpannableString withEmote =
+                    new android.text.SpannableString(h.msg.getText());
+            EmoteManager.getInstance().applyEmoteSpans(h.msg, withEmote);
+            h.msg.setText(withEmote);
         } else {
+            SpannableString ss = new SpannableString(rawMsg);
             EmoteManager.getInstance().applyEmoteSpans(h.msg, ss);
             h.msg.setText(ss);
+        }
+        // Timestamp jump spans on the final rendered text (segment/emote
+        // rendering shifts offsets vs the raw message).
+        boolean matched = false;
+        if (timestampListener != null) {
+            CharSequence rendered = h.msg.getText();
+            java.util.List<long[]> stamps = findTimestamps(
+                    rendered != null ? rendered.toString() : "");
+            if (!stamps.isEmpty()) {
+                android.text.SpannableString withTs =
+                        new android.text.SpannableString(rendered);
+                for (long[] ts : stamps) {
+                    final long targetMs = ts[2];
+                    final String label = rendered.subSequence(
+                            (int) ts[0], (int) ts[1]).toString();
+                    withTs.setSpan(new ClickableSpan() {
+                        @Override public void onClick(@NonNull View widget) {
+                            timestampListener.onTimestampClick(targetMs, label);
+                        }
+                        @Override public void updateDrawState(
+                                @NonNull android.text.TextPaint ds) {
+                            ds.setColor(0xFFD81B60);
+                            ds.setUnderlineText(false);
+                            ds.setFakeBoldText(true);
+                        }
+                    }, (int) ts[0], (int) ts[1],
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                h.msg.setText(withTs);
+                matched = true;
+            }
         }
         RichTextHelper.makeSelectable(h.msg);
         bindPictures(h, item);
         h.msg.setTextColor(ThemeHelper.textPrimary(h.itemView.getContext()));
-        h.msg.setMovementMethod(matched ? android.text.method.LinkMovementMethod.getInstance() : null);
+        h.msg.setMovementMethod((matched || segmentListener != null)
+                ? android.text.method.LinkMovementMethod.getInstance() : null);
         boolean isLiked = likedRpids.contains(item.rpid);
         String subHint = (!row.isSub && item.rcount > 0) ? " · " + item.rcount + " 条回复" : "";
         h.stats.setText((isLiked ? "已赞 " : "赞 ") + FormatUtils.formatCount(item.like) + subHint);

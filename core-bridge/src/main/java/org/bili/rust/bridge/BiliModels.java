@@ -23,6 +23,8 @@ public final class BiliModels {
         public final java.util.List<String> labels = new ArrayList<>();
         /** Paid/charge-exclusive (Rust explicit fields); hidden by default. */
         public boolean isPaid;
+        /** Comment timestamp jump target (ms); 0 = start. */
+        public long startMs;
     }
 
     public static final class VideoPage {

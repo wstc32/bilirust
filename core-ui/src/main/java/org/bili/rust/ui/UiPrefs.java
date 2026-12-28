@@ -93,6 +93,9 @@ public final class UiPrefs {
 
     // Per-tab custom grid columns (0 = Auto adaptive, 1..5 = fixed column count)
     public int getTabColumns(String tabKey) { return sp.getInt("grid_cols_" + tabKey, 0); }
+    /** True once the user has ever picked a column count (incl. auto=0),
+     *  so "never set" can default differently (Go: single column). */
+    public boolean hasTabColumns(String tabKey) { return sp.contains("grid_cols_" + tabKey); }
     public void setTabColumns(String tabKey, int cols) { sp.edit().putInt("grid_cols_" + tabKey, cols).apply(); }
 
     public boolean hasSeenColumnTip() { return sp.getBoolean("seen_column_tip", false); }

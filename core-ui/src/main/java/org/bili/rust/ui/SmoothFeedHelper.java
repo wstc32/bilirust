@@ -47,7 +47,9 @@ public final class SmoothFeedHelper {
 
     public static void apply(RecyclerView rv) {
         if (rv == null) return;
-        rv.setItemViewCacheSize(8);
+        // Visible-first: fewer off-screen holders bound/decoded ahead;
+        // RecyclerView gap-prefetch still fills idle time.
+        rv.setItemViewCacheSize(4);
         rv.setHasFixedSize(false);
         // Stretch overscroll (system EdgeEffect already stretches on API 31+;
         // make sure it is enabled and tinted subtly).
@@ -81,6 +83,16 @@ public final class SmoothFeedHelper {
         rv.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrollStateChanged(@NonNull RecyclerView view, int state) {
                 ImageLoader.setScrolling(state != RecyclerView.SCROLL_STATE_IDLE);
+            }
+            @Override public void onScrolled(@NonNull RecyclerView view, int dx, int dy) {
+                // Fast fling: items flashing past demote below the
+                // screen the user settles on (see ImageLoadLogic).
+                float density = view.getResources().getDisplayMetrics().density;
+                if (ImageLoadLogic.isFastScroll(dy, density)) {
+                    ImageLoader.setFastScrolling(true);
+                } else if (dy != 0) {
+                    ImageLoader.setFastScrolling(false);
+                }
             }
         });
     }

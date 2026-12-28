@@ -52,10 +52,30 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     private final CardStyle style;
     private boolean showAvatar;
     private int columns = 1;
+    private float contentWidthDp = 0f;
 
-    /** Column count the grid is actually using; drives capsule/meta
-     *  text shrinking on narrow cards instead of covering the cover. */
-    public void setColumns(int cols) { columns = Math.max(1, cols); }
+    /** Column count the grid is actually using; drives title/capsule/
+     *  meta shrinking on narrow cards instead of hiding anything.
+     *  Rebinds when the effective card width changes (fold/split). */
+    public void setColumns(int cols) { setColumns(cols, contentWidthDp); }
+
+    public void setColumns(int cols, float contentWidthDp) {
+        int c = Math.max(1, cols);
+        if (c != columns || Math.abs(contentWidthDp - this.contentWidthDp) > 1f) {
+            columns = c;
+            this.contentWidthDp = contentWidthDp;
+            notifyDataSetChanged();
+        }
+    }
+
+    /** Actual card width: content width (sidebar/padding already
+     *  removed by the caller) split by columns; screen width only
+     *  as a fallback before the caller reports content width. */
+    private float cardWidthDp(android.content.res.Resources res) {
+        float base = contentWidthDp > 0 ? contentWidthDp
+                : res.getDisplayMetrics().widthPixels / res.getDisplayMetrics().density;
+        return base / columns;
+    }
     private OnVideoFocusListener focusListener;
     private OnVideoLongClickListener longClickListener;
 
@@ -169,27 +189,28 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         BiliModels.VideoCard card = items.get(position);
         h.title.setText(card.title != null ? card.title : "");
         String owner = card.ownerName != null ? card.ownerName.trim() : "";
-        StringBuilder meta = new StringBuilder();
-        if (card.labels != null) {
-            for (String l : card.labels) {
-                if (l != null && (l.contains("已关注") || l.contains("竖屏"))) {
-                    if (meta.length() > 0) meta.append(" · ");
-                    meta.append(l);
-                }
+        float cardDp = cardWidthDp(h.itemView.getResources());
+        boolean phoneOrTablet = style == CardStyle.PHONE_FULL_BLEED
+                || style == CardStyle.TABLET_BORDERLESS;
+        if (phoneOrTablet) {
+            // Single column: large bold title; more columns shrink it.
+            h.title.setTextSize(CompactLayoutLogic.titleTextSp(cardDp));
+            h.title.setLineSpacing(0f, columns == 1 ? 1.15f : 1.12f);
+            h.meta.setTextSize(CompactLayoutLogic.metaTextSp(cardDp));
+        }
+        // UP name first and, on narrow cards, alone: plays/time must
+        // never truncate it (plays already sit on the cover).
+        StringBuilder meta = new StringBuilder(owner);
+        if (!phoneOrTablet || CompactLayoutLogic.showFullMeta(cardDp)) {
+            if (card.view > 0) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append(FormatUtils.formatCount(card.view)).append("播放");
             }
-        }
-        if (!owner.isEmpty()) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(owner);
-        }
-        if (card.view > 0) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(FormatUtils.formatCount(card.view)).append("播放");
-        }
-        String when = relativeTime(card.pubdate);
-        if (!when.isEmpty()) {
-            if (meta.length() > 0) meta.append(" · ");
-            meta.append(when);
+            String when = relativeTime(card.pubdate);
+            if (!when.isEmpty()) {
+                if (meta.length() > 0) meta.append(" · ");
+                meta.append(when);
+            }
         }
         h.meta.setText(meta.toString());
         h.meta.setVisibility(meta.length() > 0 ? View.VISIBLE : View.GONE);
@@ -200,17 +221,24 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
                 stats.add(R.drawable.ic_line_play);
                 stats.add(" " + FormatUtils.formatCount(card.view));
             }
-            if (card.danmaku > 0) {
+            if (card.danmaku > 0 && (!phoneOrTablet
+                    || CompactLayoutLogic.showDanmakuOnCover(cardDp))) {
                 if (!stats.isEmpty()) stats.add("  ");
                 stats.add(R.drawable.ic_line_danmaku);
                 stats.add(" " + FormatUtils.formatCount(card.danmaku));
             }
             h.coverStats.setVisibility(stats.isEmpty() ? View.GONE : View.VISIBLE);
-            float screenDp = h.itemView.getResources().getDisplayMetrics().widthPixels
-                    / h.itemView.getResources().getDisplayMetrics().density;
-            float capsuleSp = CompactLayoutLogic.capsuleTextSp(screenDp / columns);
+            float capsuleSp = CompactLayoutLogic.capsuleTextSp(cardDp);
             h.coverStats.setTextSize(capsuleSp);
-            if (h.badge != null) h.badge.setTextSize(capsuleSp);
+            float density = h.itemView.getResources().getDisplayMetrics().density;
+            int capPadH = Math.round((cardDp >= 180f ? 5f : 4f) * density);
+            int capPadV = Math.round(2f * density);
+            h.coverStats.setPadding(capPadH, capPadV, capPadH, capPadV);
+            if (h.badge != null) {
+                h.badge.setTextSize(capsuleSp);
+                h.badge.setPadding(capPadH, capPadV, capPadH, capPadV);
+            }
+            if (h.labels != null) h.labels.setTextSize(Math.max(9f, capsuleSp - 0.5f));
             h.coverStats.setText(IconHelper.inline(h.coverStats.getContext(),
                     0xFFFFFFFF, capsuleSp + 1f, stats.toArray()));
         }
@@ -261,12 +289,43 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             ImageLoader.loadCircle(h.ivAvatar, card.ownerFace);
         }
 
-        ImageLoader.load(h.cover, card.pic);
+        if (phoneOrTablet) {
+            float density = h.itemView.getResources().getDisplayMetrics().density;
+            int coverPx = Math.round(cardDp * density);
+            ImageLoader.loadSized(h.cover, card.pic, coverPx, Math.round(coverPx * 9f / 16f));
+            // Prefetch the next two rows at lowest priority; skipped
+            // mid-fling so bandwidth stays with the visible screen.
+            if (position % columns == 0 && !ImageLoader.isFastScrolling()) {
+                int[] range = ImageLoadLogic.prefetchRange(position, columns, items.size());
+                for (int i = range[0]; i < range[1]; i++) {
+                    BiliModels.VideoCard next = items.get(i);
+                    ImageLoader.prefetch(h.itemView.getContext(), next.pic,
+                            coverPx, Math.round(coverPx * 9f / 16f));
+                    if (columns == 1) {
+                        ImageLoader.prefetchCircle(h.itemView.getContext(), next.ownerFace);
+                    }
+                }
+            }
+        } else {
+            ImageLoader.load(h.cover, card.pic);
+        }
 
         h.itemView.setOnClickListener(v -> {
             if (clickListener != null) clickListener.onVideoClick(card);
         });
         if (h.more != null) {
+            if (phoneOrTablet) {
+                float density = h.itemView.getResources().getDisplayMetrics().density;
+                int touch = Math.round(CompactLayoutLogic.MIN_TOUCH_DP * density);
+                ViewGroup.LayoutParams mlp = h.more.getLayoutParams();
+                if (mlp != null && (mlp.width < touch || mlp.height < touch)) {
+                    mlp.width = Math.max(mlp.width, touch);
+                    mlp.height = Math.max(mlp.height, touch);
+                    h.more.setLayoutParams(mlp);
+                }
+                int iconPad = Math.round((cardDp < 140f ? 8f : 10f) * density);
+                h.more.setPadding(iconPad, iconPad, iconPad, iconPad);
+            }
             h.more.setOnClickListener(v -> {
                 if (longClickListener != null) {
                     int pos = h.getBindingAdapterPosition();

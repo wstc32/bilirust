@@ -176,14 +176,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (viewType == 1) {
             root.setBackgroundResource(R.drawable.bg_dialog_card);
-            root.setPadding(dp(ctx, 14), dp(ctx, 12), dp(ctx, 14), dp(ctx, 10));
+            root.setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 8));
             float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
                     / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
-            int side = dp(ctx, widthDp >= 600f ? 8 : 6);
+            int side = dp(ctx, widthDp >= 600f ? 4 : 3);
             lp.setMarginStart(side);
             lp.setMarginEnd(side);
-            lp.topMargin = dp(ctx, 4);
-            lp.bottomMargin = dp(ctx, 4);
+            lp.topMargin = dp(ctx, 2);
+            lp.bottomMargin = dp(ctx, 2);
         }
         root.setLayoutParams(lp);
         return new Holder(root);
@@ -226,7 +226,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     // ---- header: tabs + 最常访问 strip ----
 
     private void buildHeader(Context ctx, LinearLayout root) {
-        root.setPadding(dp(ctx, 14), dp(ctx, 6), dp(ctx, 14), dp(ctx, 2));
+        root.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 2));
         LinearLayout tabs = new LinearLayout(ctx);
         tabs.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -763,7 +763,29 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             synthetic.authorName = seg.text != null ? seg.text.replace("@", "") : "";
             authorListener.onAuthorClick(synthetic);
         } else if ("web".equals(seg.kind)) {
-            openUrl(ctx, seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text);
+            String url = seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text;
+            LinkRouter.dispatch(ctx, url, new LinkRouter.Host() {
+                @Override public void onVideo(BiliModels.VideoCard card) {
+                    if (videoListener != null) videoListener.onVideoClick(card);
+                }
+                @Override public void onLive(long roomId) {
+                    if (liveListener != null) liveListener.onLiveClick(roomId, "", "");
+                }
+                @Override public void onDynamic(String idStr) {
+                    LinkRouter.openDynamic(ctx, idStr,
+                            card -> { if (videoListener != null) videoListener.onVideoClick(card); },
+                            (roomId, title, uname) -> {
+                                if (liveListener != null) liveListener.onLiveClick(roomId, title, uname);
+                            });
+                }
+                @Override public void onSpace(long mid) {
+                    if (authorListener != null) {
+                        BiliModels.DynamicItem synthetic = new BiliModels.DynamicItem();
+                        synthetic.authorMid = mid;
+                        authorListener.onAuthorClick(synthetic);
+                    }
+                }
+            });
         }
     }
 

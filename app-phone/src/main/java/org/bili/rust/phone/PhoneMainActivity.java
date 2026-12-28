@@ -91,7 +91,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private boolean loadingMore = false;
     private int consecutiveEmptyAppends = 0;
     private int loadMoreRetries = 0;
-    private int currentColumns = 2;
+    private int currentColumns = 1;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
     private Runnable lastMineLoader;
@@ -373,26 +373,18 @@ public final class PhoneMainActivity extends AppCompatActivity {
             return;
         }
         UiPrefs prefs = UiPrefs.get(this);
-        int cur = prefs.getTabColumns(tabKey);
-        float widthDp = getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
-        int maxCols = org.bili.rust.ui.CompactLayoutLogic.maxColumnsForWidth(widthDp - 10f);
-        String[] base = {"自动适配（推荐）", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
-        String[] labels = new String[base.length];
-        for (int i = 0; i < base.length; i++) {
-            labels[i] = (i > maxCols)
-                    ? base[i] + "（当前屏宽最多 " + maxCols + " 列，选后自动钳制）"
-                    : base[i];
-        }
+        // Unset defaults to single column; explicit picks (incl. auto) kept.
+        int cur = prefs.hasTabColumns(tabKey) ? prefs.getTabColumns(tabKey) : 1;
+        String[] labels = {"自动适配", "1 列（大图单列）", "2 列（双列瀑布）", "3 列（三列紧凑）", "4 列（四列大屏）", "5 列（五列极客）"};
         int checked = Math.max(0, Math.min(5, cur));
         org.bili.rust.ui.ChoiceSheetDialog.show(this, tabLabel + " · 网格列数", labels, checked, which -> {
-                    int applied = org.bili.rust.ui.CompactLayoutLogic.clampColumns(which, widthDp - 10f);
+                    // Exact choice, never clamped by screen width;
+                    // card components shrink to fit instead.
+                    int applied = org.bili.rust.ui.CompactLayoutLogic.userColumns(which);
                     prefs.setTabColumns(tabKey, applied);
                     applyResponsiveFeedLayout(cachedVideos);
                     String msg = which == 0 ? tabLabel + "已恢复自动适配"
-                            : applied < which
-                                    ? "当前屏宽卡片至少需 160dp，已钳制为 " + applied + " 列"
-                                    : tabLabel + "已设为 " + applied + " 列";
+                            : tabLabel + "已设为 " + applied + " 列";
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                 });
     }
@@ -451,27 +443,42 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
     }
 
+    /** Window width in dp (fold/split aware), not physical screen. */
+    private float windowWidthDp() {
+        int sw = getResources().getConfiguration().screenWidthDp;
+        if (sw > 0) return sw;
+        return getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+    }
+
     private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
-        float widthDp = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        float widthDp = windowWidthDp();
         if (tvBrand != null) {
             tvBrand.setTextSize(widthDp < 320f ? 15f : 18f);
         }
         // Dynamic tab is a single-column mixed feed, not a video grid.
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
             rvVideos.setPadding(0, 0, 0, 0);
-            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
-            if (dynamicAdapter != null) rvVideos.setAdapter(dynamicAdapter);
+            // Reuse manager/adapter on fold/split so scroll survives.
+            if (!(rvVideos.getLayoutManager() instanceof LinearLayoutManager)
+                    || rvVideos.getLayoutManager()
+                            instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+            }
+            if (dynamicAdapter != null && rvVideos.getAdapter() != dynamicAdapter) {
+                rvVideos.setAdapter(dynamicAdapter);
+            }
             return;
         }
         applyCompactTopBar(widthDp);
-        int customCols = UiPrefs.get(this).getTabColumns(currentTabGridKey());
-        // Cards never narrower than readable: 5 columns on a phone
-        // would crush title/UP/capsules, so clamp by min card width.
-        int cols = customCols > 0
-                ? org.bili.rust.ui.CompactLayoutLogic.clampColumns(customCols, widthDp - 10f)
-                : (widthDp >= 600f
-                        ? org.bili.rust.ui.CompactLayoutLogic.autoColumns(widthDp - 10f)
-                        : Math.min(2, org.bili.rust.ui.CompactLayoutLogic.maxColumnsForWidth(widthDp - 10f)));
+        UiPrefs prefs = UiPrefs.get(this);
+        String gridKey = currentTabGridKey();
+        // Go default is single column until the user picks; an
+        // explicit pick (1..5 or auto) is honoured exactly, with
+        // card components shrinking at high column counts.
+        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+                prefs.getTabColumns(gridKey), prefs.hasTabColumns(gridKey),
+                1, widthDp - 10f);
         currentColumns = cols;
         boolean wide = cols >= 2;
         int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
@@ -487,16 +494,54 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 videoAdapter.setItems(preserveItems);
             }
         }
-        videoAdapter.setColumns(cols);
+        videoAdapter.setColumns(cols, widthDp - 10f);
         videoAdapter.setShowAvatar(cols == 1);
-        if (cols >= 2) {
-            // Official double-column waterfall: independent column heights.
-            rvVideos.setLayoutManager(new androidx.recyclerview.widget.StaggeredGridLayoutManager(
-                    cols, androidx.recyclerview.widget.StaggeredGridLayoutManager.VERTICAL));
-        } else {
-            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+        // Fold/split: reuse the LayoutManager (setSpanCount) and keep
+        // the scroll anchor; only a 1<->multi switch swaps manager
+        // type, and even then the first visible item is restored.
+        RecyclerView.LayoutManager lm = rvVideos.getLayoutManager();
+        int anchorPos = RecyclerView.NO_POSITION;
+        int anchorOffset = 0;
+        if (lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+            int[] first = ((androidx.recyclerview.widget.StaggeredGridLayoutManager) lm)
+                    .findFirstVisibleItemPositions(null);
+            if (first != null) for (int p : first)
+                if (p != RecyclerView.NO_POSITION
+                        && (anchorPos == RecyclerView.NO_POSITION || p < anchorPos)) anchorPos = p;
+        } else if (lm instanceof LinearLayoutManager) {
+            anchorPos = ((LinearLayoutManager) lm).findFirstVisibleItemPosition();
         }
-        rvVideos.setAdapter(showingLive ? liveAdapter : videoAdapter);
+        if (anchorPos != RecyclerView.NO_POSITION && lm != null) {
+            View anchorView = lm.findViewByPosition(anchorPos);
+            if (anchorView != null) anchorOffset = anchorView.getTop() - rvVideos.getPaddingTop();
+        }
+        boolean managerSwapped = false;
+        if (cols >= 2) {
+            if (lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+                ((androidx.recyclerview.widget.StaggeredGridLayoutManager) lm).setSpanCount(cols);
+            } else {
+                rvVideos.setLayoutManager(new androidx.recyclerview.widget.StaggeredGridLayoutManager(
+                        cols, androidx.recyclerview.widget.StaggeredGridLayoutManager.VERTICAL));
+                managerSwapped = true;
+            }
+        } else if (!(lm instanceof LinearLayoutManager)
+                || lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+            managerSwapped = true;
+        }
+        RecyclerView.Adapter<?> wantAdapter = showingLive ? liveAdapter : videoAdapter;
+        if (rvVideos.getAdapter() != wantAdapter) rvVideos.setAdapter(wantAdapter);
+        if (managerSwapped && anchorPos != RecyclerView.NO_POSITION) {
+            final int pos = anchorPos, off = anchorOffset;
+            rvVideos.post(() -> {
+                RecyclerView.LayoutManager nlm = rvVideos.getLayoutManager();
+                if (nlm instanceof LinearLayoutManager) {
+                    ((LinearLayoutManager) nlm).scrollToPositionWithOffset(pos, off);
+                } else if (nlm != null) {
+                    nlm.scrollToPosition(pos);
+                }
+            });
+        }
     }
 
     @Override
@@ -1571,6 +1616,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         Intent i = new Intent(this, PhonePlayerActivity.class);
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
+        if (card.startMs > 0) i.putExtra("pos_ms", card.startMs);
         org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 

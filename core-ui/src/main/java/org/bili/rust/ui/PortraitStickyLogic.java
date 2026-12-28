@@ -96,7 +96,9 @@ public final class PortraitStickyLogic {
     public static int snapTargetPx(int collapsePx, int rangePx, int contentScrollYPx) {
         if (rangePx <= 0 || !isContentAtTop(contentScrollYPx)) return -1;
         if (collapsePx <= 0 || collapsePx >= rangePx) return -1;
-        return collapsePx * 2 >= rangePx ? rangePx : 0;
+        // 20% threshold: a deliberate pull-up finishes shrinking; snapping
+        // back expanded pushed the content down on every repeated swipe.
+        return collapsePx * 5 >= rangePx ? rangePx : 0;
     }
 
     /**

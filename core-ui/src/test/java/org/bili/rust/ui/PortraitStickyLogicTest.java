@@ -83,7 +83,8 @@ public final class PortraitStickyLogicTest {
 
     @Test
     public void snapThresholdHalfway() {
-        assertEquals(0, PortraitStickyLogic.snapTargetPx(400, 992, 0));
+        assertEquals(0, PortraitStickyLogic.snapTargetPx(100, 992, 0));
+        assertEquals(992, PortraitStickyLogic.snapTargetPx(400, 992, 0));
         assertEquals(992, PortraitStickyLogic.snapTargetPx(600, 992, 0));
         assertEquals(-1, PortraitStickyLogic.snapTargetPx(0, 992, 0));
         assertEquals(-1, PortraitStickyLogic.snapTargetPx(992, 992, 0));

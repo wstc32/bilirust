@@ -394,6 +394,15 @@ public final class ImageViewerDialog {
         @Override public void onBindViewHolder(@NonNull Holder h, int position) {
             h.iv.resetZoom();
             ImageLoader.loadFull(h.iv, urls.get(position));
+            // Neighbours preload at 普清 tier only (low priority), so
+            // swiping paints instantly without stealing bandwidth
+            // from the current original.
+            if (position > 0) {
+                ImageLoader.prefetchFullPreview(h.iv.getContext(), urls.get(position - 1));
+            }
+            if (position + 1 < urls.size()) {
+                ImageLoader.prefetchFullPreview(h.iv.getContext(), urls.get(position + 1));
+            }
         }
 
         @Override public int getItemCount() { return urls.size(); }

@@ -419,7 +419,65 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
             if (controller != null && liveRoomId <= 0) {
                 controller.seekTo(targetMs);
+                controller.play();
                 Toast.makeText(TabletPlayerActivity.this, "已一键空降到 " + label, Toast.LENGTH_SHORT).show();
+            }
+        });
+        replyAdapter.setOnSegmentClickListener(seg -> {
+            if ("web".equals(seg.kind)) {
+                String url = seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text;
+                org.bili.rust.ui.LinkRouter.dispatch(this, url,
+                        new org.bili.rust.ui.LinkRouter.Host() {
+                    @Override public void onVideo(BiliModels.VideoCard card) {
+                        Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                        ni.putExtra("bvid", card.bvid);
+                        ni.putExtra("title", card.title);
+                        if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
+                        startActivity(ni);
+                    }
+                    @Override public void onLive(long roomId) {
+                        Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                        ni.putExtra("live_room_id", roomId);
+                        startActivity(ni);
+                    }
+                    @Override public void onDynamic(String idStr) {
+                        org.bili.rust.ui.LinkRouter.openDynamic(TabletPlayerActivity.this, idStr,
+                                card -> {
+                                    Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                                    ni.putExtra("bvid", card.bvid);
+                                    ni.putExtra("title", card.title);
+                                    if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
+                                    startActivity(ni);
+                                },
+                                (roomId, title, uname) -> {
+                                    Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                                    ni.putExtra("live_room_id", roomId);
+                                    ni.putExtra("title", title);
+                                    ni.putExtra("live_uname", uname);
+                                    startActivity(ni);
+                                });
+                    }
+                    @Override public void onSpace(long mid) {
+                        org.bili.rust.ui.UpSpaceDialog.show(TabletPlayerActivity.this, mid, "", "",
+                                card -> {
+                                    Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                                    ni.putExtra("bvid", card.bvid);
+                                    ni.putExtra("title", card.title);
+                                    startActivity(ni);
+                                });
+                    }
+                });
+            } else if ("at".equals(seg.kind) && seg.rid > 0) {
+                org.bili.rust.ui.UpSpaceDialog.show(this, seg.rid,
+                        seg.text != null ? seg.text.replace("@", "") : "", "",
+                        card -> {
+                            Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
+                            ni.putExtra("bvid", card.bvid);
+                            ni.putExtra("title", card.title);
+                            startActivity(ni);
+                        });
+            } else if ("topic".equals(seg.kind)) {
+                Toast.makeText(this, seg.text, Toast.LENGTH_SHORT).show();
             }
         });
         replyAdapter.setOnReplyActionListener(this::beginReplyTo);
