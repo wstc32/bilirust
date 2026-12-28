@@ -687,6 +687,27 @@ public final class BiliRepository {
         runAsync(() -> {
             JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
             BiliModels.AccountSession s = parseSession(o);
+            BiliModels.AccountSession saved = getSavedSession();
+            if (saved != null && saved.mid > 0 && (s.mid <= 0 || s.mid == saved.mid)) {
+                // Partial nav/stat failure must never erase known
+                // profile data (LV6 -> LV0, stats vanishing).
+                if (s.mid <= 0) s.mid = saved.mid;
+                if (s.uname == null || s.uname.isEmpty()) s.uname = saved.uname;
+                if (s.face == null || s.face.isEmpty()) s.face = saved.face;
+                if (s.sessdata == null || s.sessdata.isEmpty()) s.sessdata = saved.sessdata;
+                if (s.biliJct == null || s.biliJct.isEmpty()) s.biliJct = saved.biliJct;
+                if (s.dedeUserid == null || s.dedeUserid.isEmpty()) s.dedeUserid = saved.dedeUserid;
+                if (s.buvid3 == null || s.buvid3.isEmpty()) s.buvid3 = saved.buvid3;
+                if (s.level <= 0) s.level = saved.level;
+                if (s.coins <= 0) s.coins = saved.coins;
+                if (s.currentExp <= 0) s.currentExp = saved.currentExp;
+                if (s.nextExp <= 0) s.nextExp = saved.nextExp;
+                if (s.dynamicCount <= 0) s.dynamicCount = saved.dynamicCount;
+                if (s.following <= 0) s.following = saved.following;
+                if (s.follower <= 0) s.follower = saved.follower;
+                if (s.bcoin <= 0) s.bcoin = saved.bcoin;
+                s.seniorMember = s.seniorMember || saved.seniorMember;
+            }
             if (s.mid > 0 && !s.sessdata.isEmpty()) {
                 saveSession(s);
             }

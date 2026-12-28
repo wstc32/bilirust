@@ -68,6 +68,25 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private org.bili.rust.ui.ReplyPager tvReplyPager;
     private androidx.appcompat.app.AlertDialog tvCommentsDialog;
     private long currentReplyTotal = 0;
+    // Remote scrub state (tap = step, long-press = accelerating preview).
+    private int scrubKeyCode = 0;
+    private int scrubDirection = 0;
+    private long scrubStartElapsed = 0L;
+    private long scrubTargetMs = 0L;
+    private TextView seekOsd;
+    private final Runnable scrubTick = new Runnable() {
+        @Override public void run() {
+            if (scrubKeyCode == 0 || controller == null) return;
+            long hold = android.os.SystemClock.elapsedRealtime() - scrubStartElapsed;
+            if (!org.bili.rust.player.TvSeekLogic.isTap(hold)) {
+                scrubTargetMs = org.bili.rust.player.TvSeekLogic.advance(
+                        scrubTargetMs, scrubDirection, hold, 120L,
+                        controller.getDuration());
+                updateSeekOsd();
+            }
+            handler.postDelayed(this, 120L);
+        }
+    };
 
     private final Runnable hideOsdRunnable = () -> {
         if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
@@ -136,26 +155,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             btnTvSpeed.setText("倍速：" + currentSpeed + "x");
             showOsdBriefly();
         });
-        btnTvJump.setOnClickListener(v -> DeepLinkHelper.showQuickJumpDialog(
-                this,
-                controller != null ? controller.getDuration() : 0L,
-                targetMs -> {
-                    if (controller != null) {
-                        controller.seekTo(targetMs);
-                        org.bili.rust.ui.M3Feedback.snackbar(this, "已空降到 " + FormatUtils.formatDuration(targetMs / 1000L), Toast.LENGTH_SHORT).show();
-                    }
-                },
-                target -> {
-                    Intent ni = new Intent(this, TvPlayerActivity.class);
-                    if (target.liveRoomId > 0) {
-                        ni.putExtra("live_room_id", target.liveRoomId);
-                    } else {
-                        ni.putExtra("bvid", target.bvid);
-                        if (target.startMs > 0) ni.putExtra("pos_ms", target.startMs);
-                    }
-                    startActivity(ni);
-                    finish();
-                }));
+        btnTvJump.setOnClickListener(v -> showTvQuickJump());
 
         // Dynamically add full parity controls inside OSD bottom chin (D-Pad focusable)
         if (osdBottomChin instanceof android.view.ViewGroup && btnTvJump != null && btnTvJump.getParent() instanceof android.widget.LinearLayout) {
@@ -174,21 +174,30 @@ public final class TvPlayerActivity extends AppCompatActivity {
             btnTvSleep = addChinPill(chinRow, "定时", v -> showTvSleepTimerDialog());
         }
         DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
+        seekOsd = new TextView(this);
+        seekOsd.setTextColor(0xFFFFFFFF);
+        seekOsd.setTextSize(26f);
+        seekOsd.setTypeface(null, android.graphics.Typeface.BOLD);
+        seekOsd.setGravity(android.view.Gravity.CENTER);
+        seekOsd.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_player_overlay_btn);
+        int seekPad = Math.round(28 * getResources().getDisplayMetrics().density);
+        seekOsd.setPadding(seekPad, seekPad / 2, seekPad, seekPad / 2);
+        seekOsd.setVisibility(View.GONE);
+        if (osdTop != null && osdTop.getParent() instanceof android.widget.FrameLayout) {
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.Gravity.CENTER);
+            ((android.widget.FrameLayout) osdTop.getParent()).addView(seekOsd, lp);
+        }
         heatmapView.setVisibility(View.GONE);
-        // Let the activity's own D-Pad / remote handler receive key events instead of the
-        // Media3 controller swallowing them (touch gestures still work normally).
+        // No Media3 touch controller on TV (use_controller=false):
+        // it competed with the remote OSD for focus and keys. The
+        // activity D-Pad handler is the only input path.
         playerView.setFocusable(false);
         playerView.setFocusableInTouchMode(false);
-        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
-            boolean shown = visibility == View.VISIBLE;
-            if (controller != null) controller.applyControllerMode(liveRoomId > 0);
-            if (prefs.isHeatmapEnabled() && liveRoomId <= 0) {
-                heatmapView.setVisibility(shown ? View.VISIBLE : View.GONE);
-            }
-            if (miniProgressBar != null) {
-                miniProgressBar.setVisibility((!shown && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
-            }
-        });
+        playerView.setUseController(false);
 
         danmakuView.setSafeZoneRatio(prefs.getDanmakuSafeZone());
         danmakuView.setDanmakuAlpha(prefs.getDanmakuAlpha());
@@ -262,6 +271,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void showOsdBriefly() {
         handler.removeCallbacks(hideOsdRunnable);
+        if (heatmapView != null) {
+            heatmapView.setVisibility(prefs != null && prefs.isHeatmapEnabled()
+                    && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+        }
         if (osdTop != null) {
             osdTop.animate().cancel();
             osdTop.setVisibility(View.VISIBLE);
@@ -421,9 +434,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             labels[i] = "P" + p.page + "  " + (p.part != null && !p.part.isEmpty() ? p.part : ("分P " + p.page));
             if (p.cid == currentCid) checked = i;
         }
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("选择分P")
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+        TvChoiceDialog.show(this, "选择分P", labels, checked, which -> {
                     BiliModels.VideoPage chosen = videoPages.get(which);
                     currentCid = chosen.cid;
                     controller.resetDanmakuSegments();
@@ -438,10 +449,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                         });
                     }
                     org.bili.rust.ui.M3Feedback.snackbar(this, "已切换到 " + labels[which], Toast.LENGTH_SHORT).show();
-                    dialog.dismiss();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     private void fetchPlayUrl(long cid, long seekMs) {
@@ -471,31 +479,57 @@ public final class TvPlayerActivity extends AppCompatActivity {
             final String[] labels = {"原画 (最高码率)", "蓝光 (高码率)", "超清", "高清"};
             int checked = 0;
             for (int i = 0; i < qns.length; i++) if (qns[i] == liveQn) { checked = i; break; }
-            new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("切换直播画质")
-                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        switchLiveQn(qns[which]);
-                        dialog.dismiss();
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
+            TvChoiceDialog.show(this, "切换直播画质", labels, checked,
+                    which -> switchLiveQn(qns[which]));
             return;
         }
-        String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
-        QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
-            @Override
-            public void onQualitySelected(int qn, String desc) {
-                switchVodQn(qn, desc);
-            }
-            @Override
-            public void onAudioSelected(int audioId, String desc) {
-                currentAudioId = audioId;
-                if (lastStream != null) {
-                    controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
-                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "切换音轨: " + desc, Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
+        // TV frontend: remote-focus sections, not the Go/HD touch sheet.
+        java.util.List<BiliModels.QualityOption> qualities = lastStream != null
+                && lastStream.acceptQualities != null && !lastStream.acceptQualities.isEmpty()
+                ? lastStream.acceptQualities : java.util.Collections.emptyList();
+        java.util.List<BiliModels.DashTrack> audios = lastStream != null
+                && lastStream.dashAudios != null ? lastStream.dashAudios
+                : java.util.Collections.emptyList();
+        if (qualities.isEmpty() && audios.isEmpty()) {
+            org.bili.rust.ui.M3Feedback.snackbar(this, "暂无可选画质", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] qLabels = new String[qualities.size()];
+        int qChecked = -1;
+        for (int i = 0; i < qualities.size(); i++) {
+            BiliModels.QualityOption q = qualities.get(i);
+            qLabels[i] = q.desc != null && !q.desc.isEmpty()
+                    ? q.desc : QualitySheetDialog.defaultQnDesc(q.qn);
+            if (q.qn == currentQn) qChecked = i;
+        }
+        String[] aLabels = new String[audios.size()];
+        int aChecked = -1;
+        for (int i = 0; i < audios.size(); i++) {
+            BiliModels.DashTrack tr = audios.get(i);
+            aLabels[i] = QualitySheetDialog.audioLabel(tr.id, tr.codecs);
+            if (tr.id == currentAudioId) aChecked = i;
+        }
+        if (aChecked < 0 && audios.size() > 0) aChecked = 0;
+        TvChoiceDialog.showSections(this, "画质与音质",
+                new String[]{"清晰度", "音质"},
+                new String[][]{qLabels, aLabels},
+                new int[]{qChecked, aChecked},
+                (section, which) -> {
+                    if (section == 0) {
+                        BiliModels.QualityOption q = qualities.get(which);
+                        switchVodQn(q.qn, qLabels[which]);
+                    } else {
+                        BiliModels.DashTrack tr = audios.get(which);
+                        currentAudioId = tr.id;
+                        if (lastStream != null) {
+                            controller.playStreamWithAudio(lastStream,
+                                    controller.getCurrentPosition(), currentAudioId);
+                            org.bili.rust.ui.M3Feedback.snackbar(
+                                    TvPlayerActivity.this,
+                                    "切换音轨: " + aLabels[which], Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
     }
 
     /** Switch live quality (shared by the OSD sheet and the phone remote). */
@@ -749,9 +783,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 for (int i = 0; i < folders.size(); i++) {
                     names[i] = folders.get(i).title + " (" + folders.get(i).mediaCount + ")";
                 }
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(TvPlayerActivity.this)
-                        .setTitle("添加到收藏夹")
-                        .setItems(names, (d, which) -> {
+                TvChoiceDialog.show(TvPlayerActivity.this, "添加到收藏夹", names, -1, which -> {
                             long fid = folders.get(which).id;
                             repo.favoriteVideo(currentAid, String.valueOf(fid), "", new BiliRepository.Callback<Boolean>() {
                                 @Override public void onSuccess(Boolean ok) {
@@ -768,9 +800,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                                     org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "收藏失败: " + message, Toast.LENGTH_SHORT).show();
                                 }
                             });
-                        })
-                        .setNegativeButton("取消", null)
-                        .show();
+                        });
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
@@ -794,9 +824,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     BiliModels.VideoCard c = list.get(i);
                     items[i] = c.title + "\n" + c.ownerName + " · " + FormatUtils.formatCount(c.view) + "播放";
                 }
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(TvPlayerActivity.this)
-                        .setTitle("相关推荐（遥控器选播）")
-                        .setItems(items, (d, which) -> {
+                TvChoiceDialog.show(TvPlayerActivity.this, "相关推荐（遥控器选播）", items, -1, which -> {
                             BiliModels.VideoCard chosen = list.get(which);
                             Intent ni = new Intent(TvPlayerActivity.this, TvPlayerActivity.class);
                             ni.putExtra("bvid", chosen.bvid);
@@ -804,9 +832,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                             ni.putExtra("title", chosen.title);
                             startActivity(ni);
                             finish();
-                        })
-                        .setNegativeButton("关闭", null)
-                        .show();
+                        });
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
@@ -930,6 +956,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     });
                 });
                 dialog.show();
+                if (dialog.getListView() != null) {
+                    dialog.getListView().setFocusable(true);
+                    dialog.getListView().requestFocus();
+                }
                 pager.resume();
             }
             @Override public void onError(String message) {
@@ -942,9 +972,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void showTvSleepTimerDialog() {
         final String[] labels = {"关闭定时", "15 分钟后退出播放", "30 分钟后退出播放", "60 分钟后退出播放"};
         final long[] mins = {0L, 15L, 30L, 60L};
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("定时关闭")
-                .setItems(labels, (d, which) -> {
+        TvChoiceDialog.show(this, "定时关闭", labels, -1, which -> {
                     if (sleepRunnable != null) {
                         handler.removeCallbacks(sleepRunnable);
                         sleepRunnable = null;
@@ -963,9 +991,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                         handler.postDelayed(sleepRunnable, mins[which] * 60_000L);
                         org.bili.rust.ui.M3Feedback.snackbar(this, "已设置 " + mins[which] + " 分钟后退出播放", Toast.LENGTH_SHORT).show();
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                });
     }
 
     private void handleRemoteCommand(BiliModels.CastCommand cmd) {
@@ -1042,6 +1068,104 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
     }
 
+
+    /**
+     * Progress-bar remote logic, separate from OSD pill navigation:
+     * when the chin is not focused, LEFT/RIGHT tap = 10s step and
+     * long-press = scrub preview accelerating past hold thresholds,
+     * released to seek. When the chin is focused, LEFT/RIGHT move
+     * between pills (DOWN enters the chin, UP/BACK leaves it), so
+     * seeking and player controls never fight over the same key.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        boolean seekKey = key == KeyEvent.KEYCODE_DPAD_LEFT
+                || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                || key == KeyEvent.KEYCODE_MEDIA_REWIND;
+        if (seekKey && liveRoomId <= 0 && controller != null
+                && !isFocusInsideOsdChin()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (scrubKeyCode == 0) {
+                    scrubKeyCode = key;
+                    scrubDirection = (key == KeyEvent.KEYCODE_DPAD_RIGHT
+                            || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) ? 1 : -1;
+                    scrubStartElapsed = android.os.SystemClock.elapsedRealtime();
+                    scrubTargetMs = controller.getCurrentPosition();
+                    showOsdBriefly();
+                    handler.removeCallbacks(scrubTick);
+                    handler.postDelayed(scrubTick, 120L);
+                }
+                return true; // repeats are driven by scrubTick, not key repeat
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && key == scrubKeyCode) {
+                long hold = android.os.SystemClock.elapsedRealtime() - scrubStartElapsed;
+                handler.removeCallbacks(scrubTick);
+                if (org.bili.rust.player.TvSeekLogic.isTap(hold)) {
+                    controller.seekBy(scrubDirection
+                            * org.bili.rust.player.TvSeekLogic.TAP_STEP_MS);
+                } else {
+                    controller.seekTo(scrubTargetMs);
+                }
+                scrubKeyCode = 0;
+                if (seekOsd != null) seekOsd.setVisibility(View.GONE);
+                showOsdBriefly();
+                return true;
+            }
+            return true;
+        }
+        if (scrubKeyCode != 0 && key == KeyEvent.KEYCODE_BACK
+                && event.getAction() == KeyEvent.ACTION_DOWN) {
+            handler.removeCallbacks(scrubTick);
+            scrubKeyCode = 0;
+            if (seekOsd != null) seekOsd.setVisibility(View.GONE);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void updateSeekOsd() {
+        if (seekOsd == null || controller == null) return;
+        long duration = controller.getDuration();
+        seekOsd.setText((scrubDirection > 0 ? "▶▶ " : "◀◀ ")
+                + FormatUtils.formatDuration(scrubTargetMs / 1000L)
+                + (duration > 0 ? " / " + FormatUtils.formatDuration(duration / 1000L) : ""));
+        seekOsd.setVisibility(View.VISIBLE);
+        if (miniProgressBar != null && duration > 0) {
+            miniProgressBar.setVisibility(View.VISIBLE);
+            miniProgressBar.setProgress((int) Math.max(0, Math.min(1000,
+                    scrubTargetMs * 1000L / duration)));
+        }
+        showOsdBriefly();
+    }
+
+    /** TV quick jump: preset remote choices, no EditText / IME. */
+    private void showTvQuickJump() {
+        if (controller == null || liveRoomId > 0) return;
+        long duration = controller.getDuration();
+        long pos = controller.getCurrentPosition();
+        String[] labels = {"回到开头", "跳到 25%", "跳到 50%", "跳到 75%",
+                "后退 1 分钟", "前进 1 分钟", "前进 5 分钟"};
+        TvChoiceDialog.show(this, "空降", labels, -1, which -> {
+            long target;
+            switch (which) {
+                case 0: target = 0L; break;
+                case 1: target = duration / 4L; break;
+                case 2: target = duration / 2L; break;
+                case 3: target = duration * 3L / 4L; break;
+                case 4: target = pos - 60_000L; break;
+                case 5: target = pos + 60_000L; break;
+                default: target = pos + 300_000L; break;
+            }
+            target = org.bili.rust.player.TvSeekLogic.clampTarget(target, duration);
+            controller.seekTo(target);
+            org.bili.rust.ui.M3Feedback.snackbar(this,
+                    "已空降到 " + FormatUtils.formatDuration(target / 1000L),
+                    Toast.LENGTH_SHORT).show();
+        });
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         boolean osdVisible = osdBottomChin != null && osdBottomChin.getVisibility() == View.VISIBLE;
@@ -1074,14 +1198,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
             controller.togglePlayPause();
             return true;
         }
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_BUTTON_R1) && liveRoomId <= 0) {
-            controller.seekBy(15_000);
-            org.bili.rust.ui.M3Feedback.snackbar(this, "快进 15 秒", Toast.LENGTH_SHORT).show();
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 && liveRoomId <= 0) {
+            controller.seekBy(org.bili.rust.player.TvSeekLogic.TAP_STEP_MS);
             return true;
         }
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_BUTTON_L1) && liveRoomId <= 0) {
-            controller.seekBy(-15_000);
-            org.bili.rust.ui.M3Feedback.snackbar(this, "快退 15 秒", Toast.LENGTH_SHORT).show();
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 && liveRoomId <= 0) {
+            controller.seekBy(-org.bili.rust.player.TvSeekLogic.TAP_STEP_MS);
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_X) {

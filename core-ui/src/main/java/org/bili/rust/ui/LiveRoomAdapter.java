@@ -31,6 +31,8 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
     private static final PathInterpolator EMPHASIZED = new PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
     private final List<BiliModels.LiveRoomCard> items = new ArrayList<>();
     private final OnLiveClickListener clickListener;
+    private int imagePriority = ImageLoadLogic.PRIORITY_VISIBLE;
+    public void setImagePriority(int priority) { this.imagePriority = priority; }
     private final boolean tvFocusMode;
     private boolean gridMode;
     private OnLiveFocusListener focusListener;
@@ -135,7 +137,10 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
             ImageLoader.loadCircle(h.ivAvatar, room.face);
         }
 
-        ImageLoader.load(h.cover, room.cover);
+        float density = h.itemView.getResources().getDisplayMetrics().density;
+        int coverPx = Math.round(300f * density);
+        ImageLoader.loadSized(h.cover, room.cover, coverPx,
+                Math.round(coverPx * 9f / 16f), imagePriority);
 
         h.itemView.setOnClickListener(v -> {
             if (clickListener != null) clickListener.onLiveClick(room);

@@ -143,6 +143,9 @@
     </style>
 
     <!-- ===== M3 tokens: shape (brand rounded corners) ===== -->
+    <style name="TextAppearance.Bili.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall" />
+    <style name="TextAppearance.Bili.TitleSmall" parent="TextAppearance.Material3.TitleSmall" />
+    <style name="TextAppearance.Bili.LabelSmall" parent="TextAppearance.Material3.LabelSmall" />
     <style name="ShapeAppearance.Bili" parent="ShapeAppearance.Material3.SmallComponent" />
     <style name="ShapeAppearance.Bili.Small" parent="ShapeAppearance.Material3.SmallComponent">
         <item name="cornerFamily">rounded</item>

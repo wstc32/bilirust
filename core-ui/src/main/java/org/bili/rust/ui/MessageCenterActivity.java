@@ -177,6 +177,11 @@ public final class MessageCenterActivity extends AppCompatActivity {
         repo.getUnreadCount(new BiliRepository.Callback<BiliModels.UnreadCount>() {
             @Override public void onSuccess(BiliModels.UnreadCount c) {
                 if (isFinishing() || c == null) return;
+                // Entering the message center = seen: clear the home
+                // badge until a genuinely new message arrives.
+                BiliModels.AccountSession s = repo.getSavedSession();
+                if (s != null) UnreadBadgeLogic.markSeen(
+                        MessageCenterActivity.this, s.mid, c.total);
                 setDot(replyDot, c.reply + c.at);
                 setDot(likeDot, c.like);
             }

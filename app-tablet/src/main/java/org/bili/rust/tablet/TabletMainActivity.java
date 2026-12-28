@@ -557,8 +557,10 @@ public final class TabletMainActivity extends AppCompatActivity {
             @Override
             public void onSuccess(BiliModels.UnreadCount data) {
                 if (isFinishing() || isDestroyed()) return;
-                if (data != null && data.total > 0) {
-                    String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
+                long shown = data != null ? org.bili.rust.ui.UnreadBadgeLogic.displayCount(
+                        TabletMainActivity.this, s.mid, data.total) : 0;
+                if (shown > 0) {
+                    String badge = org.bili.rust.ui.UnreadBadgeLogic.badgeText(shown);
                     if (v instanceof TextView) ((TextView) v).setText("消息中心 (" + badge + ")");
                     for (int badgeId : new int[]{R.id.tv_tablet_bell_badge, R.id.tv_side_msg_badge}) {
                         View b = findViewById(badgeId);
@@ -603,6 +605,7 @@ public final class TabletMainActivity extends AppCompatActivity {
 
         java.util.List<org.bili.rust.ui.BiliRegions.Region> all = new java.util.ArrayList<>();
         all.add(new org.bili.rust.ui.BiliRegions.Region(0, "全部推荐"));
+        all.add(new org.bili.rust.ui.BiliRegions.Region(-2, "热门"));
         all.addAll(org.bili.rust.ui.BiliRegions.getEnabledRegions(this));
 
         boolean foundSelected = false;
@@ -707,8 +710,27 @@ public final class TabletMainActivity extends AppCompatActivity {
      *  (avatar only in single column). Safe before either exists. */
     private void applyGridColumns() {
         int cols = computeColumns();
-        if (gridLayoutManager != null && gridLayoutManager.getSpanCount() != cols) {
-            gridLayoutManager.setSpanCount(cols);
+        if (gridLayoutManager != null) {
+            if (gridLayoutManager.getSpanCount() != cols) {
+                gridLayoutManager.setSpanCount(cols);
+            }
+            // Dynamic header (tabs + UP strip) spans the full row.
+            gridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    boolean dynamic = currentTab == R.id.rail_dynamic
+                            && !viewingSearch && !viewingMineSublist;
+                    return dynamic && position == 0 ? cols : 1;
+                }
+            });
+        }
+        // Mine page: centered readable column (max ~1120dp) instead
+        // of Go rows stretched edge to edge.
+        if (minePanel != null) {
+            float density = getResources().getDisplayMetrics().density;
+            float sideDp = Math.max(24f, (contentWidthDp() - 1120f) / 2f);
+            minePanel.setPadding(Math.round(sideDp * density),
+                    Math.round(20 * density), Math.round(sideDp * density),
+                    Math.round(48 * density));
         }
         if (videoAdapter != null) {
             videoAdapter.setShowAvatar(cols == 1);
@@ -730,9 +752,10 @@ public final class TabletMainActivity extends AppCompatActivity {
         com.google.android.material.navigationrail.NavigationRailView rail =
                 findViewById(R.id.nav_rail);
         if (rail != null) {
-            rail.setLabelVisibilityMode(collapsed
-                    ? com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
-                    : com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
+            // Icon-over-label at every width, same anatomy as the
+            // Go bottom bar; secondary rows below are icon-only.
+            rail.setLabelVisibilityMode(
+                    com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
         }
         setSidebarLabelsVisible(sidebar, !collapsed);
     }
@@ -754,8 +777,11 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private int computeColumns() {
-        // Dynamic tab is a single-column mixed feed, not a video grid.
-        if (currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist) return 1;
+        // HD dynamic: YouTube-tablet multi-column cards, never one
+        // Go card stretched across the tablet.
+        if (currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist) {
+            return org.bili.rust.ui.CompactLayoutLogic.dynamicColumns(contentWidthDp());
+        }
         float availDp = contentWidthDp();
         UiPrefs prefs = UiPrefs.get(this);
         String gridKey = currentTabGridKey();
@@ -830,9 +856,25 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (tvTabletStatDynamic != null) tvTabletStatDynamic.setText(String.valueOf(s.dynamicCount));
             if (tvTabletStatFollowing != null) tvTabletStatFollowing.setText(String.valueOf(s.following));
             if (tvTabletStatFollower != null) tvTabletStatFollower.setText(String.valueOf(s.follower));
+            // Top-right: avatar only once logged in (name lives in
+            // the sidebar account + mine header, not three places).
+            tvTabletQrLabel.setVisibility(
+                    s.face != null && !s.face.isEmpty() ? View.GONE : View.VISIBLE);
             tvTabletQrLabel.setText(name);
             tvTabletQrLabel.setTextColor(ThemeHelper.textPrimary(this));
             btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_ghost_pill);
+            TextView sideName = findViewById(R.id.tv_side_name);
+            if (sideName != null) sideName.setText(name);
+            TextView sideSub = findViewById(R.id.tv_side_sub);
+            if (sideSub != null) sideSub.setText(
+                    s.level > 0 ? "LV" + s.level + " · 已登录" : "已登录");
+            TextView sideAvatar = findViewById(R.id.tv_side_avatar);
+            if (sideAvatar != null && !name.isEmpty()) {
+                sideAvatar.setText(name.substring(0, 1));
+            }
+            if (tvTabletLevel != null && s.level <= 0) {
+                tvTabletLevel.setVisibility(View.GONE);
+            }
             if (s.face != null && !s.face.isEmpty()) {
                 ivTabletAvatar.setVisibility(View.VISIBLE);
                 ImageLoader.loadCircle(ivTabletAvatar, s.face);
@@ -848,7 +890,14 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (tvTabletCoinsExp != null) tvTabletCoinsExp.setText("登录后同步收藏、硬币与观看历史");
             if (pbTabletExp != null) pbTabletExp.setVisibility(View.GONE);
             if (tabletStatsRow != null) tabletStatsRow.setVisibility(View.GONE);
+            tvTabletQrLabel.setVisibility(View.VISIBLE);
             tvTabletQrLabel.setText("登录");
+            TextView sideName = findViewById(R.id.tv_side_name);
+            if (sideName != null) sideName.setText("哔哩哔哩 HD");
+            TextView sideSub = findViewById(R.id.tv_side_sub);
+            if (sideSub != null) sideSub.setText("点击登录账号");
+            TextView sideAvatar = findViewById(R.id.tv_side_avatar);
+            if (sideAvatar != null) sideAvatar.setText("B");
             tvTabletQrLabel.setTextColor(ThemeHelper.ctaText(this));
             btnTabletQr.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_white_cta);
             ivTabletAvatar.setVisibility(View.GONE);
@@ -949,6 +998,8 @@ public final class TabletMainActivity extends AppCompatActivity {
             if (tabletRegionStrip != null) tabletRegionStrip.setVisibility(View.GONE);
             tvHeader.setText("我的与收藏夹");
             refreshTabletMineLibrary();
+            autoRefreshProfile();
+            refreshUnreadBadge();
         } else {
             minePanel.setVisibility(View.GONE);
             swipeRefresh.setVisibility(View.VISIBLE);
@@ -966,7 +1017,8 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private void advanceAndReload() {
         if (currentTab == R.id.rail_home) {
-            if (selectedRegionRid > 0) regionPage = (regionPage % 15) + 1;
+            if (selectedRegionRid == -2) popularPage = (popularPage % 15) + 1;
+            else if (selectedRegionRid > 0) regionPage = (regionPage % 15) + 1;
             else freshIdx++;
         }
         else if (currentTab == R.id.rail_popular) popularPage = (popularPage % 15) + 1;
@@ -990,7 +1042,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
         if (currentTab == R.id.rail_home) {
             rvVideos.setAdapter(videoAdapter);
-            if (selectedRegionRid > 0) {
+            if (selectedRegionRid == -2) {
+                repo.getPopular(popularPage, 24, newVideoCallback(gen));
+            } else if (selectedRegionRid > 0) {
                 repo.getRegionFeed(selectedRegionRid, regionPage, 24, newVideoCallback(gen));
             } else {
                 repo.getHomeFeed(freshIdx, 24, newVideoCallback(gen));
@@ -1073,7 +1127,10 @@ public final class TabletMainActivity extends AppCompatActivity {
             return;
         }
         if (currentTab == R.id.rail_home) {
-            if (selectedRegionRid > 0) {
+            if (selectedRegionRid == -2) {
+                popularPage++;
+                repo.getPopular(popularPage, 24, newVideoAppendCallback(gen));
+            } else if (selectedRegionRid > 0) {
                 regionPage++;
                 repo.getRegionFeed(selectedRegionRid, regionPage, 24, newVideoAppendCallback(gen));
             } else {

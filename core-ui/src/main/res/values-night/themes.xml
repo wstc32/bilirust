@@ -60,4 +60,7 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
+    <!-- TV is always dark; define explicitly so night uiMode never
+         falls back to a partially-specified theme. -->
+    <style name="Theme.BiliRust.Tv" parent="@style/Theme.BiliRust.Tv" />
 </resources>

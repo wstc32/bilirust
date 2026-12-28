@@ -1657,19 +1657,42 @@ impl BiliClient {
     }
 
     /// Fetch logged-in user's watch history (archive videos).
+    /// Follows the cursor until `ps` items or the end: the old
+    /// single page (ps clamped to 30, often far fewer parseable)
+    /// made TV history look like only a handful of items.
     pub async fn get_history(&self, ps: i32) -> Result<Vec<VideoCard>, NetError> {
-        let url = format!(
-            "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
-            ps.clamp(5, 30)
-        );
-        let headers = self.build_authed_headers().await;
-        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
-        check_api_code(&json)?;
-        let list = json["data"]["list"]
-            .as_array()
-            .map(|arr| arr.iter().filter_map(parse_history_card).collect())
-            .unwrap_or_default();
-        Ok(list)
+        let want = ps.clamp(5, 500) as usize;
+        let mut out: Vec<VideoCard> = Vec::new();
+        let mut max = 0i64;
+        let mut view_at = 0i64;
+        loop {
+            let page_ps = (want - out.len()).min(30);
+            let mut url = format!(
+                "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
+                page_ps
+            );
+            if max > 0 {
+                url.push_str(&format!("&max={}&view_at={}", max, view_at));
+            }
+            let headers = self.build_authed_headers().await;
+            let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+            check_api_code(&json)?;
+            let list = json["data"]["list"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                break;
+            }
+            out.extend(list.iter().filter_map(parse_history_card));
+            let cursor = &json["data"]["cursor"];
+            let next_max = cursor["max"].as_i64().unwrap_or(0);
+            let next_view_at = cursor["view_at"].as_i64().unwrap_or(0);
+            if out.len() >= want || next_max <= 0 || next_max == max {
+                break;
+            }
+            max = next_max;
+            view_at = next_view_at;
+        }
+        out.truncate(want);
+        Ok(out)
     }
 
     /// Fetch logged-in user's watch-later list.
@@ -3195,14 +3218,13 @@ impl BiliClient {
                 ..Default::default()
             };
             self.set_session(session.clone()).await;
-            if let Ok(nav) = self.fetch_nav_profile().await {
-                if !nav.0.is_empty() {
-                    session.uname = nav.0;
+            // Full profile (level/coins/exp/dynamic/following/follower),
+            // not just name+face: a fresh QR session otherwise
+            // persists level=0 and zero stats (LV6 shown as LV0).
+            if let Ok(full) = self.refresh_profile().await {
+                if full.mid > 0 {
+                    session = full;
                 }
-                if !nav.1.is_empty() {
-                    session.face = nav.1;
-                }
-                self.set_session(session.clone()).await;
             }
             return Ok(QrPollResult {
                 code,
@@ -3276,10 +3298,14 @@ impl BiliClient {
             session.senior_member = d["is_senior_member"].as_bool().unwrap_or(false);
             let lvl = &d["level_info"];
             if let Some(cl) = lvl["current_level"].as_i64() {
-                session.level = cl as i32;
+                if cl > 0 {
+                    session.level = cl as i32;
+                }
             }
             if let Some(ce) = lvl["current_exp"].as_i64() {
-                session.current_exp = ce;
+                if ce > 0 {
+                    session.current_exp = ce;
+                }
             }
             session.next_exp = lvl["next_exp"]
                 .as_i64()
@@ -3326,15 +3352,50 @@ impl BiliClient {
 
         let mut headers = HeaderMap::new();
         headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_UA));
-        headers.insert(REFERER, HeaderValue::from_static("https://passport.bilibili.com/"));
+        headers.insert(
+            REFERER,
+            HeaderValue::from_static(
+                "https://account.bilibili.com/h5/account-h5/auth/scan-web",
+            ),
+        );
         if let Ok(hv) = HeaderValue::from_str(&session.cookie_header(false)) {
             headers.insert(COOKIE, hv);
         }
 
+        // Current H5 scan flow (account.bilibili.com scan-web) is three
+        // steps: qrcode/check marks the code as scanned by this account,
+        // qrcode/scene reads the login scene, then qrcode/confirm
+        // authorizes. Confirming an unscanned code returns -400
+        // (verified anonymously: check/scene/confirm on a fresh code).
+        let check_url = format!(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/check?qrcode_key={}",
+            urlencoding::encode(&qrcode_key)
+        );
+        let check_json: Value = self
+            .http
+            .get(&check_url)
+            .headers(headers.clone())
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&check_json)?;
+        let scene_url = format!(
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/scene?qrcode_key={}",
+            urlencoding::encode(&qrcode_key)
+        );
+        if let Ok(resp) = self.http.get(&scene_url).headers(headers.clone()).send().await {
+            let _ = resp.json::<Value>().await;
+        }
+
         let form = [
             ("qrcode_key", qrcode_key.as_str()),
+            ("transient", "false"),
+            ("env_key", ""),
+            ("verify_type", ""),
+            ("verify_code", ""),
+            ("verify_key", ""),
             ("csrf", session.bili_jct.as_str()),
-            ("source", "main-fe-header"),
         ];
         let json: Value = self
             .http

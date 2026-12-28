@@ -38,9 +38,13 @@ public final class SettingsCenterDialog {
         SettingsActivity.launch(ctx, onAccountChanged, true);
     }
 
+    /** Set while populating for TV so rows become remote-focusable. */
+    static volatile boolean tvRows;
+
     static void populateGroupInto(
             Context ctx, LinearLayout host, int group,
             UiPrefs prefs, BiliRepository repo, float d, Runnable onAccountChanged, boolean isTv) {
+        tvRows = isTv;
         populateGroup(ctx, host, group, prefs, repo, d, onAccountChanged, isTv);
     }
 
@@ -468,24 +472,31 @@ public final class SettingsCenterDialog {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight((int) (56 * d));
-        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+        row.setMinimumHeight((int) ((tvRows ? 68 : 56) * d));
+        row.setPadding((int) ((tvRows ? 18 : 0) * d), (int) (10 * d),
+                (int) ((tvRows ? 18 : 0) * d), (int) (10 * d));
+        if (tvRows) {
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextColor(ThemeHelper.textPrimary(ctx));
-        t.setTextSize(14f);
+        t.setTextColor(tvRows ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
+        t.setTextSize(tvRows ? 16f : 14f);
         TextView s = new TextView(ctx);
         s.setText(sub);
-        s.setTextColor(ThemeHelper.textSecondary(ctx));
-        s.setTextSize(12f);
+        s.setTextColor(tvRows ? 0xFF9AA0A6 : ThemeHelper.textSecondary(ctx));
+        s.setTextSize(tvRows ? 13f : 12f);
         textCol.addView(t);
         textCol.addView(s);
         row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         MaterialSwitch sw = new MaterialSwitch(ctx);
+        if (tvRows) sw.setFocusable(false);
         sw.setChecked(initial);
         sw.setContentDescription(title);
         sw.setOnCheckedChangeListener((b, checked) -> onChange.accept(checked));
@@ -500,19 +511,25 @@ public final class SettingsCenterDialog {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight((int) (56 * d));
-        row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
+        row.setMinimumHeight((int) ((tvRows ? 68 : 56) * d));
+        row.setPadding((int) ((tvRows ? 18 : 0) * d), (int) (10 * d),
+                (int) ((tvRows ? 18 : 0) * d), (int) (10 * d));
+        if (tvRows) {
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextColor(ThemeHelper.textPrimary(ctx));
-        t.setTextSize(14f);
+        t.setTextColor(tvRows ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
+        t.setTextSize(tvRows ? 16f : 14f);
         TextView s = new TextView(ctx);
         s.setText(sub);
-        s.setTextColor(ThemeHelper.textSecondary(ctx));
-        s.setTextSize(12f);
+        s.setTextColor(tvRows ? 0xFF9AA0A6 : ThemeHelper.textSecondary(ctx));
+        s.setTextSize(tvRows ? 13f : 12f);
         textCol.addView(t);
         textCol.addView(s);
         row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -525,7 +542,7 @@ public final class SettingsCenterDialog {
         badge.setPadding((int) (14 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
         IconHelper.compoundEnd(badge, R.drawable.ic_line_chevron_right,
                 ThemeHelper.textSecondary(ctx), 14);
-        badge.setFocusable(true);
+        badge.setFocusable(!tvRows);
         View.OnClickListener trigger = v -> click.onClick(badge);
         badge.setOnClickListener(trigger);
         row.setOnClickListener(trigger);

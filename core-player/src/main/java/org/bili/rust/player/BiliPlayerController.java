@@ -434,6 +434,7 @@ public final class BiliPlayerController {
                     : (prefs.getBoolean("cas_sharpen", true) ? -1 : 0);
             int tier;
             autoCalibrating = false;
+            autoModeActive = !(mode >= 0 && mode <= 4);
             if (isHdr10OrDv || mode == 0) {
                 tier = 0;
             } else if (mode >= 1 && mode <= 4) {
@@ -441,7 +442,10 @@ public final class BiliPlayerController {
             } else {
                 int calibrated = prefs.getInt("auto_tier_calibrated", 0);
                 if (calibrated >= 1 && calibrated <= 4) {
-                    tier = calibrated;
+                    // Re-clamp against today's GPU identification:
+                    // a tier calibrated when the renderer string was
+                    // missing must not exceed the weak-GPU ceiling.
+                    tier = Math.min(calibrated, Math.max(1, gpuCeilingTier()));
                 } else {
                     // First run: start safe at CAS, climb while playing.
                     tier = 1;
@@ -485,6 +489,14 @@ public final class BiliPlayerController {
             int[] disp = displaySize();
             int targetW = disp[0] > 0 ? disp[0] : 1920;
             int targetH = disp[1] > 0 ? disp[1] : 1080;
+            // Cap the GL upscale target at 1080p-class pixels: a
+            // 1920x1200 tablet panel does not need a 2.3Mpx FSR/NIS
+            // pass on a Mali-G57; the compositor scales the last
+            // step for free. This was the HD frame-drop source.
+            while ((long) targetW * targetH > 1920L * 1080L) {
+                targetW = Math.round(targetW * 0.92f);
+                targetH = Math.round(targetH * 0.92f);
+            }
             if (lastSourceH > lastSourceW) {
                 int tmp = targetW; targetW = targetH; targetH = tmp;
             }
@@ -563,7 +575,10 @@ public final class BiliPlayerController {
         if (id.matches(".*adreno \\(tm\\) [0-5][0-9]{2}.*")
                 || id.contains("adreno 5") || id.contains("adreno 6")
                 || id.contains("mali-g31") || id.contains("mali-g52")
-                || id.contains("mali-t") || id.contains("powervr")
+                || id.contains("mali-g51") || id.contains("mali-g57")
+                || id.contains("mali-g5") || id.contains("mali-t")
+                || id.contains("powervr") || id.contains("t616")
+                || id.contains("ums9230") || id.contains("ums")
                 || id.contains("helio g") || id.contains("unisoc")
                 || id.contains("amlogic") || id.contains("rockchip")) {
             return id.contains("adreno 6") ? 2 : 1;
@@ -601,8 +616,29 @@ public final class BiliPlayerController {
      * next tier only after stable playback with measured headroom;
      * never starts high and drops. Remembers the highest stable tier.
      */
+    private boolean autoModeActive;
+
     private void checkAutoTierClimb(boolean playing) {
-        if (!autoCalibrating || !playing || lastIsHdr) return;
+        if (!playing || lastIsHdr) return;
+        if (!autoCalibrating) {
+            // A tier calibrated once is not trusted forever: if real
+            // playback now strains (heavier stream, danmaku storm,
+            // thermal), demote one tier and remember the lower tier.
+            if (!autoModeActive || activeFilterTier <= 1) return;
+            long w = QualityFilterStats.windowMs();
+            int f = QualityFilterStats.frames();
+            if (w < 5000 || f < 120) return;
+            if (QualityFilterStats.slowRatio() > 0.22f
+                    || QualityFilterStats.loadRatio() > 1.32f) {
+                int demoted = activeFilterTier >= 3 ? 2 : 1;
+                setFilterTier(demoted);
+                finishCalibration(demoted);
+                QualityFilterStats.resetWindow();
+            } else if (w > 15000) {
+                QualityFilterStats.resetWindow();
+            }
+            return;
+        }
         // Upscale calibration only makes sense below display size.
         int[] disp = displaySize();
         if (disp[0] > 0 && lastSourceW >= disp[0] && lastSourceH >= disp[1]) return;
@@ -612,7 +648,7 @@ public final class BiliPlayerController {
         float slow = QualityFilterStats.slowRatio();
         float load = QualityFilterStats.loadRatio();
         int current = activeFilterTier;
-        if (slow > 0.35f || load > 1.45f) {
+        if (slow > 0.22f || load > 1.32f) {
             // Current tier already strains: settle one below (or CAS).
             int settle = Math.max(1, current == 2 ? 1 : current);
             if (current > 1 && settle < current) setFilterTier(settle);

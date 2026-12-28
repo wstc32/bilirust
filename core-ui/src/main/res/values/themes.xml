@@ -92,6 +92,22 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+        <item name="colorSecondaryContainer">#4A3A40</item>
+        <item name="colorOnSecondaryContainer">#F2DDE4</item>
+        <item name="colorTertiaryContainer">#3A3F4A</item>
+        <item name="colorOnTertiaryContainer">#DCE3F0</item>
+        <item name="colorErrorContainer">#5C1A1A</item>
+        <item name="colorOnErrorContainer">#F9DEDC</item>
+        <item name="colorOutlineVariant">#33363C</item>
+        <item name="tabStyle">@style/Widget.Bili.Tab</item>
+        <item name="sliderStyle">@style/Widget.Bili.Slider</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Bili.BottomSheet</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Bili.HeadlineSmall</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Bili.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Bili.TitleSmall</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Bili.BodySmall</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Bili.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.Bili.LabelSmall</item>
     </style>
 
     <style name="Theme.BiliRust.CinemaDialog" parent="ThemeOverlay.Material3.Dialog">

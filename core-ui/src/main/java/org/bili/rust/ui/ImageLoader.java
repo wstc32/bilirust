@@ -145,21 +145,27 @@ public final class ImageLoader {
     private ImageLoader() {}
 
     public static void load(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, false, 0, 0);
+        loadInternal(target, rawUrl, false, false, 0, 0, -1);
     }
 
     public static void loadCircle(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, true, false, 0, 0);
+        loadInternal(target, rawUrl, true, false, 0, 0, -1);
     }
 
     /** Official emote icons: no CDN suffix, small-image lane. */
     public static void loadEmote(ImageView target, String rawUrl) {
-        loadInternal(target, rawUrl, false, true, 0, 0);
+        loadInternal(target, rawUrl, false, true, 0, 0, -1);
     }
 
     /** Sized load: CDN tier matched to display size, not full HD. */
     public static void loadSized(ImageView target, String rawUrl, int widthPx, int heightPx) {
-        loadInternal(target, rawUrl, false, false, widthPx, heightPx);
+        loadInternal(target, rawUrl, false, false, widthPx, heightPx, -1);
+    }
+
+    /** Sized load with an explicit queue priority (TV first screen). */
+    public static void loadSized(ImageView target, String rawUrl, int widthPx,
+                                 int heightPx, int priority) {
+        loadInternal(target, rawUrl, false, false, widthPx, heightPx, priority);
     }
 
     /**
@@ -280,7 +286,8 @@ public final class ImageLoader {
     }
 
     private static void loadInternal(ImageView target, String rawUrl, boolean circle,
-                                     boolean emote, int wantW, int wantH) {
+                                     boolean emote, int wantW, int wantH,
+                                     int priorityOverride) {
         if (target == null) return;
         if (circle) {
             // Placeholder and loaded avatar share bounds/crop exactly:
@@ -348,7 +355,8 @@ public final class ImageLoader {
         }
 
         boolean small = circle || emote;
-        int priority = small ? ImageLoadLogic.PRIORITY_SMALL_VISIBLE
+        int priority = priorityOverride >= 0 ? priorityOverride
+                : small ? ImageLoadLogic.PRIORITY_SMALL_VISIBLE
                 : ImageLoadLogic.visiblePriority(fastScrolling);
         final String fetchUrl = url;
         final int decodeMax = maxDim;
@@ -478,6 +486,7 @@ public final class ImageLoader {
             if (f != null) f.delete();
         }
         bytes = fetchBytes(urlStr, maxBytes);
+        if (bytes == null) bytes = fetchBytes(urlStr, maxBytes);
         if (bytes == null) return null;
         networkFetches.incrementAndGet();
         networkBytes.addAndGet(bytes.length);

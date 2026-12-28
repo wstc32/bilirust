@@ -32,12 +32,13 @@ public final class CompactLayoutLogicTest {
         assertTrue(CompactLayoutLogic.autoColumns(1280f) >= 4);
     }
     @Test public void sidebarGraduatedAndContentMonotonic() {
-        assertEquals(200f, CompactLayoutLogic.sidebarWidthDp(1280f), 0.01f);
-        assertEquals(200f, CompactLayoutLogic.sidebarWidthDp(680f), 0.01f);
-        assertEquals(64f, CompactLayoutLogic.sidebarWidthDp(500f), 0.01f);
-        assertEquals(64f, CompactLayoutLogic.sidebarWidthDp(360f), 0.01f);
+        // HD rail = Go bottom bar vertical: 84dp, never 200dp.
+        assertEquals(84f, CompactLayoutLogic.sidebarWidthDp(1280f), 0.01f);
+        assertEquals(84f, CompactLayoutLogic.sidebarWidthDp(680f), 0.01f);
+        assertEquals(72f, CompactLayoutLogic.sidebarWidthDp(500f), 0.01f);
+        assertEquals(72f, CompactLayoutLogic.sidebarWidthDp(360f), 0.01f);
         assertTrue(CompactLayoutLogic.sidebarCollapsed(500f));
-        assertFalse(CompactLayoutLogic.sidebarCollapsed(800f));
+        assertTrue(CompactLayoutLogic.sidebarCollapsed(800f));
         // Widening the window never shrinks the content area.
         float prev = 0f;
         for (float w = 320f; w <= 1400f; w += 20f) {
@@ -46,7 +47,12 @@ public final class CompactLayoutLogicTest {
             prev = content;
         }
         // Folded (500dp, rail) still fits 2 auto columns.
-        assertEquals(2, CompactLayoutLogic.autoColumns(500f - 64f));
+        assertEquals(2, CompactLayoutLogic.autoColumns(500f - 72f));
+        // HD dynamic: multi-column, cards never stretched full-width.
+        assertEquals(2, CompactLayoutLogic.dynamicColumns(516f));
+        assertEquals(3, CompactLayoutLogic.dynamicColumns(876f));
+        assertEquals(4, CompactLayoutLogic.dynamicColumns(1280f));
+        assertEquals(1, CompactLayoutLogic.dynamicColumns(400f));
     }
     @Test public void titleScalesWithCardWidth() {
         assertEquals(17.5f, CompactLayoutLogic.titleTextSp(360f), 0.01f);

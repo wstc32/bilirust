@@ -1248,8 +1248,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
             @Override
             public void onSuccess(BiliModels.UnreadCount data) {
                 if (isFinishing() || isDestroyed()) return;
-                if (data != null && data.total > 0) {
-                    String badge = data.total > 99 ? "99+" : String.valueOf(data.total);
+                long shown = data != null ? org.bili.rust.ui.UnreadBadgeLogic.displayCount(
+                        PhoneMainActivity.this, s.mid, data.total) : 0;
+                if (shown > 0) {
+                    String badge = org.bili.rust.ui.UnreadBadgeLogic.badgeText(shown);
                     if (bellBadge instanceof TextView) {
                         ((TextView) bellBadge).setText(badge);
                         bellBadge.setVisibility(View.VISIBLE);

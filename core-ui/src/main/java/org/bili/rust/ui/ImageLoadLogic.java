@@ -12,7 +12,11 @@ public final class ImageLoadLogic {
     private ImageLoadLogic() {}
 
     // Queue priorities (lower runs first) within the main pool.
+    /** First-screen visible (TV hero + first row): loads before all else. */
+    public static final int PRIORITY_FIRST_SCREEN = 0;
     public static final int PRIORITY_VISIBLE = 1;
+    /** Below-fold rows on TV home: after the first screen paints. */
+    public static final int PRIORITY_BELOW_FOLD = 2;
     public static final int PRIORITY_FAST_SCROLL = 2;
     public static final int PRIORITY_PREFETCH = 3;
     // Within the reserved small-image pool.

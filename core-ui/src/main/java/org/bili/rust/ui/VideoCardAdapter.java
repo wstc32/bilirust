@@ -77,6 +77,9 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
         return base / columns;
     }
     private OnVideoFocusListener focusListener;
+    private int imagePriority = ImageLoadLogic.PRIORITY_VISIBLE;
+    /** TV home: first row = FIRST_SCREEN, below-fold rows lower. */
+    public void setImagePriority(int priority) { this.imagePriority = priority; }
     private OnVideoLongClickListener longClickListener;
 
     public VideoCardAdapter(OnVideoClickListener listener, CardStyle style) {
@@ -307,7 +310,12 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
                 }
             }
         } else {
-            ImageLoader.load(h.cover, card.pic);
+            // TV: sized to the card (was unsized -> 1024px tier for a
+            // 270dp card, starving the first screen) + row priority.
+            float density = h.itemView.getResources().getDisplayMetrics().density;
+            int coverPx = Math.round(cardDp * density);
+            ImageLoader.loadSized(h.cover, card.pic, coverPx,
+                    Math.round(coverPx * 9f / 16f), imagePriority);
         }
 
         h.itemView.setOnClickListener(v -> {

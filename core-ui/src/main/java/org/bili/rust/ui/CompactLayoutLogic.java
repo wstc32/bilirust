@@ -64,19 +64,28 @@ public final class CompactLayoutLogic {
         return Math.max(2, Math.min(max, Math.max(2, aim)));
     }
 
-    /** HD sidebar width. Narrow windows get a 64dp icon rail; wide
-     *  windows the full 200dp; in between the sidebar grows with the
-     *  window while the content area is held at ~480dp (two ~240dp
-     *  cards), so widening never shrinks the content area. */
+    /** HD left rail: the Go bottom bar rotated vertical -- icon over
+     *  label (首页/动态/直播/我的) in an 84dp rail at every tablet
+     *  width, 72dp in narrow split windows. The old 200dp sidebar
+     *  ate a fifth of the screen and duplicated the mine page. */
     public static float sidebarWidthDp(float screenWidthDp) {
-        if (screenWidthDp >= 680f) return 200f;
-        if (screenWidthDp <= 544f) return 64f;
-        return screenWidthDp - 480f;
+        return screenWidthDp >= 600f ? 84f : 72f;
     }
 
-    /** Labels only fit once the sidebar is reasonably wide. */
+    /** Secondary sidebar rows are icon-only in the narrow rail;
+     *  account name / section labels live in the mine page. */
     public static boolean sidebarCollapsed(float screenWidthDp) {
-        return sidebarWidthDp(screenWidthDp) < 150f;
+        return true;
+    }
+
+    /** HD dynamic feed columns (YouTube-tablet style): cards stay
+     *  ~260-300dp instead of one Go card stretched across the
+     *  tablet. Header strip always spans the full row. */
+    public static int dynamicColumns(float contentWidthDp) {
+        if (contentWidthDp >= 1180f) return 4;
+        if (contentWidthDp >= 820f) return 3;
+        if (contentWidthDp >= 500f) return 2;
+        return 1;
     }
 
     /** Scale factor for icons/text in a crowded row: 1.0 at >=400dp

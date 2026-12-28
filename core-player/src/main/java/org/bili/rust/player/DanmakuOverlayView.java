@@ -34,7 +34,10 @@ import java.util.Set;
 public final class DanmakuOverlayView extends View {
     private static final int BASE_SCROLL_DURATION_MS = 8200;
     private static final int FIXED_DURATION_MS = 4000;
-    private static final int MAX_TRACKS = 14;
+    private static final int MAX_TRACKS = 10;
+    // Hard cap on simultaneously drawn items: dense rooms on weak
+    // tablet GPUs (Mali-G57) must not turn into a text-raster storm.
+    private static final int MAX_DRAWN = 72;
 
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -46,6 +49,8 @@ public final class DanmakuOverlayView extends View {
     private List<BiliModels.DanmakuItem> items = Collections.emptyList();
     private final Set<Long> selfSentIds = new HashSet<>();
     private final LongSparseArray<Integer> assignedTracks = new LongSparseArray<>();
+    private final LongSparseArray<Float> measureCache = new LongSparseArray<>();
+    private float measureCacheSize = -1f;
     private final float[] scrollTrackLastRight = new float[MAX_TRACKS];
     private final boolean[] topTrackUsed = new boolean[MAX_TRACKS];
     private final boolean[] bottomTrackUsed = new boolean[MAX_TRACKS];
@@ -369,7 +374,10 @@ public final class DanmakuOverlayView extends View {
 
         long curPosMs = getInterpolatedPositionMs();
         float sp = getResources().getDisplayMetrics().scaledDensity;
-        float adaptiveBase = Math.min(26f * sp, Math.max(10f * sp, height * 0.046f)) * textScale;
+        // ~3.8% of video height, capped at 20sp: the old 4.6%/26sp
+        // made HD danmaku oversized (52px on the 1200p tablet) and
+        // every glyph raster cost scales with area.
+        float adaptiveBase = Math.min(20f * sp, Math.max(11f * sp, height * 0.038f)) * textScale;
         if (Math.abs(textPaint.getTextSize() - adaptiveBase) > 0.5f) {
             textPaint.setTextSize(adaptiveBase);
             strokePaint.setTextSize(adaptiveBase);
@@ -403,7 +411,9 @@ public final class DanmakuOverlayView extends View {
             layerSave = canvas.saveLayer(0, 0, width, height, null);
         }
         int startIdx = findFirstIndex(items, windowStart);
+        int drawn = 0;
         for (int i = startIdx; i < items.size(); i++) {
+            if (drawn >= MAX_DRAWN) break;
             BiliModels.DanmakuItem d = items.get(i);
             if (d.progressMs < windowStart) continue;
             if (d.progressMs > windowEnd) break;
@@ -411,15 +421,34 @@ public final class DanmakuOverlayView extends View {
             long elapsed = curPosMs - d.progressMs;
             if (elapsed < 0) continue;
 
+            long key = d.id != 0 ? d.id : (((long) d.progressMs << 20) ^ i);
             String text = d.content != null ? d.content : "";
             int rgb = d.color & 0xFFFFFF;
             textPaint.setColor((danmakuAlpha << 24) | (rgb == 0 ? 0xFFFFFF : rgb));
 
-            float mainW = textPaint.measureText(text);
+            // Per-item fontsize (18/25/36) relative to the 25 base,
+            // clamped; paint size only changes when it must.
+            float itemSize = adaptiveBase * Math.max(0.72f, Math.min(1.44f,
+                    (d.fontsize > 0 ? d.fontsize : 25) / 25f));
+            if (Math.abs(textPaint.getTextSize() - itemSize) > 0.5f) {
+                textPaint.setTextSize(itemSize);
+                strokePaint.setTextSize(itemSize);
+                strokePaint.setStrokeWidth(Math.max(1.6f, itemSize * 0.10f));
+                badgeTextPaint.setTextSize(itemSize * 0.68f);
+            }
+            long measureKey = key ^ ((long) Math.round(itemSize * 2f) << 48);
+            Float cachedW = measureCache.get(measureKey);
+            float mainW;
+            if (cachedW != null) {
+                mainW = cachedW;
+            } else {
+                mainW = textPaint.measureText(text);
+                if (measureCache.size() > 600) measureCache.clear();
+                measureCache.put(measureKey, mainW);
+            }
             String badge = (!liveMode && d.repeatCount > 1) ? ("×" + d.repeatCount) : null;
             float badgeW = badge != null ? (badgeTextPaint.measureText(badge) + textPaint.getTextSize() * 0.7f) : 0f;
             float totalW = mainW + (badge != null ? badgeW + 8f : 0f);
-            long key = d.id != 0 ? d.id : (((long) d.progressMs << 20) ^ i);
             boolean isSelf = selfSentIds.contains(d.id);
 
             if (d.mode == 5) {
@@ -429,7 +458,7 @@ public final class DanmakuOverlayView extends View {
                 topTrackUsed[track] = true;
                 float x = (width - totalW) * 0.5f;
                 float y = lineHeight * (track + 1);
-                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
+                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf); drawn++;
             } else if (d.mode == 4) {
                 if (elapsed > FIXED_DURATION_MS) continue;
                 int track = pickFixedTrack(key, bottomTrackUsed, maxRows);
@@ -437,7 +466,7 @@ public final class DanmakuOverlayView extends View {
                 bottomTrackUsed[track] = true;
                 float x = (width - totalW) * 0.5f;
                 float y = safeBottomY - lineHeight * track;
-                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
+                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf); drawn++;
             } else if (d.mode == 6) {
                 float progress = elapsed / (float) scrollDur;
                 if (progress > 1.0f) continue;
@@ -445,7 +474,7 @@ public final class DanmakuOverlayView extends View {
                 int track = pickScrollTrack(key, x, minGap, maxRows);
                 if (track < 0) continue;
                 float y = lineHeight * (track + 1);
-                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
+                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf); drawn++;
             } else {
                 float progress = elapsed / (float) scrollDur;
                 if (progress > 1.0f) continue;
@@ -465,7 +494,7 @@ public final class DanmakuOverlayView extends View {
                     scrollTrackLastRight[track] = rightEdge;
                 }
                 float y = lineHeight * (track + 1);
-                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf);
+                drawRichDanmaku(canvas, text, badge, x, y, mainW, badgeW, isSelf); drawn++;
             }
         }
 

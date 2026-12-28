@@ -119,29 +119,50 @@ public final class SettingsActivity extends AppCompatActivity {
         Runnable notifyChanged = () -> {
             if (pendingOnChanged != null) pendingOnChanged.run();
         };
+        // Nav is built once and updated in place: rebuilding it on
+        // every selection destroyed the focused view on TV.
+        final java.util.List<TextView> navItems = new java.util.ArrayList<>();
         Runnable[] renderRef = new Runnable[1];
         renderRef[0] = () -> {
-            navContainer.removeAllViews();
-            for (int i = 0; i < groups.length; i++) {
-                if (isTv && i == 0) continue;
-                final int idx = i;
-                boolean sel = (idx == activeGroup[0]);
-                com.google.android.material.chip.Chip tab =
-                        M3Chips.chip(this, groups[i], sel);
-                tab.setFocusable(true);
-                LinearLayout.LayoutParams lp = wide
-                        ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (wide) lp.bottomMargin = (int) (8 * d);
-                else lp.setMarginEnd((int) (8 * d));
-                tab.setOnClickListener(v -> {
-                    activeGroup[0] = idx;
-                    renderRef[0].run();
-                });
-                navContainer.addView(tab, lp);
+            for (int i = 0; i < navItems.size(); i++) {
+                TextView item = navItems.get(i);
+                int idx = (Integer) item.getTag();
+                boolean sel = idx == activeGroup[0];
+                item.setSelected(sel);
+                item.setTextColor(sel ? 0xFFFB7299
+                        : (isTv ? 0xFFE7E9EB : ThemeHelper.textPrimary(this)));
+                item.setTypeface(null, sel
+                        ? android.graphics.Typeface.BOLD
+                        : android.graphics.Typeface.NORMAL);
             }
             SettingsCenterDialog.populateGroupInto(this, detailCard, activeGroup[0], prefs, repo, d, notifyChanged, isTv);
         };
+        for (int i = 0; i < groups.length; i++) {
+            if (isTv && i == 0) continue; // no touch-gesture group on TV
+            final int idx = i;
+            TextView tab = new TextView(this);
+            tab.setText(groups[i]);
+            tab.setTag(idx);
+            tab.setTextSize(isTv ? 16f : 14f);
+            tab.setGravity(Gravity.CENTER_VERTICAL);
+            tab.setMinHeight((int) ((isTv ? 56 : 44) * d));
+            tab.setPadding((int) (18 * d), (int) (10 * d), (int) (18 * d), (int) (10 * d));
+            tab.setFocusable(true);
+            tab.setClickable(true);
+            tab.setBackgroundResource(isTv
+                    ? R.drawable.bg_tv_pill_focus : R.drawable.bg_ghost_pill);
+            LinearLayout.LayoutParams lp = wide
+                    ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (wide) lp.bottomMargin = (int) (8 * d);
+            else lp.setMarginEnd((int) (8 * d));
+            tab.setOnClickListener(v -> {
+                activeGroup[0] = idx;
+                renderRef[0].run();
+            });
+            navItems.add(tab);
+            navContainer.addView(tab, lp);
+        }
 
         if (wide) {
             LinearLayout split = new LinearLayout(this);
@@ -170,6 +191,16 @@ public final class SettingsActivity extends AppCompatActivity {
 
         renderRef[0].run();
         setContentView(root);
+        if (isTv && !navItems.isEmpty()) {
+            // Deterministic initial focus on the active group; RIGHT
+            // moves into the detail rows, LEFT returns to the rail.
+            for (TextView item : navItems) {
+                if ((Integer) item.getTag() == activeGroup[0]) {
+                    item.post(item::requestFocus);
+                    break;
+                }
+            }
+        }
     }
 
     @Override
