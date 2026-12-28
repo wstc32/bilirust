@@ -93,6 +93,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 .withEndAction(() -> osdTop.setVisibility(View.GONE)).start();
         if (osdBottomChin != null) osdBottomChin.animate().alpha(0f).setDuration(300)
                 .withEndAction(() -> osdBottomChin.setVisibility(View.GONE)).start();
+        // Heatmap + mini progress hide together with the OSD, never linger.
+        if (heatmapView != null) heatmapView.animate().alpha(0f).setDuration(300)
+                .withEndAction(() -> heatmapView.setVisibility(View.GONE)).start();
+        if (miniProgressBar != null) miniProgressBar.animate().alpha(0f).setDuration(300)
+                .withEndAction(() -> miniProgressBar.setVisibility(View.GONE)).start();
     };
 
     private final Runnable castPollLoop = new Runnable() {
@@ -272,8 +277,15 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void showOsdBriefly() {
         handler.removeCallbacks(hideOsdRunnable);
         if (heatmapView != null) {
+            heatmapView.animate().cancel();
+            heatmapView.setAlpha(1f);
             heatmapView.setVisibility(prefs != null && prefs.isHeatmapEnabled()
                     && liveRoomId <= 0 ? View.VISIBLE : View.GONE);
+        }
+        if (miniProgressBar != null) {
+            miniProgressBar.animate().cancel();
+            miniProgressBar.setAlpha(1f);
+            miniProgressBar.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
         }
         if (osdTop != null) {
             osdTop.animate().cancel();
@@ -1069,6 +1081,14 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (osdTop != null) {
             osdTop.animate().cancel();
             osdTop.setVisibility(View.GONE);
+        }
+        if (heatmapView != null) {
+            heatmapView.animate().cancel();
+            heatmapView.setVisibility(View.GONE);
+        }
+        if (miniProgressBar != null) {
+            miniProgressBar.animate().cancel();
+            miniProgressBar.setVisibility(View.GONE);
         }
     }
 

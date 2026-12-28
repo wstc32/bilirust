@@ -78,7 +78,7 @@ public final class SettingsCenterDialog {
         header.setPadding((int) (18 * d), (int) (14 * d), (int) (14 * d), (int) (12 * d));
         TextView title = new TextView(ctx);
         title.setText("设置");
-        title.setTextColor(ThemeHelper.textPrimary(ctx));
+        title.setTextColor(isTv ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
         title.setTextSize(17f);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -489,7 +489,7 @@ public final class SettingsCenterDialog {
         t.setTextSize(tvRows ? 16f : 14f);
         TextView s = new TextView(ctx);
         s.setText(sub);
-        s.setTextColor(tvRows ? 0xFF9AA0A6 : ThemeHelper.textSecondary(ctx));
+        s.setTextColor(tvRows ? 0xFFB8BDC4 : ThemeHelper.textSecondary(ctx));
         s.setTextSize(tvRows ? 13f : 12f);
         textCol.addView(t);
         textCol.addView(s);
@@ -528,7 +528,7 @@ public final class SettingsCenterDialog {
         t.setTextSize(tvRows ? 16f : 14f);
         TextView s = new TextView(ctx);
         s.setText(sub);
-        s.setTextColor(tvRows ? 0xFF9AA0A6 : ThemeHelper.textSecondary(ctx));
+        s.setTextColor(tvRows ? 0xFFB8BDC4 : ThemeHelper.textSecondary(ctx));
         s.setTextSize(tvRows ? 13f : 12f);
         textCol.addView(t);
         textCol.addView(s);
@@ -536,12 +536,12 @@ public final class SettingsCenterDialog {
 
         TextView badge = new TextView(ctx);
         badge.setText(value);
-        badge.setTextColor(ThemeHelper.textPrimary(ctx));
+        badge.setTextColor(tvRows ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
         badge.setTextSize(12.5f);
         badge.setBackgroundResource(R.drawable.bg_ghost_pill);
         badge.setPadding((int) (14 * d), (int) (8 * d), (int) (10 * d), (int) (8 * d));
         IconHelper.compoundEnd(badge, R.drawable.ic_line_chevron_right,
-                ThemeHelper.textSecondary(ctx), 14);
+                tvRows ? 0xFFD4D4D8 : ThemeHelper.textSecondary(ctx), 14);
         badge.setFocusable(!tvRows);
         View.OnClickListener trigger = v -> click.onClick(badge);
         badge.setOnClickListener(trigger);
@@ -558,11 +558,11 @@ public final class SettingsCenterDialog {
         row.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
         TextView t = new TextView(ctx);
         t.setText(title);
-        t.setTextColor(ThemeHelper.textPrimary(ctx));
+        t.setTextColor(tvRows ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
         t.setTextSize(13.5f);
         TextView v = new TextView(ctx);
         v.setText(val);
-        v.setTextColor(ThemeHelper.textSecondary(ctx));
+        v.setTextColor(tvRows ? 0xFFB8BDC4 : ThemeHelper.textSecondary(ctx));
         v.setTextSize(11.5f);
         row.addView(t);
         row.addView(v);
