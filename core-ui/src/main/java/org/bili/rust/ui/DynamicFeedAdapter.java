@@ -195,6 +195,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         Context ctx = holder.itemView.getContext();
         lastContext = ctx;
         LinearLayout root = (LinearLayout) holder.itemView;
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
         root.removeAllViews();
         if (position == 0) {
             buildHeader(ctx, root);
@@ -378,9 +380,13 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     private View buildUpRow(Context ctx, List<BiliModels.DynamicUp> ups) {
         HorizontalScrollView hsv = new HorizontalScrollView(ctx);
+        hsv.setClipChildren(false);
+        hsv.setClipToPadding(false);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         for (BiliModels.DynamicUp up : ups) row.addView(buildUpCell(ctx, up));
         hsv.addView(row);
         return hsv;
@@ -391,9 +397,11 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout cell = new LinearLayout(ctx);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER_HORIZONTAL);
-        cell.setPadding(dp(ctx, 5), dp(ctx, 6), dp(ctx, 5), dp(ctx, 4));
+        cell.setClipChildren(false);
+        cell.setClipToPadding(false);
+        cell.setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 4));
         cell.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(ctx, 66), ViewGroup.LayoutParams.WRAP_CONTENT));
+                dp(ctx, 68), ViewGroup.LayoutParams.WRAP_CONTENT));
         cell.addView(buildAvatar(ctx, up.face, up.pendant, up.officialType, 50, isLive, up.hasUpdate));
         if (isLive) {
             LiveBadgeView badge = new LiveBadgeView(ctx, 10f);
@@ -473,11 +481,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         if (pendant != null && !pendant.isEmpty()) {
             ImageView frame = new ImageView(ctx);
             frame.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            frame.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            FrameLayout.LayoutParams frameLp = new FrameLayout.LayoutParams(
+                    dp(ctx, sizeDp + 18), dp(ctx, sizeDp + 18));
+            frameLp.gravity = Gravity.CENTER;
+            frame.setLayoutParams(frameLp);
             ImageLoader.load(frame, pendant);
-            frame.setElevation(dp(ctx, 2));
+            frame.setElevation(dp(ctx, 4));
             wrap.addView(frame);
+            frame.bringToFront();
         }
         if (officialType >= 0) {
             ImageView badge = IconHelper.iconView(ctx, R.drawable.ic_line_bolt, 0xFFFFFFFF, 10);
@@ -512,6 +523,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         row.addView(buildAvatar(ctx, item.authorFace, item.authorPendant,
                 item.authorOfficialType, embedded ? 30 : 40, false, false));
 
@@ -537,12 +550,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
         if (!embedded && item.decorationUrl != null && !item.decorationUrl.isEmpty()) {
             ImageView decor = new ImageView(ctx);
-            decor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            decor.setScaleType(ImageView.ScaleType.FIT_END);
             LinearLayout.LayoutParams decorLp =
-                    new LinearLayout.LayoutParams(dp(ctx, 64), dp(ctx, 30));
+                    new LinearLayout.LayoutParams(dp(ctx, 84), dp(ctx, 38));
             decorLp.setMarginStart(dp(ctx, 6));
             decor.setLayoutParams(decorLp);
-            decor.setElevation(dp(ctx, 3));
+            decor.setElevation(dp(ctx, 4));
             ImageLoader.load(decor, item.decorationUrl);
             row.setClipChildren(false);
             row.setClipToPadding(false);
@@ -565,6 +578,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                     secondary(ctx), 24, 8, "更多操作");
             menu.setOnClickListener(v -> showMenuSheet(ctx, item));
             row.addView(menu);
+        }
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child instanceof ImageView && child.getElevation() >= dp(ctx, 4)) {
+                child.bringToFront();
+            }
         }
         if (authorListener != null && item.authorMid > 0) {
             row.setClickable(true);

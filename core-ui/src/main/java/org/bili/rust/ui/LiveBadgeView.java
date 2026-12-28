@@ -27,17 +27,20 @@ public final class LiveBadgeView extends LinearLayout {
         bg.setColor(ThemeHelper.brandPink(ctx));
         bg.setCornerRadius(IconHelper.dp(ctx, 999));
         setBackground(bg);
-        setPadding(IconHelper.dp(ctx, 8), IconHelper.dp(ctx, 4),
-                IconHelper.dp(ctx, 9), IconHelper.dp(ctx, 4));
+        int padH = IconHelper.dp(ctx, Math.max(6f, textSp * 0.6f));
+        setPadding(padH, IconHelper.dp(ctx, 4), padH, IconHelper.dp(ctx, 4));
         bars = new Bars(ctx);
-        addView(bars, new LayoutParams(IconHelper.dp(ctx, 13), IconHelper.dp(ctx, 11)));
+        addView(bars, new LayoutParams(IconHelper.dp(ctx, Math.max(10f, textSp * 1.1f)), IconHelper.dp(ctx, 11)));
         TextView label = new TextView(ctx);
         label.setText("直播中");
         label.setTextSize(textSp);
         label.setTextColor(0xFFFFFFFF);
         label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        label.setSingleLine(true);
+        label.setMaxLines(1);
+        label.setIncludeFontPadding(false);
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(IconHelper.dp(ctx, 4));
+        lp.setMarginStart(IconHelper.dp(ctx, 3));
         addView(label, lp);
         setContentDescription("直播中");
     }
