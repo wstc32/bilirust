@@ -27,6 +27,7 @@ public final class BiliRepository {
     private static final String KEY_INCOGNITO = "incognito";
     private static final String KEY_SPONSOR_BLOCK = "sponsor_block";
     private static final String KEY_DANMAKU_ENABLED = "danmaku_enabled";
+    private static final String KEY_ROAMING_CONFIG = "roaming_config_json";
 
     private static volatile BiliRepository instance;
     private final ExecutorService executor = createIdleTimeoutPool();
@@ -62,8 +63,10 @@ public final class BiliRepository {
     private void restoreState() {
         final String saved = prefs.getString(KEY_SESSION, "");
         final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
+        final String roamingJson = prefs.getString(KEY_ROAMING_CONFIG, "");
         final boolean hasSession = saved != null && !saved.isEmpty();
-        if (!hasSession && !incognito) {
+        final boolean hasRoaming = roamingJson != null && !roamingJson.isEmpty();
+        if (!hasSession && !incognito && !hasRoaming) {
             return;
         }
         final long capturedSessionEpoch = sessionEpoch.get();
@@ -77,9 +80,27 @@ public final class BiliRepository {
                     if (incognito && incognitoEpoch.get() == capturedIncognitoEpoch) {
                         BiliNative.nativeSetIncognito(true);
                     }
+                    if (hasRoaming) {
+                        BiliNative.nativeSetRoamingConfig(roamingJson);
+                    }
                 }
             } catch (Throwable ignored) {
             }
+        });
+    }
+
+    public String getRoamingConfigJson() {
+        return prefs.getString(KEY_ROAMING_CONFIG, "");
+    }
+
+    public void setRoamingConfig(String configJson) {
+        final String safe = configJson != null ? configJson : "";
+        prefs.edit().putString(KEY_ROAMING_CONFIG, safe).apply();
+        if (safe.isEmpty()) return;
+        executor.execute(() -> {
+            try {
+                BiliNative.nativeSetRoamingConfig(safe);
+            } catch (Throwable ignored) {}
         });
     }
 
@@ -251,6 +272,11 @@ public final class BiliRepository {
 
     public void getPlayUrl(String bvid, long cid, int qn, Callback<BiliModels.PlayStreamInfo> cb) {
         runAsync(() -> parsePlayStream((JSONObject) unwrapData(BiliNative.nativeGetPlayUrl(bvid, cid, qn))), cb);
+    }
+
+    public void getPgcPlayUrl(String bvid, long cid, long epId, long seasonId, int qn, Callback<BiliModels.PlayStreamInfo> cb) {
+        runAsync(() -> parsePlayStream((JSONObject) unwrapData(
+                BiliNative.nativeGetPgcPlayUrl(bvid != null ? bvid : "", cid, epId, seasonId, qn))), cb);
     }
 
     public void getPlayUrlMp4(String bvid, long cid, int qn, Callback<String> cb) {

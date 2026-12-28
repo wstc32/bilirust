@@ -1938,6 +1938,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
         if (card.startMs > 0) i.putExtra("pos_ms", card.startMs);
+        if (card.seasonId > 0) i.putExtra("season_id", card.seasonId);
+        if (card.epId > 0) i.putExtra("ep_id", card.epId);
         org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 

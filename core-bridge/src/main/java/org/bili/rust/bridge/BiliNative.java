@@ -27,6 +27,8 @@ public final class BiliNative {
     public static native String nativeGetRelatedVideos(String bvid);
     public static native String nativeGetPlayUrl(String bvid, long cid, int qn);
     public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
+    public static native String nativeSetRoamingConfig(String configJson);
+    public static native String nativeGetPgcPlayUrl(String bvid, long cid, long epId, long seasonId, int qn);
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
     public static native String nativeGetDmMask(String bvid, long cid);
     public static native String nativeGetDmMaskSegment(String maskUrl, long segmentIndex);

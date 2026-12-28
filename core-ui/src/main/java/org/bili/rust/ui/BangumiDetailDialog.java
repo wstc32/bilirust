@@ -69,6 +69,8 @@ public final class BangumiDetailDialog {
                         dialog.dismiss();
                         BiliModels.VideoCard c = new BiliModels.VideoCard();
                         c.bvid = ep.bvid; c.cid = ep.cid;
+                        c.seasonId = d.seasonId > 0 ? d.seasonId : item.seasonId;
+                        c.epId = ep.epId;
                         c.title = d.title + " 第" + ep.title + "集 " + ep.longTitle;
                         c.pic = d.cover.isEmpty() ? item.cover : d.cover;
                         if (onPlay != null) onPlay.play(c);

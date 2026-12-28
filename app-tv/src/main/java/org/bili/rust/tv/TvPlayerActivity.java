@@ -61,7 +61,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private Runnable sleepRunnable;
     private BiliModels.PlayStreamInfo lastStream;
     private List<BiliModels.VideoPage> videoPages;
-    private TextView btnTvPages, btnTvLike, btnTvFav, btnTvFollow, btnTvRelated, btnTvComments, btnTvSleep;
+    private long currentSeasonId = 0L;
+    private long currentEpId = 0L;
+    private String pgcSeasonTitle = "";
+    private List<BiliModels.BangumiEpisode> pgcEpisodes;
+    private int currentPgcIndex = -1;
+    private TextView btnTvPages, btnTvPrevEp, btnTvNextEp, btnTvLike, btnTvFav, btnTvFollow, btnTvRelated, btnTvComments, btnTvSleep;
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
     private volatile boolean pollingCast = true;
@@ -161,6 +166,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         int targetQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
         int targetLiveQn = prefs.getLiveQn();
+        long targetSeasonId = intent.getLongExtra("season_id", 0L);
+        long targetEpId = intent.getLongExtra("ep_id", 0L);
         earlyGen = loadGen + 1;
         earlySeekMs = initPos > 0 ? initPos : (!targetBvid.isEmpty() ? prefs.getVideoProgress(targetBvid) : 0L);
         earlyPlayStream = null;
@@ -203,7 +210,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             });
             if (targetCid > 0) {
                 earlyPlayUrlCid = targetCid;
-                repo.getPlayUrl(targetBvid, targetCid, targetQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
+                BiliRepository.Callback<BiliModels.PlayStreamInfo> earlyCb = new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
                     @Override public void onSuccess(BiliModels.PlayStreamInfo stream) {
                         if (isFinishing() || isDestroyed() || gen != earlyGen) return;
                         if (playerReady && gen == loadGen && controller != null) {
@@ -215,7 +222,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     @Override public void onError(String message) {
                         earlyPlayUrlCid = 0L;
                     }
-                });
+                };
+                if (targetSeasonId > 0 || targetEpId > 0) {
+                    repo.getPgcPlayUrl(targetBvid, targetCid, targetEpId, targetSeasonId, targetQn, earlyCb);
+                } else {
+                    repo.getPlayUrl(targetBvid, targetCid, targetQn, earlyCb);
+                }
             }
         }
     }
@@ -280,6 +292,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
             android.widget.LinearLayout chinRow = (android.widget.LinearLayout) btnTvJump.getParent();
             btnTvPages = addChinPill(chinRow, "选集", v -> showEpisodeSelector());
             btnTvPages.setVisibility(View.GONE);
+            btnTvPrevEp = addChinPill(chinRow, "上一集", v -> playPrevEpisode());
+            btnTvPrevEp.setVisibility(View.GONE);
+            btnTvNextEp = addChinPill(chinRow, "下一集", v -> playNextEpisode());
+            btnTvNextEp.setVisibility(View.GONE);
             btnTvLike = addChinPill(chinRow, "赞/三连", v -> triggerTvLike());
             btnTvLike.setOnLongClickListener(v -> {
                 triggerTvTriple(v);
@@ -370,6 +386,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 }
                 if (miniProgressBar != null && durationMs > 0) {
                     miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
+                }
+            }
+            @Override
+            public void onPlaybackEnded() {
+                if (isFinishing() || isDestroyed() || liveRoomId > 0) return;
+                if (hasNextEpisode()) {
+                    playNextEpisode();
                 }
             }
             @Override
@@ -486,6 +509,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
         bvid = rawBvid != null ? rawBvid : "";
         liveRoomId = intent.getLongExtra("live_room_id", 0);
         currentCid = intent.getLongExtra("cid", 0);
+        currentSeasonId = intent.getLongExtra("season_id", 0L);
+        currentEpId = intent.getLongExtra("ep_id", 0L);
+        pgcEpisodes = null;
+        currentPgcIndex = -1;
+        pgcSeasonTitle = "";
+        updateEpisodeChinVisibility();
         long initPos = Math.max(0L, intent.getLongExtra("pos_ms", 0));
         if (bvid.isEmpty() && liveRoomId <= 0) {
             DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(intent);
@@ -594,11 +623,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         long targetCid = currentCid > 0 ? currentCid : detail.cid;
         currentCid = targetCid;
         videoPages = detail.pages;
-        if (btnTvPages != null) {
-            boolean multiP = videoPages != null && videoPages.size() > 1;
-            btnTvPages.setVisibility(multiP ? View.VISIBLE : View.GONE);
-            if (multiP) btnTvPages.setText("选集 (" + videoPages.size() + "P)");
-        }
+        updateEpisodeChinVisibility();
         tvTitle.setText(detail.title);
         controller.resetDanmakuSegments();
         controller.setSpeed(currentSpeed);
@@ -655,6 +680,19 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             return;
         }
+        if (currentSeasonId > 0 || currentEpId > 0) {
+            final int pgcGen = loadGen;
+            repo.getBangumiDetail(currentSeasonId, currentEpId, new BiliRepository.Callback<BiliModels.BangumiDetail>() {
+                @Override public void onSuccess(BiliModels.BangumiDetail bd) {
+                    if (isFinishing() || isDestroyed() || pgcGen != loadGen || bd == null) return;
+                    pgcSeasonTitle = bd.title != null ? bd.title : "";
+                    pgcEpisodes = bd.episodes;
+                    syncCurrentPgcIndex();
+                    updateEpisodeChinVisibility();
+                }
+                @Override public void onError(String message) {}
+            });
+        }
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
@@ -690,9 +728,142 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private void syncCurrentPgcIndex() {
+        currentPgcIndex = -1;
+        if (pgcEpisodes == null) return;
+        for (int i = 0; i < pgcEpisodes.size(); i++) {
+            BiliModels.BangumiEpisode ep = pgcEpisodes.get(i);
+            if ((currentEpId > 0 && ep.epId == currentEpId)
+                    || (currentCid > 0 && ep.cid == currentCid)) {
+                currentPgcIndex = i;
+                break;
+            }
+        }
+    }
+
+    private void updateEpisodeChinVisibility() {
+        boolean isPgcMulti = pgcEpisodes != null && pgcEpisodes.size() > 1;
+        boolean isMultiP = videoPages != null && videoPages.size() > 1;
+        boolean show = liveRoomId <= 0 && (isPgcMulti || isMultiP);
+        if (btnTvPages != null) {
+            btnTvPages.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (isPgcMulti) btnTvPages.setText("选集 (" + pgcEpisodes.size() + "集)");
+            else if (isMultiP) btnTvPages.setText("选集 (" + videoPages.size() + "P)");
+        }
+        if (btnTvPrevEp != null) btnTvPrevEp.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (btnTvNextEp != null) btnTvNextEp.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean hasNextEpisode() {
+        if (pgcEpisodes != null && pgcEpisodes.size() > 1 && currentPgcIndex >= 0) {
+            return currentPgcIndex + 1 < pgcEpisodes.size();
+        }
+        if (videoPages != null && videoPages.size() > 1) {
+            for (int i = 0; i < videoPages.size(); i++) {
+                if (videoPages.get(i).cid == currentCid) return i + 1 < videoPages.size();
+            }
+        }
+        return false;
+    }
+
+    private void switchToPgcEpisode(int idx) {
+        if (pgcEpisodes == null || idx < 0 || idx >= pgcEpisodes.size()) return;
+        BiliModels.BangumiEpisode ep = pgcEpisodes.get(idx);
+        currentPgcIndex = idx;
+        currentEpId = ep.epId;
+        bvid = ep.bvid;
+        currentCid = ep.cid;
+        String num = ep.title != null && !ep.title.isEmpty() ? ep.title : String.valueOf(idx + 1);
+        String lt = ep.longTitle != null && !ep.longTitle.isEmpty() ? (" " + ep.longTitle) : "";
+        tvTitle.setText((pgcSeasonTitle.isEmpty() ? "" : pgcSeasonTitle + " ") + "第" + num + "集" + lt);
+        controller.resetDanmakuSegments();
+        playUrlRequestedCid = currentCid;
+        fetchPlayUrl(currentCid, 0L);
+        repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
+            @Override public void onSuccess(BiliModels.VideoDetail detail) {
+                if (isFinishing() || isDestroyed() || detail == null) return;
+                currentAid = detail.aid;
+                loadDanmakuDeferred(detail, currentCid, loadGen);
+            }
+            @Override public void onError(String message) {}
+        });
+        org.bili.rust.ui.M3Feedback.snackbar(this, "正在播放第 " + num + " 集" + lt, Toast.LENGTH_SHORT).show();
+    }
+
+    private void playNextEpisode() {
+        if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
+            syncCurrentPgcIndex();
+            int next = currentPgcIndex + 1;
+            if (next < pgcEpisodes.size()) {
+                switchToPgcEpisode(next);
+            } else {
+                org.bili.rust.ui.M3Feedback.snackbar(this, "已经是最后一集", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (videoPages != null && videoPages.size() > 1) {
+            for (int i = 0; i < videoPages.size(); i++) {
+                if (videoPages.get(i).cid == currentCid) {
+                    if (i + 1 < videoPages.size()) {
+                        BiliModels.VideoPage chosen = videoPages.get(i + 1);
+                        currentCid = chosen.cid;
+                        controller.resetDanmakuSegments();
+                        fetchPlayUrl(chosen.cid, 0L);
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已切到 P" + chosen.page + " " + chosen.part, Toast.LENGTH_SHORT).show();
+                    } else {
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已经是最后一P", Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    private void playPrevEpisode() {
+        if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
+            syncCurrentPgcIndex();
+            int prev = currentPgcIndex - 1;
+            if (prev >= 0) {
+                switchToPgcEpisode(prev);
+            } else {
+                org.bili.rust.ui.M3Feedback.snackbar(this, "已经是第一集", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (videoPages != null && videoPages.size() > 1) {
+            for (int i = 0; i < videoPages.size(); i++) {
+                if (videoPages.get(i).cid == currentCid) {
+                    if (i - 1 >= 0) {
+                        BiliModels.VideoPage chosen = videoPages.get(i - 1);
+                        currentCid = chosen.cid;
+                        controller.resetDanmakuSegments();
+                        fetchPlayUrl(chosen.cid, 0L);
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已切到 P" + chosen.page + " " + chosen.part, Toast.LENGTH_SHORT).show();
+                    } else {
+                        org.bili.rust.ui.M3Feedback.snackbar(this, "已经是第一P", Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     private void showEpisodeSelector() {
-        if (videoPages == null || videoPages.size() <= 1) return;
         showOsdBriefly();
+        if (pgcEpisodes != null && pgcEpisodes.size() > 1) {
+            syncCurrentPgcIndex();
+            String[] labels = new String[pgcEpisodes.size()];
+            for (int i = 0; i < pgcEpisodes.size(); i++) {
+                BiliModels.BangumiEpisode ep = pgcEpisodes.get(i);
+                String num = ep.title != null && !ep.title.isEmpty() ? ep.title : String.valueOf(i + 1);
+                String lt = ep.longTitle != null && !ep.longTitle.isEmpty() ? ("  " + ep.longTitle) : "";
+                labels[i] = "第" + num + "集" + lt;
+            }
+            TvChoiceDialog.show(this, "选择剧集（共 " + pgcEpisodes.size() + " 集）",
+                    labels, Math.max(0, currentPgcIndex), this::switchToPgcEpisode);
+            return;
+        }
+        if (videoPages == null || videoPages.size() <= 1) return;
         String[] labels = new String[videoPages.size()];
         int checked = 0;
         for (int i = 0; i < videoPages.size(); i++) {
@@ -720,7 +891,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void fetchPlayUrl(long cid, long seekMs) {
         final int gen = loadGen;
-        repo.getPlayUrl(bvid, cid, currentQn, new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
+        BiliRepository.Callback<BiliModels.PlayStreamInfo> cb = new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
                 if (isFinishing() || isDestroyed() || gen != loadGen) return;
@@ -731,7 +902,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 hideEntryCover();
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "拉流失败: " + message, Toast.LENGTH_LONG).show();
             }
-        });
+        };
+        if (currentSeasonId > 0 || currentEpId > 0) {
+            repo.getPgcPlayUrl(bvid, cid, currentEpId, currentSeasonId, currentQn, cb);
+        } else {
+            repo.getPlayUrl(bvid, cid, currentQn, cb);
+        }
     }
 
     private void openQualitySheet() {
@@ -1512,6 +1688,14 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
             controller.togglePlayPause();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+            playNextEpisode();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            playPrevEpisode();
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 && liveRoomId <= 0) {

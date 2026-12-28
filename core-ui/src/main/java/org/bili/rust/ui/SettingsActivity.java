@@ -516,6 +516,27 @@ public final class SettingsActivity extends AppCompatActivity {
                             }).show();
                 });
 
+        addSectionHeader(host, "漫游与真 4K 解析");
+        LinearLayout gRoam = createGroup(host, false);
+        addSwitchRow(gRoam, "BiliRoaming 高画质与番剧解析", "Web 端限流或区域受限时自动切换漫游/TV 通道",
+                prefs.isRoamingEnabled(), v -> {
+                    prefs.setRoamingEnabled(v);
+                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                });
+        addDivider(gRoam);
+        addSwitchRow(gRoam, "优先 TV/App 端真 4K 流", "对比并选用更高分辨率的真实 DASH 视频轨",
+                prefs.isPreferTvPlayUrlEnabled(), v -> {
+                    prefs.setPreferTvPlayUrlEnabled(v);
+                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                });
+        addDivider(gRoam);
+        boolean hasSrv = !prefs.getRoamingCnServer().isEmpty()
+                || !prefs.getRoamingHkServer().isEmpty()
+                || !prefs.getRoamingTwServer().isEmpty()
+                || !prefs.getRoamingThServer().isEmpty();
+        addArrowRow(gRoam, "自定义漫游解析服务器", "可选填写 CN / HK / TW / TH 解析域名",
+                hasSrv ? "已配置" : "默认直连", false, v -> showRoamingServerDialog(host));
+
         addSectionHeader(host, "小窗播放 / 后台听视频");
         LinearLayout g2 = createGroup(host, false);
         addSwitchRow(g2, "切出应用自动小窗播放", "返回桌面时自动进入画中画小窗继续播放",
@@ -595,6 +616,58 @@ public final class SettingsActivity extends AppCompatActivity {
         addDivider(g5);
         addSwitchRow(g5, "界面动效", "页面转场与弹窗柔和过渡，关闭后直切",
                 prefs.isMotionEnabled(), prefs::setMotionEnabled);
+    }
+
+    private void showRoamingServerDialog(LinearLayout host) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(12), dp(20), dp(4));
+
+        android.widget.EditText etCn = makeRoamingInput("大陆 (CN) 解析服务器，留空直连", prefs.getRoamingCnServer());
+        android.widget.EditText etHk = makeRoamingInput("香港 (HK) 解析服务器，留空跳过", prefs.getRoamingHkServer());
+        android.widget.EditText etTw = makeRoamingInput("台湾 (TW) 解析服务器，留空跳过", prefs.getRoamingTwServer());
+        android.widget.EditText etTh = makeRoamingInput("东南亚 (TH) 解析服务器，留空跳过", prefs.getRoamingThServer());
+        form.addView(etCn);
+        form.addView(etHk);
+        form.addView(etTw);
+        form.addView(etTh);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("自定义漫游解析服务器")
+                .setView(form)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("清空", (d, w) -> {
+                    prefs.setRoamingCnServer("");
+                    prefs.setRoamingHkServer("");
+                    prefs.setRoamingTwServer("");
+                    prefs.setRoamingThServer("");
+                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                    renderSubPage(host, SubPage.PLAYBACK);
+                    M3Feedback.snackbar(this, "已恢复默认直连 + TV 通道", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton("保存", (d, w) -> {
+                    prefs.setRoamingCnServer(etCn.getText().toString());
+                    prefs.setRoamingHkServer(etHk.getText().toString());
+                    prefs.setRoamingTwServer(etTw.getText().toString());
+                    prefs.setRoamingThServer(etTh.getText().toString());
+                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                    renderSubPage(host, SubPage.PLAYBACK);
+                    M3Feedback.snackbar(this, "漫游解析服务器已保存", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private android.widget.EditText makeRoamingInput(String hint, String val) {
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint(hint);
+        et.setText(val);
+        et.setSingleLine(true);
+        et.setTextSize(13.5f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        et.setLayoutParams(lp);
+        return et;
     }
 
     private void renderSleepTimerPage(LinearLayout host) {

@@ -373,49 +373,111 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
 
-    private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
+    private TvBangumiAdapter bangumiAdapter;
     private int bangumiSubTab = 0;
+    private int bangumiFocusedPos = -1;
+    private View activeBangumiSubTabView;
+    private static final int BANGUMI_SPAN = 5;
+
+    private void buildBangumiSubTabs() {
+        if (favRows == null) return;
+        favRows.removeAllViews();
+        favRows.setVisibility(View.VISIBLE);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        String[] labels = {"番剧", "国创", "UP动画", "少儿"};
+        int accent = tvAccent();
+        activeBangumiSubTabView = null;
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = i == bangumiSubTab;
+            TextView pill = new TextView(this);
+            pill.setText(labels[i]);
+            pill.setTextSize(14f);
+            pill.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            pill.setTextColor(sel ? accent : 0xFFE7E9EB);
+            pill.setSelected(sel);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(20), dp(9), dp(20), dp(9));
+            pill.setFocusable(true);
+            pill.setClickable(true);
+            pill.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(12));
+            pill.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    tabNavItems.get(Tab.BANGUMI.ordinal()).requestFocus();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (bangumiAdapter != null) {
+                        int first = bangumiAdapter.firstPosterPosition();
+                        if (first >= 0) focusGridItem(first);
+                    }
+                    return true;
+                }
+                return false;
+            });
+            pill.setOnClickListener(v -> {
+                bangumiSubTab = idx;
+                showBangumiTv();
+            });
+            if (sel) activeBangumiSubTabView = pill;
+            row.addView(pill, lp);
+        }
+        favRows.addView(row);
+    }
+
     private void showBangumiTv() {
         ensureGridInflated();
         homeScroll.setVisibility(View.GONE);
         gridContainer.setVisibility(View.VISIBLE);
-        if (favRows != null) favRows.setVisibility(View.GONE);
         tvGridTitle.setText("番剧");
         gridEmpty.setVisibility(View.GONE);
         rvLiveGrid.setVisibility(View.GONE);
         rvGrid.setVisibility(View.VISIBLE);
+        contentRow = -1;
+        contentPos = 0;
+        bangumiFocusedPos = -1;
+        buildBangumiSubTabs();
+
         if (bangumiAdapter == null) {
-            bangumiAdapter = new org.bili.rust.ui.BangumiAdapter(
-                    new org.bili.rust.ui.BangumiAdapter.Listener() {
-                @Override public void onSubTab(int index) {
-                    bangumiSubTab = index; bangumiAdapter.setSubTab(index); showBangumiTv();
+            bangumiAdapter = new TvBangumiAdapter(item -> {
+                if (item.epId <= 0 && item.seasonId <= 0
+                        && item.score != null && item.score.startsWith("BV")) {
+                    BiliModels.VideoCard c = new BiliModels.VideoCard();
+                    c.bvid = item.score;
+                    c.title = item.title;
+                    c.pic = item.cover;
+                    openPlayer(c);
+                    return;
                 }
-                @Override public void onEntry(String label) {}
-                @Override public void onItem(BiliModels.BangumiItem item) {
-                    if (item.epId <= 0 && item.score != null && item.score.startsWith("BV")) {
-                        BiliModels.VideoCard c = new BiliModels.VideoCard();
-                        c.bvid = item.score; c.title = item.title; c.pic = item.cover;
-                        openPlayer(c); return;
-                    }
-                    org.bili.rust.ui.BangumiDetailDialog.show(TvMainActivity.this, item,
-                            c -> openPlayer(c));
-                }
+                TvBangumiDetailDialog.show(TvMainActivity.this, item, this::openPlayer);
+            });
+            bangumiAdapter.setOnItemFocusListener((item, pos) -> {
+                contentRow = -1;
+                contentPos = pos;
+                bangumiFocusedPos = pos;
             });
         }
-        bangumiAdapter.setSubTab(bangumiSubTab);
-        androidx.recyclerview.widget.GridLayoutManager glm =
-                new androidx.recyclerview.widget.GridLayoutManager(this, 6);
-        glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+        GridLayoutManager glm = new GridLayoutManager(this, BANGUMI_SPAN);
+        glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override public int getSpanSize(int position) {
-                return bangumiAdapter.isFullSpan(position) ? 6 : 1;
+                return bangumiAdapter.isFullSpan(position) ? BANGUMI_SPAN : 1;
             }
         });
         rvGrid.setLayoutManager(glm);
         rvGrid.setAdapter(bangumiAdapter);
+
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
-            BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> cb =
-                    new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
-                @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
+            BiliRepository.Callback<List<BiliModels.VideoCard>> cb =
+                    new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed() || activeTab != Tab.BANGUMI) return;
                     BiliModels.BangumiSection sec = new BiliModels.BangumiSection();
                     sec.title = bangumiSubTab == 3 ? "少儿" : "UP动画";
                     if (data != null) for (BiliModels.VideoCard v : data) {
@@ -425,20 +487,28 @@ public final class TvMainActivity extends AppCompatActivity {
                     }
                     bangumiAdapter.setSections(java.util.Collections.singletonList(sec));
                 }
-                @Override public void onError(String message) {}
+                @Override public void onError(String message) {
+                    if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
+                        showGridEmpty("加载失败: " + message, false);
+                    }
+                }
             };
             if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", cb);
             else repo.getRegionFeed(1, 1, 24, cb);
             return;
         }
         repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1,
-                new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
-            @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
-                if (!isFinishing() && !isDestroyed()) bangumiAdapter.setSections(data);
+                new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
+            @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
+                if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
+                    bangumiAdapter.setSections(data);
+                }
             }
             @Override public void onError(String message) {
-                org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
-                        "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
+                if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
+                    org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
+                            "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }
@@ -802,6 +872,10 @@ public final class TvMainActivity extends AppCompatActivity {
         boolean live = kind == GridKind.LIVE;
         rvGrid.setVisibility(live ? View.GONE : View.VISIBLE);
         rvLiveGrid.setVisibility(live ? View.VISIBLE : View.GONE);
+        if (!live && rvGrid.getAdapter() != gridAdapter) {
+            rvGrid.setLayoutManager(new GridLayoutManager(this, gridSpan));
+            rvGrid.setAdapter(gridAdapter);
+        }
         gridEmpty.setVisibility(View.GONE);
         if (favRows != null) {
             favRows.setVisibility(kind == GridKind.FAV ? View.VISIBLE : View.GONE);
@@ -1116,6 +1190,10 @@ public final class TvMainActivity extends AppCompatActivity {
             (btnGridLogin.getVisibility() == View.VISIBLE ? btnGridLogin : btnGridHome).requestFocus();
             return true;
         }
+        if (activeTab == Tab.BANGUMI && activeBangumiSubTabView != null) {
+            activeBangumiSubTabView.requestFocus();
+            return true;
+        }
         if (focusGridItem(Math.max(0, contentPos))) return true;
         return true; // grid still loading; keep focus on nav
     }
@@ -1140,6 +1218,27 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private boolean focusGridItem(int pos) {
+        if (activeTab == Tab.BANGUMI && bangumiAdapter != null) {
+            int count = bangumiAdapter.getItemCount();
+            if (count == 0) return false;
+            int target = Math.max(0, Math.min(pos, count - 1));
+            if (bangumiAdapter.isFullSpan(target)) {
+                int first = bangumiAdapter.firstPosterPosition();
+                if (first < 0) return false;
+                target = first;
+            }
+            final int finalTarget = target;
+            rvGrid.scrollToPosition(finalTarget);
+            rvGrid.post(() -> {
+                RecyclerView.ViewHolder holder = rvGrid.findViewHolderForAdapterPosition(finalTarget);
+                if (holder != null) holder.itemView.requestFocus();
+                else rvGrid.post(() -> {
+                    RecyclerView.ViewHolder h2 = rvGrid.findViewHolderForAdapterPosition(finalTarget);
+                    if (h2 != null) h2.itemView.requestFocus();
+                });
+            });
+            return true;
+        }
         boolean live = gridKind == GridKind.LIVE;
         RecyclerView rv = live ? rvLiveGrid : rvGrid;
         int count = live ? liveGridAdapter.getItemCount() : gridAdapter.getItemCount();
@@ -1194,6 +1293,13 @@ public final class TvMainActivity extends AppCompatActivity {
         View focus = getCurrentFocus();
         if (focus == btnGridLogin || focus == btnGridHome) return true;
         if (homeScroll.getVisibility() == View.VISIBLE) return contentRow < 0;
+        if (activeTab == Tab.BANGUMI && bangumiAdapter != null) {
+            int first = bangumiAdapter.firstPosterPosition();
+            if (first >= 0 && bangumiFocusedPos >= 0 && bangumiFocusedPos < first + BANGUMI_SPAN) {
+                return false; // DPAD_UP from top poster row lands on sub-tab pills, not top nav
+            }
+            return true;
+        }
         return contentPos < gridSpan;
     }
 
@@ -1297,6 +1403,8 @@ public final class TvMainActivity extends AppCompatActivity {
         i.putExtra("title", card.title);
         i.putExtra("pic", card.pic);
         if (card.cid > 0) i.putExtra("cid", card.cid);
+        if (card.seasonId > 0) i.putExtra("season_id", card.seasonId);
+        if (card.epId > 0) i.putExtra("ep_id", card.epId);
         startActivity(i);
     }
 

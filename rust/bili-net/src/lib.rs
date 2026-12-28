@@ -747,11 +747,36 @@ pub struct UnreadCount {
     pub total: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoamingConfig {
+    pub enabled: bool,
+    pub prefer_tv_playurl: bool,
+    pub cn_server: String,
+    pub hk_server: String,
+    pub tw_server: String,
+    pub th_server: String,
+}
+
+impl Default for RoamingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            prefer_tv_playurl: true,
+            cn_server: String::new(),
+            hk_server: String::new(),
+            tw_server: String::new(),
+            th_server: String::new(),
+        }
+    }
+}
+
 pub struct BiliClient {
     http: reqwest::Client,
     session: Arc<RwLock<AccountSession>>,
     incognito: Arc<RwLock<bool>>,
     wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
+    roaming: Arc<RwLock<RoamingConfig>>,
 }
 
 impl BiliClient {
@@ -774,7 +799,17 @@ impl BiliClient {
             session: Arc::new(RwLock::new(AccountSession::default())),
             incognito: Arc::new(RwLock::new(false)),
             wbi_keys: Arc::new(RwLock::new(None)),
+            roaming: Arc::new(RwLock::new(RoamingConfig::default())),
         })
+    }
+
+    pub async fn set_roaming_config(&self, cfg: RoamingConfig) {
+        let mut guard = self.roaming.write().await;
+        *guard = cfg;
+    }
+
+    pub async fn get_roaming_config(&self) -> RoamingConfig {
+        self.roaming.read().await.clone()
     }
 
     pub async fn set_session(&self, session: AccountSession) {
@@ -1354,17 +1389,21 @@ impl BiliClient {
     /// player's own failover.
     pub async fn get_play_url(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
         let requested = qn.max(16);
+        let roaming = self.get_roaming_config().await;
+        let mut best: Option<PlayStreamInfo> = None;
+        let mut last_err: Option<NetError> = None;
+
         let mut attempts: Vec<i32> = vec![requested];
         for fallback_qn in [64, 32, 16] {
             if fallback_qn < requested && !attempts.contains(&fallback_qn) {
                 attempts.push(fallback_qn);
             }
         }
-        let mut last_err: Option<NetError> = None;
         for attempt_qn in &attempts {
             match self.get_play_url_once(bvid, cid, *attempt_qn).await {
                 Ok(info) if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() => {
-                    return Ok(info);
+                    best = Some(info);
+                    break;
                 }
                 Ok(_) => {
                     last_err = Some(NetError::Invalid(format!(
@@ -1375,6 +1414,31 @@ impl BiliClient {
                 Err(e) => last_err = Some(e),
             }
         }
+
+        // BiliRoaming-style high-resolution upgrade: when Web API caps resolution below
+        // requested (e.g. 1080P instead of 4K/HDR/1080P60), query TV-signed playurl for
+        // genuine high-resolution DASH tracks and pick the higher real stream.
+        let need_upgrade = best
+            .as_ref()
+            .map(|b| max_dash_qn(b) < requested)
+            .unwrap_or(true);
+        if roaming.enabled && roaming.prefer_tv_playurl && need_upgrade && cid > 0 {
+            if let Ok(tv_info) = self
+                .fetch_tv_signed_playurl("https://api.bilibili.com/x/tv/playurl", bvid, cid, 0, requested, None)
+                .await
+            {
+                if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
+                    best = Some(match best {
+                        Some(cur) => pick_better_stream(cur, tv_info),
+                        None => tv_info,
+                    });
+                }
+            }
+        }
+        if let Some(info) = best {
+            return Ok(info);
+        }
+
         // Last resort: progressive MP4 durl (also covers vertical videos whose
         // DASH manifest is missing but a durl exists).
         if let Ok(durl) = self.get_play_url_mp4(bvid, cid, requested).await {
@@ -1398,6 +1462,193 @@ impl BiliClient {
         }))
     }
 
+    /// BiliRoaming-compatible PGC (bangumi / movie / documentary) high-res PlayURL resolver.
+    /// Stage 1: Official PGC Web PlayURL (fnval=4048, fourk=1, try_look=1).
+    /// Stage 2: Custom roaming servers (CN/HK/TW/TH) & TV-signed PGC PlayURL if preview/locked/capped.
+    /// Stage 3: Fallback to UGC get_play_url when bvid is known.
+    pub async fn get_pgc_play_url(
+        &self,
+        bvid: &str,
+        cid: i64,
+        ep_id: i64,
+        _season_id: i64,
+        qn: i32,
+    ) -> Result<PlayStreamInfo, NetError> {
+        let requested = qn.max(16);
+        let roaming = self.get_roaming_config().await;
+        let mut best: Option<PlayStreamInfo> = None;
+        let mut is_preview = false;
+        let mut last_err: Option<NetError> = None;
+
+        // Stage 1: Official PGC Web PlayURL
+        if ep_id > 0 || cid > 0 {
+            let mut qs = format!("qn={}&fnval=4048&fnver=0&fourk=1&try_look=1", requested);
+            if ep_id > 0 {
+                qs.push_str(&format!("&ep_id={}", ep_id));
+            }
+            if cid > 0 {
+                qs.push_str(&format!("&cid={}", cid));
+            }
+            let url = format!("https://api.bilibili.com/pgc/player/web/playurl?{}", qs);
+            match self.pgc_json(&url).await {
+                Some(json) => {
+                    let r = json.get("result").unwrap_or(&json);
+                    let vi = r.get("video_info").unwrap_or(r);
+                    is_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
+                        || vi["is_preview"].as_i64().unwrap_or(0) == 1;
+                    let info = parse_play_stream_from_value(&json, requested);
+                    if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
+                        best = Some(info);
+                    }
+                }
+                None => {
+                    last_err = Some(NetError::Api {
+                        code: -10403,
+                        message: "PGC 播放地址解析受限或为空".into(),
+                    });
+                }
+            }
+        }
+
+        // Stage 2: BiliRoaming proxy servers + TV-signed PGC endpoint
+        let need_roaming = best
+            .as_ref()
+            .map(|b| is_preview || max_dash_qn(b) < requested)
+            .unwrap_or(true);
+        if roaming.enabled && need_roaming {
+            let servers = [
+                ("cn", roaming.cn_server.trim()),
+                ("hk", roaming.hk_server.trim()),
+                ("tw", roaming.tw_server.trim()),
+                ("th", roaming.th_server.trim()),
+            ];
+            for (area, srv) in servers {
+                if srv.is_empty() {
+                    continue;
+                }
+                let base = srv.trim_end_matches('/');
+                let endpoint = if base.starts_with("http://") || base.starts_with("https://") {
+                    format!("{}/pgc/player/api/playurl", base)
+                } else {
+                    format!("https://{}/pgc/player/api/playurl", base)
+                };
+                if let Ok(info) = self
+                    .fetch_tv_signed_playurl(&endpoint, bvid, cid, ep_id, requested, Some(area))
+                    .await
+                {
+                    if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
+                        best = Some(match best {
+                            Some(cur) if !is_preview => pick_better_stream(cur, info),
+                            _ => info,
+                        });
+                        is_preview = false;
+                        if max_dash_qn(best.as_ref().unwrap()) >= requested {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if roaming.prefer_tv_playurl
+                && (best.is_none() || is_preview || max_dash_qn(best.as_ref().unwrap()) < requested)
+            {
+                if let Ok(tv_info) = self
+                    .fetch_tv_signed_playurl(
+                        "https://api.bilibili.com/pgc/player/api/playurl",
+                        bvid,
+                        cid,
+                        ep_id,
+                        requested,
+                        None,
+                    )
+                    .await
+                {
+                    if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
+                        best = Some(match best {
+                            Some(cur) if !is_preview => pick_better_stream(cur, tv_info),
+                            _ => tv_info,
+                        });
+                    }
+                }
+            }
+        }
+
+        if let Some(info) = best {
+            return Ok(info);
+        }
+
+        // Stage 3: Final fallback to UGC playurl
+        if !bvid.trim().is_empty() && cid > 0 {
+            return self.get_play_url(bvid, cid, requested).await;
+        }
+        Err(last_err.unwrap_or_else(|| {
+            NetError::Invalid("番剧播放地址解析失败：无可用视频流".into())
+        }))
+    }
+
+    async fn fetch_tv_signed_playurl(
+        &self,
+        endpoint: &str,
+        bvid: &str,
+        cid: i64,
+        ep_id: i64,
+        qn: i32,
+        area: Option<&str>,
+    ) -> Result<PlayStreamInfo, NetError> {
+        let session = self.session.read().await.clone();
+        let incognito = *self.incognito.read().await;
+        let id = &TV_IDENTITY;
+        let mut params = vec![
+            ("fnval".into(), "4048".into()),
+            ("fnver".into(), "0".into()),
+            ("fourk".into(), "1".into()),
+            ("qn".into(), qn.max(16).to_string()),
+            ("platform".into(), "android".into()),
+            ("mobi_app".into(), id.mobi_app.into()),
+            ("device".into(), "android".into()),
+            ("build".into(), "2001100".into()),
+        ];
+        if ep_id > 0 {
+            params.push(("ep_id".into(), ep_id.to_string()));
+        }
+        if cid > 0 {
+            params.push(("cid".into(), cid.to_string()));
+        }
+        if !bvid.trim().is_empty() {
+            params.push(("bvid".into(), bvid.trim().to_string()));
+        }
+        if let Some(a) = area {
+            params.push(("area".into(), a.into()));
+        }
+        if !incognito && !session.app_access_token.is_empty() {
+            params.push(("access_key".into(), session.app_access_token.clone()));
+        } else if !incognito && !session.access_token.is_empty() {
+            params.push(("access_key".into(), session.access_token.clone()));
+        }
+        let signed = app_sign(params, id.appkey, id.appsec);
+        let query = signed
+            .iter()
+            .map(|(k, v)| format!("{}={}", form_urlencode(k), form_urlencode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let url = format!("{}?{}", endpoint, query);
+        let headers = id.headers(&session.buvid, if incognito { None } else { Some(&session) });
+        let json: Value = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .send()
+            .await?
+            .json()
+            .await?;
+        let code = json["code"].as_i64().unwrap_or(0);
+        if code != 0 {
+            let msg = json["message"].as_str().unwrap_or("tv playurl failed").to_string();
+            return Err(NetError::Api { code, message: msg });
+        }
+        Ok(parse_play_stream_from_value(&json, qn))
+    }
+
     async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.trim().to_string());
@@ -1406,85 +1657,12 @@ impl BiliClient {
         params.insert("fnval".into(), "4048".into());
         params.insert("fnver".into(), "0".into());
         params.insert("fourk".into(), "1".into());
+        params.insert("try_look".into(), "1".into());
 
         let json = self
             .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
             .await?;
-        let d = &json["data"];
-
-        let accept_qns = d["accept_quality"].as_array().cloned().unwrap_or_default();
-        let accept_descs = d["accept_description"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        let mut accept_qualities = Vec::new();
-        for (idx, q_val) in accept_qns.iter().enumerate() {
-            if let Some(q) = q_val.as_i64() {
-                let desc = accept_descs
-                    .get(idx)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                accept_qualities.push(QualityOption { qn: q as i32, desc });
-            }
-        }
-
-        let dash_videos: Vec<DashMediaTrack> = d["dash"]["video"]
-            .as_array()
-            .map(|arr| arr.iter().filter_map(parse_dash_track).collect())
-            .unwrap_or_default();
-        let mut dash_audios = Vec::new();
-        // Parse Dolby Atmos (30250) and Hi-Res FLAC (30251) tracks when entitled by logged-in account
-        if let Some(dolby_arr) = d["dash"]["dolby"]["audio"].as_array() {
-            for item in dolby_arr {
-                if let Some(mut tr) = parse_dash_track(item) {
-                    if tr.id == 0 { tr.id = 30250; }
-                    if tr.codecs.is_empty() { tr.codecs = "ec-3".to_string(); }
-                    dash_audios.push(tr);
-                }
-            }
-        }
-        if let Some(flac_obj) = d["dash"]["flac"]["audio"].as_object() {
-            if let Some(mut tr) = parse_dash_track(&Value::Object(flac_obj.clone())) {
-                if tr.id == 0 { tr.id = 30251; }
-                if tr.codecs.is_empty() { tr.codecs = "fLaC".to_string(); }
-                dash_audios.push(tr);
-            }
-        }
-        if let Some(arr) = d["dash"]["audio"].as_array() {
-            for item in arr {
-                if let Some(tr) = parse_dash_track(item) {
-                    dash_audios.push(tr);
-                }
-            }
-        }
-
-        let durl_fallback = d["durl"]
-            .as_array()
-            .and_then(|arr| arr.first())
-            .and_then(|first| first["url"].as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let quality = d["quality"].as_i64().unwrap_or(qn as i64) as i32;
-        let (mut width, mut height, rotate) = parse_dimension(d);
-        if width <= 0 || height <= 0 {
-            let (tw, th) = stream_dimension(&dash_videos, quality);
-            width = tw;
-            height = th;
-        }
-        Ok(PlayStreamInfo {
-            quality,
-            accept_qualities,
-            dash_videos,
-            dash_audios,
-            durl_fallback,
-            referer: DEFAULT_REFERER.to_string(),
-            user_agent: DEFAULT_UA.to_string(),
-            width,
-            height,
-            is_portrait: is_portrait_dimension(width, height, rotate),
-        })
+        Ok(parse_play_stream_from_value(&json, qn))
     }
 
     /// Fetch a progressive MP4 direct URL (fnval=1) for DLNA fallback casting.
@@ -3967,6 +4145,116 @@ fn form_urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+fn max_dash_qn(info: &PlayStreamInfo) -> i32 {
+    info.dash_videos
+        .iter()
+        .map(|t| t.id)
+        .max()
+        .unwrap_or(info.quality)
+}
+
+fn pick_better_stream(a: PlayStreamInfo, b: PlayStreamInfo) -> PlayStreamInfo {
+    let qa = max_dash_qn(&a);
+    let qb = max_dash_qn(&b);
+    if qb > qa {
+        return b;
+    }
+    if qb < qa {
+        return a;
+    }
+    let pa = (a.width as i64) * (a.height as i64);
+    let pb = (b.width as i64) * (b.height as i64);
+    if pb > pa {
+        return b;
+    }
+    if !a.dash_videos.is_empty() { a } else { b }
+}
+
+fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
+    let d = if json.get("data").map(|v| v.is_object()).unwrap_or(false) {
+        &json["data"]
+    } else if json["result"]["video_info"].is_object() {
+        &json["result"]["video_info"]
+    } else if json.get("result").map(|v| v.is_object()).unwrap_or(false) {
+        &json["result"]
+    } else {
+        json
+    };
+
+    let accept_qns = d["accept_quality"].as_array().cloned().unwrap_or_default();
+    let accept_descs = d["accept_description"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let mut accept_qualities = Vec::new();
+    for (idx, q_val) in accept_qns.iter().enumerate() {
+        if let Some(q) = q_val.as_i64() {
+            let desc = accept_descs
+                .get(idx)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            accept_qualities.push(QualityOption { qn: q as i32, desc });
+        }
+    }
+
+    let dash_videos: Vec<DashMediaTrack> = d["dash"]["video"]
+        .as_array()
+        .map(|arr| arr.iter().filter_map(parse_dash_track).collect())
+        .unwrap_or_default();
+    let mut dash_audios = Vec::new();
+    if let Some(dolby_arr) = d["dash"]["dolby"]["audio"].as_array() {
+        for item in dolby_arr {
+            if let Some(mut tr) = parse_dash_track(item) {
+                if tr.id == 0 { tr.id = 30250; }
+                if tr.codecs.is_empty() { tr.codecs = "ec-3".to_string(); }
+                dash_audios.push(tr);
+            }
+        }
+    }
+    if let Some(flac_obj) = d["dash"]["flac"]["audio"].as_object() {
+        if let Some(mut tr) = parse_dash_track(&Value::Object(flac_obj.clone())) {
+            if tr.id == 0 { tr.id = 30251; }
+            if tr.codecs.is_empty() { tr.codecs = "fLaC".to_string(); }
+            dash_audios.push(tr);
+        }
+    }
+    if let Some(arr) = d["dash"]["audio"].as_array() {
+        for item in arr {
+            if let Some(tr) = parse_dash_track(item) {
+                dash_audios.push(tr);
+            }
+        }
+    }
+
+    let durl_fallback = d["durl"]
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|first| first["url"].as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let quality = d["quality"].as_i64().unwrap_or(qn as i64) as i32;
+    let (mut width, mut height, rotate) = parse_dimension(d);
+    if width <= 0 || height <= 0 {
+        let (tw, th) = stream_dimension(&dash_videos, quality);
+        width = tw;
+        height = th;
+    }
+    PlayStreamInfo {
+        quality,
+        accept_qualities,
+        dash_videos,
+        dash_audios,
+        durl_fallback,
+        referer: DEFAULT_REFERER.to_string(),
+        user_agent: DEFAULT_UA.to_string(),
+        width,
+        height,
+        is_portrait: is_portrait_dimension(width, height, rotate),
+    }
 }
 
 fn check_api_code(json: &Value) -> Result<(), NetError> {
@@ -6527,6 +6815,44 @@ mod tests {
         assert_eq!(extract_query_param(url, "DedeUserID").as_deref(), Some("12345"));
         assert_eq!(extract_query_param(url, "SESSDATA").as_deref(), Some("abc%2Cdef"));
         assert_eq!(extract_query_param(url, "bili_jct").as_deref(), Some("xyz"));
+    }
+
+    #[test]
+    fn parse_play_stream_handles_ugc_and_pgc_4k() {
+        let ugc = serde_json::json!({
+            "code": 0,
+            "data": {
+                "quality": 80,
+                "accept_quality": [120, 80],
+                "accept_description": ["4K 超清", "1080P 高清"],
+                "dash": {
+                    "video": [{"id": 80, "baseUrl": "https://cdn/1080.m4s", "width": 1920, "height": 1080, "codecs": "avc1"}],
+                    "audio": [{"id": 30280, "baseUrl": "https://cdn/a.m4s", "codecs": "mp4a"}]
+                }
+            }
+        });
+        let pgc_4k = serde_json::json!({
+            "code": 0,
+            "result": {
+                "video_info": {
+                    "quality": 120,
+                    "accept_quality": [120, 80],
+                    "accept_description": ["4K 超清", "1080P 高清"],
+                    "dash": {
+                        "video": [{"id": 120, "baseUrl": "https://cdn/4k.m4s", "width": 3840, "height": 2160, "codecs": "hev1"}],
+                        "audio": [{"id": 30280, "baseUrl": "https://cdn/a.m4s", "codecs": "mp4a"}]
+                    }
+                }
+            }
+        });
+        let u = parse_play_stream_from_value(&ugc, 120);
+        let p = parse_play_stream_from_value(&pgc_4k, 120);
+        assert_eq!(max_dash_qn(&u), 80);
+        assert_eq!(max_dash_qn(&p), 120);
+        let best = pick_better_stream(u, p);
+        assert_eq!(max_dash_qn(&best), 120);
+        assert_eq!(best.width, 3840);
+        assert_eq!(best.height, 2160);
     }
 
     #[test]

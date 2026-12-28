@@ -3,7 +3,7 @@ use bili_cast::{
     TvCastReceiver, TvPlaybackStatus,
 };
 use bili_danmaku::DanmakuFilterConfig;
-use bili_net::{parse_live_danmaku_event, AccountSession, BiliClient};
+use bili_net::{parse_live_danmaku_event, AccountSession, BiliClient, RoamingConfig};
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -268,6 +268,41 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPlayUrlMp4(
         .block_on(client().get_play_url_mp4(&id, cid, qn))
     {
         Ok(url) => ok_json(&mut env, &url),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetRoamingConfig(
+    mut env: JNIEnv,
+    _class: JClass,
+    config_json: JString,
+) -> jstring {
+    let raw = jstr_to_string(&mut env, config_json);
+    match serde_json::from_str::<RoamingConfig>(&raw) {
+        Ok(cfg) => {
+            runtime().block_on(client().set_roaming_config(cfg));
+            ok_json(&mut env, &true)
+        }
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPgcPlayUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    bvid: JString,
+    cid: jlong,
+    ep_id: jlong,
+    season_id: jlong,
+    qn: jint,
+) -> jstring {
+    let id = jstr_to_string(&mut env, bvid);
+    match runtime()
+        .block_on(client().get_pgc_play_url(&id, cid, ep_id, season_id, qn))
+    {
+        Ok(stream) => ok_json(&mut env, &stream),
         Err(e) => err_json(&mut env, e),
     }
 }

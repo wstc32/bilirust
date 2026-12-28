@@ -204,6 +204,18 @@ public final class SettingsCenterDialog {
                         });
                 break;
             case 1: // 画质与解码
+                addSwitchRow(ctx, host, "漫游高画质与番剧解析",
+                        "Web 限流或番剧受限时自动尝试 TV 端真实 4K / PGC 通道",
+                        prefs.isRoamingEnabled(), v -> {
+                            prefs.setRoamingEnabled(v);
+                            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                        }, d);
+                addSwitchRow(ctx, host, "优先 TV/App 端真 4K 解析",
+                        "自动对比并选用真实分辨率更高的 DASH 视频轨",
+                        prefs.isPreferTvPlayUrlEnabled(), v -> {
+                            prefs.setPreferTvPlayUrlEnabled(v);
+                            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                        }, d);
                 addChoiceRow(ctx, host, "Wi-Fi 默认清晰度", qnLabel(prefs.getDefaultWifiQn()),
                         "按账号权限自动匹配最高可用画质（含 4K / HDR / 杜比视界）", d, tv -> {
                             int[] qns = {126, 125, 120, 116, 112, 80, 64, 32};

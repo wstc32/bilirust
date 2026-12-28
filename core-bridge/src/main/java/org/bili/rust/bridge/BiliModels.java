@@ -25,6 +25,9 @@ public final class BiliModels {
         public boolean isPaid;
         /** Comment timestamp jump target (ms); 0 = start. */
         public long startMs;
+        /** PGC (bangumi / movie / documentary) identifiers when opened from Bangumi UI. */
+        public long seasonId;
+        public long epId;
     }
 
     public static final class BangumiItem {

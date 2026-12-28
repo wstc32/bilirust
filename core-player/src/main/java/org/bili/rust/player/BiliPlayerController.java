@@ -46,6 +46,7 @@ public final class BiliPlayerController {
         default void onVideoSizeChanged(int width, int height, boolean isPortrait) {}
         default void onPlaybackError(String message) {}
         default void onFirstFrameRendered() {}
+        default void onPlaybackEnded() {}
     }
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
@@ -229,6 +230,8 @@ public final class BiliPlayerController {
                 dispatchVideoSizeIfChanged();
                 if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
                     startTicking();
+                } else if (playbackState == Player.STATE_ENDED && listener != null) {
+                    listener.onPlaybackEnded();
                 }
             }
 

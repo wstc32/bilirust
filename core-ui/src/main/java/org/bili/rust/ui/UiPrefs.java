@@ -201,6 +201,40 @@ public final class UiPrefs {
     public boolean isClipboardAutoJumpEnabled() { return sp.getBoolean("clipboard_auto_jump", true); }
     public void setClipboardAutoJumpEnabled(boolean v) { sp.edit().putBoolean("clipboard_auto_jump", v).apply(); }
 
+    // BiliRoaming high-res (true 4K/HDR/Dolby) & PGC PlayURL settings
+    public boolean isRoamingEnabled() { return sp.getBoolean("roaming_enabled", true); }
+    public void setRoamingEnabled(boolean v) { sp.edit().putBoolean("roaming_enabled", v).apply(); }
+
+    public boolean isPreferTvPlayUrlEnabled() { return sp.getBoolean("roaming_prefer_tv", true); }
+    public void setPreferTvPlayUrlEnabled(boolean v) { sp.edit().putBoolean("roaming_prefer_tv", v).apply(); }
+
+    public String getRoamingCnServer() { return sp.getString("roaming_cn_srv", ""); }
+    public void setRoamingCnServer(String v) { sp.edit().putString("roaming_cn_srv", v != null ? v.trim() : "").apply(); }
+
+    public String getRoamingHkServer() { return sp.getString("roaming_hk_srv", ""); }
+    public void setRoamingHkServer(String v) { sp.edit().putString("roaming_hk_srv", v != null ? v.trim() : "").apply(); }
+
+    public String getRoamingTwServer() { return sp.getString("roaming_tw_srv", ""); }
+    public void setRoamingTwServer(String v) { sp.edit().putString("roaming_tw_srv", v != null ? v.trim() : "").apply(); }
+
+    public String getRoamingThServer() { return sp.getString("roaming_th_srv", ""); }
+    public void setRoamingThServer(String v) { sp.edit().putString("roaming_th_srv", v != null ? v.trim() : "").apply(); }
+
+    public String buildRoamingConfigJson() {
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("enabled", isRoamingEnabled());
+            obj.put("prefer_tv_playurl", isPreferTvPlayUrlEnabled());
+            obj.put("cn_server", getRoamingCnServer());
+            obj.put("hk_server", getRoamingHkServer());
+            obj.put("tw_server", getRoamingTwServer());
+            obj.put("th_server", getRoamingThServer());
+            return obj.toString();
+        } catch (Throwable ignored) {
+            return "{}";
+        }
+    }
+
     // Accessibility Care Mode (anti-tremor / larger slop / disable complex gestures)
     public boolean isCareModeEnabled() { return sp.getBoolean("care_mode", false); }
     public void setCareModeEnabled(boolean v) { sp.edit().putBoolean("care_mode", v).apply(); }
