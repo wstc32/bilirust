@@ -987,6 +987,10 @@ public final class TvMainActivity extends AppCompatActivity {
         } else {
             row.videoAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TV_SWIMLANE);
             row.videoAdapter.setColumns(4);
+            row.videoAdapter.setOnVideoLongClickListener((card, pos) ->
+                    org.bili.rust.ui.VideoActionSheetHelper.show(this, card,
+                            org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED,
+                            this::openPlayer, null));
             row.videoAdapter.setImagePriority(regionRid == 0
                     ? org.bili.rust.ui.ImageLoadLogic.PRIORITY_FIRST_SCREEN
                     : org.bili.rust.ui.ImageLoadLogic.PRIORITY_BELOW_FOLD);
@@ -1112,6 +1116,10 @@ public final class TvMainActivity extends AppCompatActivity {
         rvGrid.setFocusable(false);
         gridAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TV_GRID);
         gridAdapter.setColumns(gridSpan);
+        gridAdapter.setOnVideoLongClickListener((card, pos) ->
+                org.bili.rust.ui.VideoActionSheetHelper.show(this, card,
+                        org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED,
+                        this::openPlayer, null));
         gridAdapter.setOnVideoFocusListener((card, pos) -> {
             contentRow = -1;
             contentPos = pos;

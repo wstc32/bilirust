@@ -69,6 +69,13 @@ public final class BiliPlayerController {
     private String activeMediaBadge = "";
     private final PlayerView playerView;
     private final DanmakuOverlayView danmakuView;
+    private SubtitleOverlayView subtitleView;
+    private List<BiliModels.SubtitleCue> activeSubtitleCues = new ArrayList<>();
+    private boolean subtitleEnabled = false;
+    private SubtitleOverlayView.Style subtitleStyle = new SubtitleOverlayView.Style();
+    private boolean trialVipQualityEnabled = false;
+    private Runnable trialRenewalListener;
+    private long lastTrialRenewalMs = 0L;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<BiliModels.SponsorSegment> sponsorSegments = new ArrayList<>();
     private final Set<String> skippedSponsorIds = new HashSet<>();
@@ -150,6 +157,9 @@ public final class BiliPlayerController {
                 if (danmakuView != null) {
                     float spd = player.getPlaybackParameters().speed;
                     danmakuView.syncClock(pos, playing, spd);
+                }
+                if (subtitleView != null) {
+                    subtitleView.updatePosition(pos);
                 }
                 checkSponsorSkip(pos);
 
@@ -234,6 +244,9 @@ public final class BiliPlayerController {
                 if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
                     startTicking();
                 } else if (playbackState == Player.STATE_ENDED) {
+                    if (tryTriggerTrialRenewal(player.getCurrentPosition(), Math.max(0L, player.getDuration()))) {
+                        return;
+                    }
                     if (releaseAudioFocusOnPause) {
                         abandonSystemAudioFocus();
                     }
@@ -266,6 +279,10 @@ public final class BiliPlayerController {
                 }
                 if (!liveMode && lastStream != null) {
                     long resumePos = Math.max(0, player.getCurrentPosition());
+                    if (isHttpForbiddenOrGone(error)
+                            && tryTriggerTrialRenewal(resumePos, Math.max(0L, player.getDuration()))) {
+                        return;
+                    }
                     // 1. Try DASH backup URLs for current video/audio track first
                     BiliModels.DashTrack currentVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
                             lastStream.dashVideos, lastStream.quality, forceAvcFallback);
@@ -1007,10 +1024,84 @@ public final class BiliPlayerController {
         return released;
     }
 
+    public void setSubtitleOverlay(SubtitleOverlayView view) {
+        this.subtitleView = view;
+        if (view != null) {
+            view.setStyle(subtitleStyle);
+            view.setCues(activeSubtitleCues);
+            view.setSubtitleEnabled(subtitleEnabled);
+            view.updatePosition(getCurrentPosition());
+        }
+    }
+
+    public void setSubtitleCues(List<BiliModels.SubtitleCue> cues, boolean enabled) {
+        activeSubtitleCues.clear();
+        if (cues != null) {
+            activeSubtitleCues.addAll(cues);
+        }
+        subtitleEnabled = enabled;
+        if (subtitleView != null) {
+            subtitleView.setCues(activeSubtitleCues);
+            subtitleView.setSubtitleEnabled(enabled);
+            subtitleView.updatePosition(getCurrentPosition());
+        }
+    }
+
+    public void setSubtitleStyle(SubtitleOverlayView.Style style) {
+        subtitleStyle = style != null ? style.copy() : new SubtitleOverlayView.Style();
+        if (subtitleView != null) {
+            subtitleView.setStyle(subtitleStyle);
+        }
+    }
+
+    public List<BiliModels.SubtitleCue> getActiveSubtitleCues() {
+        return new ArrayList<>(activeSubtitleCues);
+    }
+
+    public boolean isSubtitleEnabled() {
+        return subtitleEnabled;
+    }
+
+    public SubtitleOverlayView.Style getSubtitleStyle() {
+        return subtitleStyle.copy();
+    }
+
+    public void setTrialVipQualityEnabled(boolean enabled) {
+        this.trialVipQualityEnabled = enabled;
+    }
+
+    public void setTrialRenewalListener(Runnable listener) {
+        this.trialRenewalListener = listener;
+    }
+
+    private boolean tryTriggerTrialRenewal(long posMs, long durMs) {
+        if (!trialVipQualityEnabled || trialRenewalListener == null || lastStream == null || !lastStream.isPreview) {
+            return false;
+        }
+        if (durMs > 0 && posMs >= durMs - 5000L) {
+            return false;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastTrialRenewalMs < 10_000L) {
+            return false;
+        }
+        lastTrialRenewalMs = now;
+        handler.post(trialRenewalListener);
+        return true;
+    }
+
+    private static boolean isHttpForbiddenOrGone(PlaybackException error) {
+        if (error == null) return false;
+        int code = error.errorCode;
+        return code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                || (error.getMessage() != null && (error.getMessage().contains("403") || error.getMessage().contains("410")));
+    }
+
     public void release() {
         if (released) return;
         released = true;
         listener = null;
+        trialRenewalListener = null;
         stopTicking();
         player.release();
     }

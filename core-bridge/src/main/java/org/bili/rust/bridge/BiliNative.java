@@ -41,6 +41,9 @@ public final class BiliNative {
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
     public static native String nativeGetDmMask(String bvid, long cid);
     public static native String nativeGetDmMaskSegment(String maskUrl, long segmentIndex);
+    public static native String nativeGetSubtitleList(String bvid, long cid);
+    public static native String nativeFetchSubtitleCues(String subtitleUrl, boolean convertToSimplified);
+    public static native String nativeParseSubtitleContent(String rawContent, boolean convertToSimplified);
     public static native String nativeGetReplies(long aid, String nextOffset);
     public static native String nativeGetRepliesSorted(long aid, String nextOffset, int mode);
     public static native String nativeGetSponsorSegments(String bvid);

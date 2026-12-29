@@ -1,10 +1,15 @@
 pub mod roaming;
+pub mod subtitle;
 pub mod wbi;
 
 pub use roaming::{
     parse_roaming_server_list, roaming_base_url, DownloadResult, RoamingConfig, ServerTestResult,
     UposPreset, UposTestResult, DEFAULT_ROAMING_CN_SERVER, DEFAULT_ROAMING_HK_SERVER,
     DEFAULT_ROAMING_TH_SERVER, DEFAULT_ROAMING_TW_SERVER, ROAMING_REQUEST_TIMEOUT,
+};
+pub use subtitle::{
+    normalize_subtitle_url, parse_bcc_subtitles, parse_subtitle_list, trad_to_simp, SubtitleCue,
+    SubtitleListResponse, SubtitleTrack,
 };
 
 use bili_danmaku::{process_danmaku, DanmakuFilterConfig, FlatDanmaku};
@@ -283,6 +288,8 @@ pub struct PlayStreamInfo {
     pub height: i32,
     #[serde(default)]
     pub is_portrait: bool,
+    #[serde(default)]
+    pub is_preview: bool,
 }
 
 /// One rich-text segment: plain text or an inline emote image.
@@ -2041,6 +2048,7 @@ impl BiliClient {
                     width: 0,
                     height: 0,
                     is_portrait: false,
+                    is_preview: false,
                 });
             }
         }
@@ -2067,7 +2075,9 @@ impl BiliClient {
         let mut is_preview = false;
         let mut last_err: Option<NetError> = None;
 
-        let try_look = if roaming.enabled && roaming.disable_try_watch_vip_quality {
+        let try_look = if roaming.enabled && roaming.trial_vip_quality {
+            1
+        } else if roaming.enabled && roaming.disable_try_watch_vip_quality {
             0
         } else {
             1
@@ -2331,7 +2341,9 @@ impl BiliClient {
 
     async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
         let roaming = self.get_roaming_config().await;
-        let try_look = if roaming.enabled && roaming.disable_try_watch_vip_quality {
+        let try_look = if roaming.enabled && roaming.trial_vip_quality {
+            "1"
+        } else if roaming.enabled && roaming.disable_try_watch_vip_quality {
             "0"
         } else {
             "1"
@@ -2401,6 +2413,74 @@ impl BiliClient {
         let bytes = self.http.get(mask_url).send().await?.bytes().await?;
         parse_webmask_segment(&bytes, segment_index)
             .map_err(|e| NetError::Invalid(e))
+    }
+
+    /// Fetch official CC / AI / translation subtitle track list for a video CID.
+    pub async fn get_subtitle_list(
+        &self,
+        bvid: &str,
+        cid: i64,
+    ) -> Result<SubtitleListResponse, NetError> {
+        let mut params = BTreeMap::new();
+        params.insert("bvid".to_string(), bvid.trim().to_string());
+        params.insert("cid".to_string(), cid.to_string());
+        match self
+            .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/v2", params)
+            .await
+        {
+            Ok(json) => Ok(subtitle::parse_subtitle_list(&json, "player/wbi/v2")),
+            Err(_) => {
+                let url = format!(
+                    "https://api.bilibili.com/x/player/v2?bvid={}&cid={}",
+                    urlencoding::encode(bvid.trim()),
+                    cid
+                );
+                let headers = self.build_headers_internal(true).await;
+                let json: Value = self
+                    .http
+                    .get(&url)
+                    .headers(headers)
+                    .header(REFERER, DEFAULT_REFERER)
+                    .send()
+                    .await?
+                    .json()
+                    .await?;
+                check_api_code(&json)?;
+                Ok(subtitle::parse_subtitle_list(&json, "player/v2"))
+            }
+        }
+    }
+
+    /// Download and parse a BCC JSON (or SRT) subtitle file. Never sends account cookies to CDN.
+    pub async fn fetch_subtitle_cues(
+        &self,
+        subtitle_url: &str,
+        convert_to_simplified: bool,
+    ) -> Result<Vec<SubtitleCue>, NetError> {
+        let url = subtitle::normalize_subtitle_url(subtitle_url);
+        if url.is_empty() {
+            return Err(NetError::Invalid("字幕地址为空".into()));
+        }
+        let body = self
+            .http
+            .get(&url)
+            .header(REFERER, DEFAULT_REFERER)
+            .header(USER_AGENT, DEFAULT_UA)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        subtitle::parse_bcc_subtitles(&body, convert_to_simplified).map_err(NetError::Invalid)
+    }
+
+    /// Parse locally imported BCC JSON or SRT subtitle text.
+    pub fn parse_local_subtitle(
+        &self,
+        raw: &str,
+        convert_to_simplified: bool,
+    ) -> Result<Vec<SubtitleCue>, NetError> {
+        subtitle::parse_bcc_subtitles(raw, convert_to_simplified).map_err(NetError::Invalid)
     }
 
     pub async fn get_danmaku_segment(
@@ -5252,6 +5332,8 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
         width = tw;
         height = th;
     }
+    let is_preview = d["is_preview"].as_i64().unwrap_or(0) == 1
+        || json["result"]["is_preview"].as_i64().unwrap_or(0) == 1;
     PlayStreamInfo {
         quality,
         accept_qualities,
@@ -5263,6 +5345,7 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
         width,
         height,
         is_portrait: is_portrait_dimension(width, height, rotate),
+        is_preview,
     }
 }
 

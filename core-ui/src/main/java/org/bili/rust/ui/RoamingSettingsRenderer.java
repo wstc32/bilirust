@@ -269,6 +269,10 @@ public final class RoamingSettingsRenderer {
                             prefs.setCustomDownloadThread(val);
                             syncAndRefresh.run();
                         }));
+        addDivider(ctx, gDl, pal);
+        addArrow(ctx, gDl, pal, "已缓存视频管理 / 导出到相册",
+                "将应用私有缓存视频导出至 Movies/BiliRust（MediaStore）",
+                "管理", v -> MediaExportHelper.showCachedVideosExportDialog(ctx, pal.isTv));
 
         // ============================================================
         // 4. UPOS 与 PCDN
@@ -353,10 +357,17 @@ public final class RoamingSettingsRenderer {
                     syncOnly.run();
                 });
         addDivider(ctx, gQual, pal);
-        addSwitch(ctx, gQual, pal, "禁用免费试看大会员清晰度", "playurl 请求不发送 try_look=1",
+        addSwitch(ctx, gQual, pal, "禁用免费试看大会员清晰度", "playurl 请求不发送 try_look=1（与无限试用互斥）",
                 prefs.isDisableTryWatchVipQualityEnabled(), v -> {
                     prefs.setDisableTryWatchVipQualityEnabled(v);
-                    syncOnly.run();
+                    syncAndRefresh.run();
+                });
+        addDivider(ctx, gQual, pal);
+        addSwitch(ctx, gQual, pal, "无限试用会员画质（实验性）",
+                "默认关。强制 try_look=1 并在试看中断时尝试续拉；会员档位资格由官方服务端决定，存在账号风控风险",
+                prefs.isTrialVipQualityEnabled(), v -> {
+                    prefs.setTrialVipQualityEnabled(v);
+                    syncAndRefresh.run();
                 });
         addDivider(ctx, gQual, pal);
         addSwitch(ctx, gQual, pal, "首选 Hi-Res 无损音轨", "同时存在杜比与 Hi-Res 时优先 Hi-Res FLAC",
@@ -378,7 +389,47 @@ public final class RoamingSettingsRenderer {
                 });
 
         // ============================================================
-        // 6. 弹幕过滤
+        // 6. 字幕设置（官方 CC / AI 字幕）
+        // ============================================================
+        addHeader(ctx, host, pal, "字幕设置");
+        LinearLayout gSub = createGroup(ctx, host, pal);
+        addSwitch(ctx, gSub, pal, "启用自定义字幕渲染", "使用原生覆盖层渲染官方 CC/AI 字幕（支持繁简转换）",
+                prefs.isCustomSubtitleEnabled(), v -> {
+                    prefs.setCustomSubtitleEnabled(v);
+                    syncOnly.run();
+                });
+        addDivider(ctx, gSub, pal);
+        addSwitch(ctx, gSub, pal, "自动选择中文 / AI 字幕", "打开有字幕视频时优先自动挂载中文或 AI 轨",
+                prefs.isAutoSelectAiSubtitleEnabled(), v -> {
+                    prefs.setAutoSelectAiSubtitleEnabled(v);
+                    syncOnly.run();
+                });
+        addDivider(ctx, gSub, pal);
+        addSwitch(ctx, gSub, pal, "自动生成简中转换轨", "存在繁体字幕时自动生成本地简中转换轨选项",
+                prefs.isAutoGenerateSubtitleEnabled(), v -> {
+                    prefs.setAutoGenerateSubtitleEnabled(v);
+                    syncOnly.run();
+                });
+        addDivider(ctx, gSub, pal);
+        addSwitch(ctx, gSub, pal, "悬浮小窗显示字幕", "应用外悬浮小窗播放时同步渲染当前字幕",
+                prefs.isMiniSubtitleEnabled(), v -> {
+                    prefs.setMiniSubtitleEnabled(v);
+                    syncOnly.run();
+                });
+        addDivider(ctx, gSub, pal);
+        addSwitch(ctx, gSub, pal, "字幕导入与保存", "在字幕菜单启用粘贴导入 BCC/SRT 与导出 .srt",
+                prefs.isSubtitleImportSaveEnabled(), v -> {
+                    prefs.setSubtitleImportSaveEnabled(v);
+                    syncOnly.run();
+                });
+        addDivider(ctx, gSub, pal);
+        addArrow(ctx, gSub, pal, "字幕样式设置",
+                "字号 " + prefs.getSubtitleFontSizeSp() + "sp · 描边 " + prefs.getSubtitleStrokeWidthDp()
+                        + "dp · 底部偏移 " + prefs.getSubtitleBottomOffsetPercent() + "%（翻译由官方 AI 翻译轨覆盖）",
+                "设置", v -> SubtitleSheetHelper.showStyleDialog(ctx, prefs, pal.isTv, syncAndRefresh));
+
+        // ============================================================
+        // 7. 弹幕过滤
         // ============================================================
         addHeader(ctx, host, pal, "弹幕过滤");
         LinearLayout gDm = createGroup(ctx, host, pal);

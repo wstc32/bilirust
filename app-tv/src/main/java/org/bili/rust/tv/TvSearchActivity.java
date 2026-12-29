@@ -184,8 +184,19 @@ public final class TvSearchActivity extends AppCompatActivity {
             Intent i = new Intent(this, TvPlayerActivity.class);
             i.putExtra("bvid", card.bvid);
             i.putExtra("title", card.title);
+            i.putExtra("pic", card.pic);
             org.bili.rust.ui.MotionHelper.startTv(this, i);
         }, VideoCardAdapter.CardStyle.TV_GRID);
+        adapter.setOnVideoLongClickListener((card, pos) ->
+                org.bili.rust.ui.VideoActionSheetHelper.show(this, card,
+                        org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED,
+                        c -> {
+                            Intent i = new Intent(this, TvPlayerActivity.class);
+                            i.putExtra("bvid", c.bvid);
+                            i.putExtra("title", c.title);
+                            i.putExtra("pic", c.pic);
+                            org.bili.rust.ui.MotionHelper.startTv(this, i);
+                        }, null));
         final int spanFinal = span;
         adapter.setOnVideoFocusListener((card, pos) -> {
             if (!loading && hasMore && pos >= adapter.getItemCount() - spanFinal * 2) {

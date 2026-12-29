@@ -307,9 +307,16 @@ public final class UiPrefs {
             obj.put("live_quality_cell", getLiveQualityCell());
             obj.put("mini_follow_full", isMiniFollowFullEnabled());
             obj.put("disable_try_watch_vip_quality", isDisableTryWatchVipQualityEnabled());
+            obj.put("trial_vip_quality", isTrialVipQualityEnabled());
             obj.put("prefer_lossless", isPreferLosslessEnabled());
             obj.put("clear_audio", isClearAudioEnabled());
             obj.put("remember_lossless_setting", isRememberLosslessSettingEnabled());
+
+            obj.put("custom_subtitle", isCustomSubtitleEnabled());
+            obj.put("auto_select_ai_subtitle", isAutoSelectAiSubtitleEnabled());
+            obj.put("auto_generate_subtitle", isAutoGenerateSubtitleEnabled());
+            obj.put("mini_subtitle", isMiniSubtitleEnabled());
+            obj.put("subtitle_import_save", isSubtitleImportSaveEnabled());
 
             obj.put("danmaku_filter_level", getDanmakuFilterLevel());
             obj.put("danmaku_block_keywords", toJsonArray(getDanmakuBlockKeywords()));
@@ -389,9 +396,19 @@ public final class UiPrefs {
             if (obj.has("live_quality_cell")) ed.putInt("roaming_live_qn_cell", obj.optInt("live_quality_cell", 400));
             if (obj.has("mini_follow_full")) ed.putBoolean("roaming_mini_follow_full", obj.optBoolean("mini_follow_full"));
             if (obj.has("disable_try_watch_vip_quality")) ed.putBoolean("roaming_disable_try_vip", obj.optBoolean("disable_try_watch_vip_quality"));
+            if (obj.has("trial_vip_quality")) {
+                boolean trial = obj.optBoolean("trial_vip_quality");
+                ed.putBoolean("roaming_trial_vip_quality", trial);
+                if (trial) ed.putBoolean("roaming_disable_try_vip", false);
+            }
             if (obj.has("prefer_lossless")) ed.putBoolean("roaming_prefer_lossless", obj.optBoolean("prefer_lossless"));
             if (obj.has("clear_audio")) ed.putBoolean("roaming_clear_audio", obj.optBoolean("clear_audio"));
             if (obj.has("remember_lossless_setting")) ed.putBoolean("roaming_remember_lossless", obj.optBoolean("remember_lossless_setting"));
+            if (obj.has("custom_subtitle")) ed.putBoolean("roaming_custom_subtitle", obj.optBoolean("custom_subtitle"));
+            if (obj.has("auto_select_ai_subtitle")) ed.putBoolean("roaming_auto_select_ai_sub", obj.optBoolean("auto_select_ai_subtitle"));
+            if (obj.has("auto_generate_subtitle")) ed.putBoolean("roaming_auto_gen_sub", obj.optBoolean("auto_generate_subtitle"));
+            if (obj.has("mini_subtitle")) ed.putBoolean("roaming_mini_subtitle", obj.optBoolean("mini_subtitle"));
+            if (obj.has("subtitle_import_save")) ed.putBoolean("roaming_sub_import_save", obj.optBoolean("subtitle_import_save"));
             if (obj.has("danmaku_filter_level")) ed.putInt("roaming_dm_filter_level", Math.max(0, Math.min(10, obj.optInt("danmaku_filter_level", 0))));
             if (obj.has("danmaku_block_keywords")) ed.putString("roaming_dm_block_kw", joinCsv(obj.optJSONArray("danmaku_block_keywords")));
             if (obj.has("disable_vip_dm_colorful")) ed.putBoolean("roaming_disable_vip_dm_colorful", obj.optBoolean("disable_vip_dm_colorful"));
@@ -510,7 +527,43 @@ public final class UiPrefs {
     public boolean isMiniFollowFullEnabled() { return sp.getBoolean("roaming_mini_follow_full", false); }
     public void setMiniFollowFullEnabled(boolean v) { sp.edit().putBoolean("roaming_mini_follow_full", v).apply(); }
     public boolean isDisableTryWatchVipQualityEnabled() { return sp.getBoolean("roaming_disable_try_vip", false); }
-    public void setDisableTryWatchVipQualityEnabled(boolean v) { sp.edit().putBoolean("roaming_disable_try_vip", v).apply(); }
+    public void setDisableTryWatchVipQualityEnabled(boolean v) {
+        SharedPreferences.Editor ed = sp.edit().putBoolean("roaming_disable_try_vip", v);
+        if (v) ed.putBoolean("roaming_trial_vip_quality", false);
+        ed.apply();
+    }
+    public boolean isTrialVipQualityEnabled() { return sp.getBoolean("roaming_trial_vip_quality", false); }
+    public void setTrialVipQualityEnabled(boolean v) {
+        SharedPreferences.Editor ed = sp.edit().putBoolean("roaming_trial_vip_quality", v);
+        if (v) ed.putBoolean("roaming_disable_try_vip", false);
+        ed.apply();
+    }
+    public boolean isCustomSubtitleEnabled() { return sp.getBoolean("roaming_custom_subtitle", false); }
+    public void setCustomSubtitleEnabled(boolean v) { sp.edit().putBoolean("roaming_custom_subtitle", v).apply(); }
+    public boolean isAutoSelectAiSubtitleEnabled() { return sp.getBoolean("roaming_auto_select_ai_sub", false); }
+    public void setAutoSelectAiSubtitleEnabled(boolean v) { sp.edit().putBoolean("roaming_auto_select_ai_sub", v).apply(); }
+    public boolean isAutoGenerateSubtitleEnabled() { return sp.getBoolean("roaming_auto_gen_sub", false); }
+    public void setAutoGenerateSubtitleEnabled(boolean v) { sp.edit().putBoolean("roaming_auto_gen_sub", v).apply(); }
+    public boolean isMiniSubtitleEnabled() { return sp.getBoolean("roaming_mini_subtitle", false); }
+    public void setMiniSubtitleEnabled(boolean v) { sp.edit().putBoolean("roaming_mini_subtitle", v).apply(); }
+    public boolean isSubtitleImportSaveEnabled() { return sp.getBoolean("roaming_sub_import_save", false); }
+    public void setSubtitleImportSaveEnabled(boolean v) { sp.edit().putBoolean("roaming_sub_import_save", v).apply(); }
+    public int getSubtitleFontSizeSp() { return Math.max(12, Math.min(36, sp.getInt("sub_font_size_sp", 18))); }
+    public void setSubtitleFontSizeSp(int v) { sp.edit().putInt("sub_font_size_sp", Math.max(12, Math.min(36, v))).apply(); }
+    public int getSubtitleTextColor() { return sp.getInt("sub_text_color", 0xFFFFFFFF); }
+    public void setSubtitleTextColor(int c) { sp.edit().putInt("sub_text_color", c).apply(); }
+    public int getSubtitleStrokeColor() { return sp.getInt("sub_stroke_color", 0xFF000000); }
+    public void setSubtitleStrokeColor(int c) { sp.edit().putInt("sub_stroke_color", c).apply(); }
+    public float getSubtitleStrokeWidthDp() { return Math.max(0f, Math.min(6f, sp.getFloat("sub_stroke_width_dp", 2.5f))); }
+    public void setSubtitleStrokeWidthDp(float w) { sp.edit().putFloat("sub_stroke_width_dp", Math.max(0f, Math.min(6f, w))).apply(); }
+    public int getSubtitleBgColor() { return sp.getInt("sub_bg_color", 0x88000000); }
+    public void setSubtitleBgColor(int c) { sp.edit().putInt("sub_bg_color", c).apply(); }
+    public boolean isSubtitleRemoveBg() { return sp.getBoolean("sub_remove_bg", false); }
+    public void setSubtitleRemoveBg(boolean v) { sp.edit().putBoolean("sub_remove_bg", v).apply(); }
+    public int getSubtitleBottomOffsetPercent() { return Math.max(4, Math.min(40, sp.getInt("sub_bottom_offset_pct", 10))); }
+    public void setSubtitleBottomOffsetPercent(int v) { sp.edit().putInt("sub_bottom_offset_pct", Math.max(4, Math.min(40, v))).apply(); }
+    public boolean isSubtitleBold() { return sp.getBoolean("sub_bold", true); }
+    public void setSubtitleBold(boolean v) { sp.edit().putBoolean("sub_bold", v).apply(); }
     public boolean isPreferLosslessEnabled() { return sp.getBoolean("roaming_prefer_lossless", false); }
     public void setPreferLosslessEnabled(boolean v) { sp.edit().putBoolean("roaming_prefer_lossless", v).apply(); }
     public boolean isClearAudioEnabled() { return sp.getBoolean("roaming_clear_audio", false); }

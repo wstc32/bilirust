@@ -1567,6 +1567,48 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCreateVote(
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSubtitleList(
+    mut env: JNIEnv,
+    _class: JClass,
+    bvid: JString,
+    cid: jlong,
+) -> jstring {
+    let id = jstr_to_string(&mut env, bvid);
+    match runtime().block_on(client().get_subtitle_list(&id, cid)) {
+        Ok(resp) => ok_json(&mut env, &resp),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeFetchSubtitleCues(
+    mut env: JNIEnv,
+    _class: JClass,
+    subtitle_url: JString,
+    convert_to_simplified: jboolean,
+) -> jstring {
+    let url = jstr_to_string(&mut env, subtitle_url);
+    match runtime().block_on(client().fetch_subtitle_cues(&url, convert_to_simplified != 0)) {
+        Ok(cues) => ok_json(&mut env, &cues),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeParseSubtitleContent(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_content: JString,
+    convert_to_simplified: jboolean,
+) -> jstring {
+    let raw = jstr_to_string(&mut env, raw_content);
+    match client().parse_local_subtitle(&raw, convert_to_simplified != 0) {
+        Ok(cues) => ok_json(&mut env, &cues),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

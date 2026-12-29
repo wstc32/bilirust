@@ -132,4 +132,34 @@ public final class BiliRepositoryParseTest {
         assertEquals(34L, b.selectedEasterEgg.id);
         assertEquals(4, b.selectedEasterEgg.duration);
     }
+
+    @Test
+    public void parseSubtitleListAndCues_mapsFieldsProperly() throws Exception {
+        String listRaw = "{\"need_login_subtitle\":false,\"source\":\"player/wbi/v2\","
+                + "\"tracks\":["
+                + "{\"id\":101,\"lan\":\"ai-zh\",\"lan_doc\":\"中文（自动生成）\","
+                + "\"subtitle_url\":\"https://aisubtitle.hdslb.com/a.json\",\"ai_type\":0,"
+                + "\"ai_status\":2,\"is_ai\":true,\"is_translation\":false,\"is_converted_zh_cn\":false},"
+                + "{\"id\":102,\"lan\":\"zh-Hans-conv\",\"lan_doc\":\"中文（简中转换）\","
+                + "\"subtitle_url\":\"https://i0.hdslb.com/b.json\",\"ai_type\":0,"
+                + "\"ai_status\":0,\"is_ai\":false,\"is_translation\":false,\"is_converted_zh_cn\":true},"
+                + "{\"id\":103,\"lan\":\"empty\",\"lan_doc\":\"空轨\",\"subtitle_url\":\"\"}"
+                + "]}";
+        BiliModels.SubtitleListResponse resp =
+                BiliRepository.parseSubtitleList(new org.json.JSONObject(listRaw));
+        assertEquals("player/wbi/v2", resp.source);
+        assertEquals(2, resp.tracks.size());
+        assertTrue(resp.tracks.get(0).isAi);
+        assertEquals("zh-Hans-conv", resp.tracks.get(1).lan);
+        assertTrue(resp.tracks.get(1).isConvertedZhCn);
+
+        String cuesRaw = "[{\"from_ms\":500,\"to_ms\":2000,\"content\":\"你好世界\",\"location\":2},"
+                + "{\"from_ms\":2500,\"to_ms\":3000,\"content\":\"\"}]";
+        List<BiliModels.SubtitleCue> cues =
+                BiliRepository.parseSubtitleCues(new JSONArray(cuesRaw));
+        assertEquals(1, cues.size());
+        assertEquals(500L, cues.get(0).fromMs);
+        assertEquals(2000L, cues.get(0).toMs);
+        assertEquals("你好世界", cues.get(0).content);
+    }
 }

@@ -36,12 +36,17 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private UiPrefs prefs;
     private BiliPlayerController controller;
     private DanmakuOverlayView danmakuView;
+    private org.bili.rust.player.SubtitleOverlayView subtitleView;
     private DanmakuHeatmapView heatmapView;
     private ProgressBar miniProgressBar;
     private View osdTop;
     private View osdBottomChin;
     private TextView tvTitle;
-    private TextView btnTvQuality, btnTvDanmaku, btnTvSpeed, btnTvJump;
+    private TextView btnTvQuality, btnTvDanmaku, btnTvSubtitle, btnTvSaveCover, btnTvSpeed, btnTvJump;
+    private String currentCoverUrl = "";
+    private BiliModels.SubtitleListResponse subtitleListResp;
+    private String activeSubtitleLan = "";
+    private java.util.List<BiliModels.SubtitleCue> activeSubtitleCues = new java.util.ArrayList<>();
     private float currentSpeed = 1.0f;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -319,6 +324,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         org.bili.rust.player.HdrDolbyEngine.activateWindowColorMode(this, prefs.isHdrActivationEnabled());
         PlayerView playerView = findViewById(R.id.tv_player_view);
         danmakuView = findViewById(R.id.tv_danmaku_view);
+        subtitleView = findViewById(R.id.tv_subtitle_view);
         heatmapView = findViewById(R.id.tv_heatmap_view);
         miniProgressBar = findViewById(R.id.tv_mini_progress_bar);
         if (miniProgressBar != null) {
@@ -330,6 +336,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
         tvTitle = findViewById(R.id.tv_player_title);
         btnTvQuality = findViewById(R.id.btn_tv_quality);
         btnTvDanmaku = findViewById(R.id.btn_tv_danmaku);
+        btnTvSubtitle = findViewById(R.id.btn_tv_subtitle);
+        btnTvSaveCover = findViewById(R.id.btn_tv_save_cover);
         btnTvSpeed = findViewById(R.id.btn_tv_speed);
         btnTvJump = findViewById(R.id.btn_tv_jump);
 
@@ -338,6 +346,19 @@ public final class TvPlayerActivity extends AppCompatActivity {
             toggleDanmaku();
             showOsdBriefly();
         });
+        if (btnTvSubtitle != null) {
+            btnTvSubtitle.setOnClickListener(v -> {
+                openTvSubtitlePicker();
+                showOsdBriefly();
+            });
+        }
+        if (btnTvSaveCover != null) {
+            btnTvSaveCover.setOnClickListener(v -> {
+                org.bili.rust.ui.MediaExportHelper.saveCoverToGallery(
+                        this, currentCoverUrl, videoBaseTitle, bvid);
+                showOsdBriefly();
+            });
+        }
         currentSpeed = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialSpeed(prefs);
         btnTvSpeed.setText("倍速：" + currentSpeed + "x");
         btnTvSpeed.setOnClickListener(v -> {
@@ -404,6 +425,13 @@ public final class TvPlayerActivity extends AppCompatActivity {
         danmakuView.setSpeedFactor(prefs.getDanmakuSpeed());
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
+        controller.setSubtitleOverlay(subtitleView);
+        controller.setSubtitleStyle(buildSubtitleStyle());
+        controller.setTrialVipQualityEnabled(prefs.isTrialVipQualityEnabled());
+        controller.setTrialRenewalListener(() -> {
+            if (isFinishing() || isDestroyed() || liveRoomId > 0 || currentCid <= 0) return;
+            fetchPlayUrl(currentCid, controller.getCurrentPosition());
+        });
         controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
         controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
         controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
@@ -658,7 +686,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
         handler.removeCallbacks(deferredFollowRunnable);
         loadGen++;
         entryStartElapsed = android.os.SystemClock.elapsedRealtime();
-        showEntryCover(intent.getStringExtra("pic"));
+        String initPic = intent.getStringExtra("pic");
+        if (initPic != null && !initPic.isEmpty()) currentCoverUrl = initPic;
+        showEntryCover(initPic);
         if (liveRoomId > 0) loadLive(liveRoomId);
         else if (!bvid.isEmpty()) loadVideo(initPos);
     }
@@ -752,6 +782,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         controller.resetDanmakuSegments();
         controller.setSpeed(currentSpeed);
+        if (detail.pic != null && !detail.pic.isEmpty()) {
+            currentCoverUrl = detail.pic;
+        }
         if (detail.pic != null && !detail.pic.isEmpty()
                 && entryCover != null && entryCover.getVisibility() == View.VISIBLE) {
             org.bili.rust.ui.ImageLoader.loadSized(entryCoverImg, detail.pic, 960, 540);
@@ -1967,5 +2000,102 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
+        loadSubtitlesForCid(cid, gen);
+    }
+
+    private org.bili.rust.player.SubtitleOverlayView.Style buildSubtitleStyle() {
+        org.bili.rust.player.SubtitleOverlayView.Style s = new org.bili.rust.player.SubtitleOverlayView.Style();
+        s.fontSizeSp = prefs.getSubtitleFontSizeSp();
+        s.textColor = prefs.getSubtitleTextColor();
+        s.strokeColor = prefs.getSubtitleStrokeColor();
+        s.strokeWidthDp = prefs.getSubtitleStrokeWidthDp();
+        s.bgColor = prefs.getSubtitleBgColor();
+        s.removeBg = prefs.isSubtitleRemoveBg();
+        s.bottomOffsetPercent = prefs.getSubtitleBottomOffsetPercent();
+        s.bold = prefs.isSubtitleBold();
+        return s;
+    }
+
+    private void loadSubtitlesForCid(long cid, int gen) {
+        if (liveRoomId > 0 || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        activeSubtitleLan = "";
+        activeSubtitleCues.clear();
+        subtitleListResp = null;
+        if (btnTvSubtitle != null) btnTvSubtitle.setText("字幕：关");
+        if (controller != null) controller.setSubtitleCues(null, false);
+        repo.getSubtitleList(bvid, cid, new BiliRepository.Callback<BiliModels.SubtitleListResponse>() {
+            @Override public void onSuccess(BiliModels.SubtitleListResponse resp) {
+                if (isFinishing() || isDestroyed() || gen != loadGen || cid != currentCid) return;
+                subtitleListResp = resp;
+                BiliModels.SubtitleTrack auto = org.bili.rust.ui.SubtitleSheetHelper.pickAutoTrack(resp, prefs);
+                if (auto != null) {
+                    selectTvSubtitleTrack(auto, true);
+                }
+            }
+            @Override public void onError(String message) {}
+        });
+    }
+
+    private void selectTvSubtitleTrack(BiliModels.SubtitleTrack track, boolean silent) {
+        if (track == null) return;
+        repo.fetchSubtitleCues(track.subtitleUrl, track.isConvertedZhCn,
+                new BiliRepository.Callback<List<BiliModels.SubtitleCue>>() {
+                    @Override public void onSuccess(List<BiliModels.SubtitleCue> cues) {
+                        if (isFinishing() || isDestroyed()) return;
+                        activeSubtitleLan = track.lan != null ? track.lan : "";
+                        activeSubtitleCues.clear();
+                        if (cues != null) activeSubtitleCues.addAll(cues);
+                        String label = org.bili.rust.ui.SubtitleSheetHelper.formatTrackLabel(track);
+                        if (btnTvSubtitle != null) btnTvSubtitle.setText("字幕：" + label);
+                        if (controller != null) {
+                            controller.setSubtitleStyle(buildSubtitleStyle());
+                            controller.setSubtitleCues(activeSubtitleCues, !activeSubtitleCues.isEmpty());
+                        }
+                        if (!silent) {
+                            org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this,
+                                    "已加载字幕：" + label + "（" + activeSubtitleCues.size() + " 条）",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (!isFinishing() && !isDestroyed() && !silent) {
+                            org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this,
+                                    "字幕加载失败：" + message, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+    }
+
+    private void openTvSubtitlePicker() {
+        org.bili.rust.ui.SubtitleSheetHelper.showTrackDialog(
+                this,
+                subtitleListResp,
+                activeSubtitleLan,
+                activeSubtitleCues,
+                videoBaseTitle,
+                prefs,
+                repo,
+                true,
+                new org.bili.rust.ui.SubtitleSheetHelper.OnTrackSelected() {
+                    @Override public void onSelectOff() {
+                        activeSubtitleLan = "";
+                        activeSubtitleCues.clear();
+                        if (btnTvSubtitle != null) btnTvSubtitle.setText("字幕：关");
+                        if (controller != null) controller.setSubtitleCues(null, false);
+                    }
+                    @Override public void onSelectTrack(BiliModels.SubtitleTrack track) {
+                        selectTvSubtitleTrack(track, false);
+                    }
+                    @Override public void onImportCues(List<BiliModels.SubtitleCue> cues, String label) {
+                        activeSubtitleLan = "local-import";
+                        activeSubtitleCues.clear();
+                        if (cues != null) activeSubtitleCues.addAll(cues);
+                        if (btnTvSubtitle != null) btnTvSubtitle.setText("字幕：" + label);
+                        if (controller != null) {
+                            controller.setSubtitleStyle(buildSubtitleStyle());
+                            controller.setSubtitleCues(activeSubtitleCues, true);
+                        }
+                    }
+                });
     }
 }

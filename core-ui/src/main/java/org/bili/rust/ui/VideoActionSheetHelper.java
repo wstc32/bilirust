@@ -112,6 +112,11 @@ public final class VideoActionSheetHelper {
             }
         });
 
+        if (card.pic != null && !card.pic.trim().isEmpty()) {
+            labels.add("保存封面");
+            actions.add(() -> MediaExportHelper.saveCoverToGallery(ctx, card.pic, card.title, card.bvid));
+        }
+
         if (card.bvid != null && card.bvid.startsWith("BV")) {
             labels.add("缓存到本地");
             actions.add(() -> {
@@ -127,6 +132,7 @@ public final class VideoActionSheetHelper {
                 if (cid > 0) {
                     repo.downloadVideo(card.bvid, cid, 0, dest, qn, new BiliRepository.Callback<BiliModels.DownloadResult>() {
                         @Override public void onSuccess(BiliModels.DownloadResult r) {
+                            MediaExportHelper.writeCacheMeta(new java.io.File(r.path), card.bvid, card.title, card.pic, qn);
                             long mb = Math.max(1L, r.bytes / (1024L * 1024L));
                             M3Feedback.snackbar(ctx, "缓存完成：" + r.path + "（" + mb + "MB / " + r.threadsUsed + "线程）",
                                     Toast.LENGTH_LONG).show();
@@ -144,6 +150,7 @@ public final class VideoActionSheetHelper {
                             }
                             repo.downloadVideo(card.bvid, detail.cid, 0, dest, qn, new BiliRepository.Callback<BiliModels.DownloadResult>() {
                                 @Override public void onSuccess(BiliModels.DownloadResult r) {
+                                    MediaExportHelper.writeCacheMeta(new java.io.File(r.path), card.bvid, card.title, card.pic, qn);
                                     long mb = Math.max(1L, r.bytes / (1024L * 1024L));
                                     M3Feedback.snackbar(ctx, "缓存完成：" + r.path + "（" + mb + "MB / " + r.threadsUsed + "线程）",
                                             Toast.LENGTH_LONG).show();

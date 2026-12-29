@@ -114,6 +114,32 @@ public final class BiliModels {
         public int width;
         public int height;
         public boolean isPortrait;
+        public boolean isPreview;
+    }
+
+    public static final class SubtitleTrack {
+        public long id;
+        public String lan = "";
+        public String lanDoc = "";
+        public String subtitleUrl = "";
+        public int aiType;
+        public int aiStatus;
+        public boolean isAi;
+        public boolean isTranslation;
+        public boolean isConvertedZhCn;
+    }
+
+    public static final class SubtitleListResponse {
+        public final List<SubtitleTrack> tracks = new ArrayList<>();
+        public boolean needLoginSubtitle;
+        public String source = "";
+    }
+
+    public static final class SubtitleCue {
+        public long fromMs;
+        public long toMs;
+        public String content = "";
+        public int location = 2;
     }
 
     public static final class DanmakuItem {

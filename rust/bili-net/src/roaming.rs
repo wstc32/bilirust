@@ -136,9 +136,17 @@ pub struct RoamingConfig {
     pub live_quality_cell: i32,
     pub mini_follow_full: bool,
     pub disable_try_watch_vip_quality: bool,
+    pub trial_vip_quality: bool,
     pub prefer_lossless: bool,
     pub clear_audio: bool,
     pub remember_lossless_setting: bool,
+
+    // --- Subtitles ---
+    pub custom_subtitle: bool,
+    pub auto_select_ai_subtitle: bool,
+    pub auto_generate_subtitle: bool,
+    pub mini_subtitle: bool,
+    pub subtitle_import_save: bool,
 
     // --- Danmaku ---
     pub danmaku_filter_level: i32,
@@ -216,9 +224,16 @@ impl Default for RoamingConfig {
             live_quality_cell: default_live_cell_qn(),
             mini_follow_full: false,
             disable_try_watch_vip_quality: false,
+            trial_vip_quality: false,
             prefer_lossless: false,
             clear_audio: false,
             remember_lossless_setting: false,
+
+            custom_subtitle: false,
+            auto_select_ai_subtitle: false,
+            auto_generate_subtitle: false,
+            mini_subtitle: false,
+            subtitle_import_save: false,
 
             danmaku_filter_level: 0,
             danmaku_block_keywords: Vec::new(),
@@ -352,6 +367,9 @@ impl RoamingConfig {
             .into_iter()
             .map(|s| s.to_string())
             .collect();
+        if self.trial_vip_quality {
+            self.disable_try_watch_vip_quality = false;
+        }
         let sp = self.sponsor_server.trim();
         if sp.is_empty() {
             self.sponsor_server = default_sponsor_server();
@@ -973,6 +991,7 @@ mod tests {
             width: 0,
             height: 0,
             is_portrait: false,
+            is_preview: false,
         }
     }
 
@@ -1234,5 +1253,28 @@ mod tests {
         assert_eq!(clamped.long_press_speed, 1.25);
         assert_eq!(clamp_download_threads(0), 1);
         assert_eq!(clamp_download_threads(16), 8);
+    }
+
+    #[test]
+    fn trial_vip_quality_enforces_mutual_exclusion_and_defaults() {
+        let mut cfg = RoamingConfig::default();
+        assert!(!cfg.trial_vip_quality);
+        assert!(!cfg.disable_try_watch_vip_quality);
+        assert!(!cfg.custom_subtitle);
+        assert!(!cfg.auto_select_ai_subtitle);
+        assert!(!cfg.auto_generate_subtitle);
+        assert!(!cfg.mini_subtitle);
+        assert!(!cfg.subtitle_import_save);
+
+        cfg.disable_try_watch_vip_quality = true;
+        cfg.trial_vip_quality = true;
+        cfg.sanitize();
+        assert!(cfg.trial_vip_quality);
+        assert!(!cfg.disable_try_watch_vip_quality);
+
+        // Existing JSON without new keys still deserializes cleanly
+        let legacy: RoamingConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(!legacy.trial_vip_quality);
+        assert!(!legacy.custom_subtitle);
     }
 }

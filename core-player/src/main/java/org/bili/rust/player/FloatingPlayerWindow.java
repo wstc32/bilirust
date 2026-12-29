@@ -41,6 +41,8 @@ public final class FloatingPlayerWindow {
     private WindowManager.LayoutParams params;
     private FrameLayout root;
     private TextureView textureView;
+    private SubtitleOverlayView miniSubtitleView;
+    private final boolean showMiniSubtitle;
     private View controlsBar;
     private TextView btnPlayPause;
     private boolean expanded = false;
@@ -48,12 +50,21 @@ public final class FloatingPlayerWindow {
     private final Runnable autoHideControls = () -> {
         if (controlsBar != null) controlsBar.setVisibility(View.GONE);
     };
+    private final Runnable subtitleTick = new Runnable() {
+        @Override public void run() {
+            if (!showing || miniSubtitleView == null || controller == null || controller.isReleased()) return;
+            miniSubtitleView.updatePosition(controller.getCurrentPosition());
+            handler.postDelayed(this, 180L);
+        }
+    };
 
     private FloatingPlayerWindow(Context ctx, BiliPlayerController controller,
+                                 boolean showMiniSubtitle,
                                  Runnable onReturnToApp, Runnable onClosed) {
         this.appCtx = ctx.getApplicationContext();
         this.wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
         this.controller = controller;
+        this.showMiniSubtitle = showMiniSubtitle;
         this.onReturnToApp = onReturnToApp;
         this.onClosed = onClosed;
     }
@@ -75,9 +86,16 @@ public final class FloatingPlayerWindow {
     @SuppressLint("ClickableViewAccessibility")
     public static boolean show(Context ctx, BiliPlayerController controller,
                                Runnable onReturnToApp, Runnable onClosed) {
+        return show(ctx, controller, false, onReturnToApp, onClosed);
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    public static boolean show(Context ctx, BiliPlayerController controller,
+                               boolean showMiniSubtitle,
+                               Runnable onReturnToApp, Runnable onClosed) {
         if (!canDrawOverlays(ctx) || controller == null || controller.isReleased()) return false;
         dismissActive();
-        FloatingPlayerWindow win = new FloatingPlayerWindow(ctx, controller, onReturnToApp, onClosed);
+        FloatingPlayerWindow win = new FloatingPlayerWindow(ctx, controller, showMiniSubtitle, onReturnToApp, onClosed);
         if (!win.attach()) {
             return false;
         }
@@ -117,6 +135,20 @@ public final class FloatingPlayerWindow {
         textureView = new TextureView(appCtx);
         root.addView(textureView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (showMiniSubtitle && controller.isSubtitleEnabled()) {
+            miniSubtitleView = new SubtitleOverlayView(appCtx);
+            SubtitleOverlayView.Style miniStyle = controller.getSubtitleStyle();
+            miniStyle.fontSizeSp = Math.max(11, Math.round(miniStyle.fontSizeSp * 0.65f));
+            miniStyle.strokeWidthDp = Math.max(1f, miniStyle.strokeWidthDp * 0.65f);
+            miniStyle.bottomOffsetPercent = 6;
+            miniSubtitleView.setStyle(miniStyle);
+            miniSubtitleView.setCues(controller.getActiveSubtitleCues());
+            miniSubtitleView.setSubtitleEnabled(true);
+            miniSubtitleView.updatePosition(controller.getCurrentPosition());
+            root.addView(miniSubtitleView, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
 
         controlsBar = new FrameLayout(appCtx);
         controlsBar.setBackgroundColor(0x88000000);
@@ -216,6 +248,10 @@ public final class FloatingPlayerWindow {
                 controller.setAudioOnlyMode(false);
                 if (!p.isPlaying()) p.play();
             }
+            if (miniSubtitleView != null) {
+                handler.removeCallbacks(subtitleTick);
+                handler.post(subtitleTick);
+            }
         } catch (Throwable ignored) {
             showing = false;
         }
@@ -283,6 +319,7 @@ public final class FloatingPlayerWindow {
         if (!showing) return;
         showing = false;
         handler.removeCallbacks(autoHideControls);
+        handler.removeCallbacks(subtitleTick);
         try {
             ExoPlayer p = controller.getPlayer();
             if (p != null && textureView != null) {

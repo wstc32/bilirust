@@ -58,6 +58,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private BiliPlayerController controller;
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
+    private org.bili.rust.player.SubtitleOverlayView subtitleView;
+    private String currentCoverUrl = "";
+    private BiliModels.SubtitleListResponse subtitleListResp;
+    private String activeSubtitleLan = "";
+    private String activeSubtitleLabel = "关";
+    private java.util.List<BiliModels.SubtitleCue> activeSubtitleCues = new java.util.ArrayList<>();
     private DanmakuHeatmapView heatmapView;
     private ProgressBar miniProgressBar;
     private PlayerGestureOverlay gestureOverlay;
@@ -230,10 +236,13 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
         }
         String initTitle = getIntent().getStringExtra("title");
+        String initPic = getIntent().getStringExtra("pic");
+        if (initPic != null && !initPic.isEmpty()) currentCoverUrl = initPic;
         String liveUname = getIntent().getStringExtra("live_uname");
 
         playerView = findViewById(R.id.player_view);
         danmakuView = findViewById(R.id.danmaku_view);
+        subtitleView = findViewById(R.id.subtitle_view);
         if (danmakuView != null) danmakuView.setLiveMode(liveRoomId > 0);
         heatmapView = findViewById(R.id.heatmap_view);
         miniProgressBar = findViewById(R.id.mini_progress_bar);
@@ -360,6 +369,13 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
+        controller.setSubtitleOverlay(subtitleView);
+        controller.setSubtitleStyle(buildSubtitleStyle());
+        controller.setTrialVipQualityEnabled(prefs.isTrialVipQualityEnabled());
+        controller.setTrialRenewalListener(() -> {
+            if (isFinishing() || isDestroyed() || liveRoomId > 0 || currentCid <= 0) return;
+            fetchPlayUrl(currentCid, controller.getCurrentPosition());
+        });
         controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
         controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
         controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
@@ -754,6 +770,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         ensureNotificationPermissionIfNeeded();
         if (FloatingPlayerWindow.canDrawOverlays(this)) {
             boolean ok = FloatingPlayerWindow.show(this, controller,
+                    prefs.isMiniSubtitleEnabled(),
                     () -> FloatingPlayerWindow.bringActivityToFront(this, TabletPlayerActivity.class),
                     null);
             if (ok) {
@@ -1102,6 +1119,20 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             });
             labels.add("进入 UP 主空间");
             actions.add(this::openUpSpace);
+            labels.add("字幕（" + activeSubtitleLabel + "）");
+            actions.add(this::openSubtitlePicker);
+            labels.add("字幕样式设置");
+            actions.add(() -> org.bili.rust.ui.SubtitleSheetHelper.showStyleDialog(
+                    this, prefs, false, () -> {
+                        if (controller != null) {
+                            controller.setSubtitleStyle(buildSubtitleStyle());
+                        }
+                    }));
+            if (currentCoverUrl != null && !currentCoverUrl.trim().isEmpty()) {
+                labels.add("保存封面");
+                actions.add(() -> org.bili.rust.ui.MediaExportHelper.saveCoverToGallery(
+                        this, currentCoverUrl, tvTitle != null ? tvTitle.getText().toString() : bvid, bvid));
+            }
         } else {
             labels.add("分享直播间");
             actions.add(() -> {
@@ -2213,6 +2244,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 currentOwnerMid = detail.ownerMid;
                 currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
                 currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
+                if (detail.pic != null && !detail.pic.isEmpty()) currentCoverUrl = detail.pic;
                 tvTitle.setText(detail.title);
                 String idTag = org.bili.rust.ui.RoamingRuntimeHelper.formatIdBadge(prefs, bvid, detail.aid);
                 String idSuffix = (prefs.isEnableAvEnabled() && !idTag.isEmpty()) ? (" · " + idTag) : "";
@@ -2244,6 +2276,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 }
 
                 loadDmMask(detail.cid);
+                loadSubtitlesForCid(detail.cid);
                 repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
                     @Override
                     public void onSuccess(List<BiliModels.DanmakuItem> data) {
@@ -2785,6 +2818,101 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
+    }
+
+    private org.bili.rust.player.SubtitleOverlayView.Style buildSubtitleStyle() {
+        org.bili.rust.player.SubtitleOverlayView.Style s = new org.bili.rust.player.SubtitleOverlayView.Style();
+        s.fontSizeSp = prefs.getSubtitleFontSizeSp();
+        s.textColor = prefs.getSubtitleTextColor();
+        s.strokeColor = prefs.getSubtitleStrokeColor();
+        s.strokeWidthDp = prefs.getSubtitleStrokeWidthDp();
+        s.bgColor = prefs.getSubtitleBgColor();
+        s.removeBg = prefs.isSubtitleRemoveBg();
+        s.bottomOffsetPercent = prefs.getSubtitleBottomOffsetPercent();
+        s.bold = prefs.isSubtitleBold();
+        return s;
+    }
+
+    private void loadSubtitlesForCid(long cid) {
+        if (liveRoomId > 0 || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        activeSubtitleLan = "";
+        activeSubtitleLabel = "关";
+        activeSubtitleCues.clear();
+        subtitleListResp = null;
+        if (controller != null) controller.setSubtitleCues(null, false);
+        repo.getSubtitleList(bvid, cid, new BiliRepository.Callback<BiliModels.SubtitleListResponse>() {
+            @Override public void onSuccess(BiliModels.SubtitleListResponse resp) {
+                if (isFinishing() || isDestroyed() || cid != currentCid) return;
+                subtitleListResp = resp;
+                BiliModels.SubtitleTrack auto = org.bili.rust.ui.SubtitleSheetHelper.pickAutoTrack(resp, prefs);
+                if (auto != null) {
+                    selectSubtitleTrack(auto, true);
+                }
+            }
+            @Override public void onError(String message) {}
+        });
+    }
+
+    private void selectSubtitleTrack(BiliModels.SubtitleTrack track, boolean silent) {
+        if (track == null) return;
+        repo.fetchSubtitleCues(track.subtitleUrl, track.isConvertedZhCn,
+                new BiliRepository.Callback<List<BiliModels.SubtitleCue>>() {
+                    @Override public void onSuccess(List<BiliModels.SubtitleCue> cues) {
+                        if (isFinishing() || isDestroyed()) return;
+                        activeSubtitleLan = track.lan != null ? track.lan : "";
+                        activeSubtitleLabel = org.bili.rust.ui.SubtitleSheetHelper.formatTrackLabel(track);
+                        activeSubtitleCues.clear();
+                        if (cues != null) activeSubtitleCues.addAll(cues);
+                        if (controller != null) {
+                            controller.setSubtitleStyle(buildSubtitleStyle());
+                            controller.setSubtitleCues(activeSubtitleCues, !activeSubtitleCues.isEmpty());
+                        }
+                        if (!silent) {
+                            org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                    "已加载字幕：" + activeSubtitleLabel + "（" + activeSubtitleCues.size() + " 条）",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (!isFinishing() && !isDestroyed() && !silent) {
+                            org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                    "字幕加载失败：" + message, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+    }
+
+    private void openSubtitlePicker() {
+        org.bili.rust.ui.SubtitleSheetHelper.showTrackDialog(
+                this,
+                subtitleListResp,
+                activeSubtitleLan,
+                activeSubtitleCues,
+                tvTitle != null ? tvTitle.getText().toString() : bvid,
+                prefs,
+                repo,
+                false,
+                new org.bili.rust.ui.SubtitleSheetHelper.OnTrackSelected() {
+                    @Override public void onSelectOff() {
+                        activeSubtitleLan = "";
+                        activeSubtitleLabel = "关";
+                        activeSubtitleCues.clear();
+                        if (controller != null) controller.setSubtitleCues(null, false);
+                    }
+                    @Override public void onSelectTrack(BiliModels.SubtitleTrack track) {
+                        selectSubtitleTrack(track, false);
+                    }
+                    @Override public void onImportCues(List<BiliModels.SubtitleCue> cues, String label) {
+                        activeSubtitleLan = "local-import";
+                        activeSubtitleLabel = label;
+                        activeSubtitleCues.clear();
+                        if (cues != null) activeSubtitleCues.addAll(cues);
+                        if (controller != null) {
+                            controller.setSubtitleStyle(buildSubtitleStyle());
+                            controller.setSubtitleCues(activeSubtitleCues, true);
+                        }
+                    }
+                });
     }
 
     @Override

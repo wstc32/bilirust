@@ -566,6 +566,25 @@ public final class BiliRepository {
         }, cb);
     }
 
+    public void getSubtitleList(String bvid, long cid, Callback<BiliModels.SubtitleListResponse> cb) {
+        final String safeBvid = bvid != null ? bvid : "";
+        runAsync(() -> parseSubtitleList((JSONObject) unwrapData(BiliNative.nativeGetSubtitleList(safeBvid, cid))), cb);
+    }
+
+    public void fetchSubtitleCues(String subtitleUrl, boolean convertToSimplified,
+                                  Callback<List<BiliModels.SubtitleCue>> cb) {
+        final String safeUrl = subtitleUrl != null ? subtitleUrl : "";
+        runAsync(() -> parseSubtitleCues((JSONArray) unwrapData(
+                BiliNative.nativeFetchSubtitleCues(safeUrl, convertToSimplified))), cb);
+    }
+
+    public void parseSubtitleContent(String rawContent, boolean convertToSimplified,
+                                     Callback<List<BiliModels.SubtitleCue>> cb) {
+        final String safeRaw = rawContent != null ? rawContent : "";
+        runAsync(() -> parseSubtitleCues((JSONArray) unwrapData(
+                BiliNative.nativeParseSubtitleContent(safeRaw, convertToSimplified))), cb);
+    }
+
     public void getReplies(long aid, String nextOffset, Callback<BiliModels.ReplyPage> cb) {
         getReplies(aid, nextOffset, 3, cb);
     }
@@ -1433,6 +1452,7 @@ public final class BiliRepository {
         info.height = o.optInt("height");
         info.isPortrait = o.optBoolean("is_portrait",
                 info.width > 0 && info.height > info.width);
+        info.isPreview = o.optBoolean("is_preview", false);
 
         JSONArray qArr = o.optJSONArray("accept_qualities");
         if (qArr != null) {
@@ -1447,6 +1467,52 @@ public final class BiliRepository {
         parseDashArray(o.optJSONArray("dash_videos"), info.dashVideos);
         parseDashArray(o.optJSONArray("dash_audios"), info.dashAudios);
         return info;
+    }
+
+    static BiliModels.SubtitleListResponse parseSubtitleList(JSONObject o) {
+        BiliModels.SubtitleListResponse resp = new BiliModels.SubtitleListResponse();
+        if (o == null) return resp;
+        resp.needLoginSubtitle = o.optBoolean("need_login_subtitle", false);
+        resp.source = o.optString("source", "");
+        JSONArray arr = o.optJSONArray("tracks");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject t = arr.optJSONObject(i);
+                if (t == null) continue;
+                BiliModels.SubtitleTrack st = new BiliModels.SubtitleTrack();
+                st.id = t.optLong("id", 0L);
+                st.lan = t.optString("lan", "");
+                st.lanDoc = t.optString("lan_doc", st.lan);
+                st.subtitleUrl = t.optString("subtitle_url", "");
+                st.aiType = t.optInt("ai_type", 0);
+                st.aiStatus = t.optInt("ai_status", 0);
+                st.isAi = t.optBoolean("is_ai", false);
+                st.isTranslation = t.optBoolean("is_translation", false);
+                st.isConvertedZhCn = t.optBoolean("is_converted_zh_cn", false);
+                if (!st.subtitleUrl.isEmpty()) {
+                    resp.tracks.add(st);
+                }
+            }
+        }
+        return resp;
+    }
+
+    static List<BiliModels.SubtitleCue> parseSubtitleCues(JSONArray arr) {
+        List<BiliModels.SubtitleCue> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject c = arr.optJSONObject(i);
+            if (c == null) continue;
+            BiliModels.SubtitleCue cue = new BiliModels.SubtitleCue();
+            cue.fromMs = c.optLong("from_ms", 0L);
+            cue.toMs = c.optLong("to_ms", cue.fromMs);
+            cue.content = c.optString("content", "");
+            cue.location = c.optInt("location", 2);
+            if (!cue.content.isEmpty()) {
+                out.add(cue);
+            }
+        }
+        return out;
     }
 
     static void parseDashArray(JSONArray arr, List<BiliModels.DashTrack> out) throws Exception {
