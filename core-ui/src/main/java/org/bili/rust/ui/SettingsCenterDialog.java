@@ -78,11 +78,17 @@ public final class SettingsCenterDialog {
                 break;
             case 1: // 画质与解码
                 addSwitchRow(ctx, host, "漫游高画质与番剧解析",
-                        "Web 限流或番剧受限时自动尝试 TV 端真实 4K / PGC 通道",
+                        "Web 限流或番剧受限时优先走默认公益漫游源（匿名优先），再尝试 TV 端真实 4K / PGC 通道",
                         prefs.isRoamingEnabled(), v -> {
                             prefs.setRoamingEnabled(v);
                             repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                         }, d);
+                addInfoRow(ctx, host, "漫游解析服务器",
+                        RoamingConfigLogic.formatRowSubtitle(
+                                prefs.getRoamingCnServer(),
+                                prefs.getRoamingHkServer(),
+                                prefs.getRoamingTwServer(),
+                                prefs.getRoamingThServer()), d);
                 addSwitchRow(ctx, host, "优先 TV/App 端真 4K 解析",
                         "自动对比并选用真实分辨率更高的 DASH 视频轨",
                         prefs.isPreferTvPlayUrlEnabled(), v -> {

@@ -529,12 +529,14 @@ public final class SettingsActivity extends AppCompatActivity {
                     repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                 });
         addDivider(gRoam);
-        boolean hasSrv = !prefs.getRoamingCnServer().isEmpty()
-                || !prefs.getRoamingHkServer().isEmpty()
-                || !prefs.getRoamingTwServer().isEmpty()
-                || !prefs.getRoamingThServer().isEmpty();
-        addArrowRow(gRoam, "自定义漫游解析服务器", "可选填写 CN / HK / TW / TH 解析域名",
-                hasSrv ? "已配置" : "默认直连", false, v -> showRoamingServerDialog(host));
+        String roamCn = prefs.getRoamingCnServer();
+        String roamHk = prefs.getRoamingHkServer();
+        String roamTw = prefs.getRoamingTwServer();
+        String roamTh = prefs.getRoamingThServer();
+        addArrowRow(gRoam, "自定义漫游解析服务器",
+                RoamingConfigLogic.formatRowSubtitle(roamCn, roamHk, roamTw, roamTh),
+                RoamingConfigLogic.formatRowValue(roamCn, roamHk, roamTw, roamTh),
+                false, v -> showRoamingServerDialog(host));
 
         addSectionHeader(host, "小窗播放 / 后台听视频");
         LinearLayout g2 = createGroup(host, false);
@@ -622,27 +624,34 @@ public final class SettingsActivity extends AppCompatActivity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(12), dp(20), dp(4));
 
-        android.widget.EditText etCn = makeRoamingInput("大陆 (CN) 解析服务器，留空直连", prefs.getRoamingCnServer());
-        android.widget.EditText etHk = makeRoamingInput("香港 (HK) 解析服务器，留空跳过", prefs.getRoamingHkServer());
-        android.widget.EditText etTw = makeRoamingInput("台湾 (TW) 解析服务器，留空跳过", prefs.getRoamingTwServer());
-        android.widget.EditText etTh = makeRoamingInput("东南亚 (TH) 解析服务器，留空跳过", prefs.getRoamingThServer());
-        form.addView(etCn);
-        form.addView(etHk);
-        form.addView(etTw);
-        form.addView(etTh);
+        TextView notice = new TextView(this);
+        notice.setText("默认公益解析服务器（社区公共源），仅在地区受限/高画质解析时请求，匿名优先，登录解析时服务器会收到 access_key，请勿填不信任服务器。");
+        notice.setTextColor(textSecondary);
+        notice.setTextSize(12f);
+        notice.setLineSpacing(dp(2), 1.0f);
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nLp.bottomMargin = dp(12);
+        form.addView(notice, nLp);
+
+        android.widget.EditText etCn = addRoamingField(form, "大陆 (CN)",
+                "大陆 (CN)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingCnServer());
+        android.widget.EditText etHk = addRoamingField(form, "香港 (HK)",
+                "香港 (HK)，逗号分隔多台，如 bili.lli.cx, repost.98e.org", prefs.getRoamingHkServer());
+        android.widget.EditText etTw = addRoamingField(form, "台湾 (TW)",
+                "台湾 (TW)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingTwServer());
+        android.widget.EditText etTh = addRoamingField(form, "东南亚 (TH)",
+                "东南亚 (TH)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingThServer());
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle("自定义漫游解析服务器")
                 .setView(form)
                 .setNegativeButton("取消", null)
-                .setNeutralButton("清空", (d, w) -> {
-                    prefs.setRoamingCnServer("");
-                    prefs.setRoamingHkServer("");
-                    prefs.setRoamingTwServer("");
-                    prefs.setRoamingThServer("");
+                .setNeutralButton("恢复默认", (d, w) -> {
+                    prefs.resetRoamingServersToDefault();
                     repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                     renderSubPage(host, SubPage.PLAYBACK);
-                    M3Feedback.snackbar(this, "已恢复默认直连 + TV 通道", Toast.LENGTH_SHORT).show();
+                    M3Feedback.snackbar(this, "已恢复默认公益解析服务器", Toast.LENGTH_SHORT).show();
                 })
                 .setPositiveButton("保存", (d, w) -> {
                     prefs.setRoamingCnServer(etCn.getText().toString());
@@ -654,6 +663,17 @@ public final class SettingsActivity extends AppCompatActivity {
                     M3Feedback.snackbar(this, "漫游解析服务器已保存", Toast.LENGTH_SHORT).show();
                 })
                 .show();
+    }
+
+    private android.widget.EditText addRoamingField(LinearLayout form, String label, String hint, String val) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(textSecondary);
+        tv.setTextSize(12f);
+        form.addView(tv);
+        android.widget.EditText et = makeRoamingInput(hint, val);
+        form.addView(et);
+        return et;
     }
 
     private android.widget.EditText makeRoamingInput(String hint, String val) {

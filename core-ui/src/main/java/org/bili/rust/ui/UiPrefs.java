@@ -8,10 +8,29 @@ import android.content.SharedPreferences;
  */
 public final class UiPrefs {
     private static final String PREF = "bili_rust_ui_prefs";
+    private static final String KEY_ROAMING_DEFAULTS_VER = "roaming_defaults_ver";
     private final SharedPreferences sp;
 
     private UiPrefs(Context ctx) {
         this.sp = ctx.getApplicationContext().getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        migrateRoamingDefaultsIfNeeded();
+    }
+
+    private void migrateRoamingDefaultsIfNeeded() {
+        int ver = sp.getInt(KEY_ROAMING_DEFAULTS_VER, 0);
+        if (ver >= RoamingConfigLogic.DEFAULTS_VERSION) return;
+        String cn = sp.getString("roaming_cn_srv", "");
+        String hk = sp.getString("roaming_hk_srv", "");
+        String tw = sp.getString("roaming_tw_srv", "");
+        String th = sp.getString("roaming_th_srv", "");
+        SharedPreferences.Editor ed = sp.edit();
+        if (RoamingConfigLogic.shouldMigrateToDefaults(ver, cn, hk, tw, th)) {
+            ed.putString("roaming_cn_srv", RoamingConfigLogic.DEFAULT_CN);
+            ed.putString("roaming_hk_srv", RoamingConfigLogic.DEFAULT_HK);
+            ed.putString("roaming_tw_srv", RoamingConfigLogic.DEFAULT_TW);
+            ed.putString("roaming_th_srv", RoamingConfigLogic.DEFAULT_TH);
+        }
+        ed.putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION).apply();
     }
 
     public static UiPrefs get(Context ctx) {
@@ -214,17 +233,39 @@ public final class UiPrefs {
     public boolean isPreferTvPlayUrlEnabled() { return sp.getBoolean("roaming_prefer_tv", true); }
     public void setPreferTvPlayUrlEnabled(boolean v) { sp.edit().putBoolean("roaming_prefer_tv", v).apply(); }
 
-    public String getRoamingCnServer() { return sp.getString("roaming_cn_srv", ""); }
-    public void setRoamingCnServer(String v) { sp.edit().putString("roaming_cn_srv", v != null ? v.trim() : "").apply(); }
+    public String getRoamingCnServer() { return sp.getString("roaming_cn_srv", RoamingConfigLogic.DEFAULT_CN); }
+    public void setRoamingCnServer(String v) {
+        sp.edit().putString("roaming_cn_srv", v != null ? v.trim() : "")
+                .putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION).apply();
+    }
 
-    public String getRoamingHkServer() { return sp.getString("roaming_hk_srv", ""); }
-    public void setRoamingHkServer(String v) { sp.edit().putString("roaming_hk_srv", v != null ? v.trim() : "").apply(); }
+    public String getRoamingHkServer() { return sp.getString("roaming_hk_srv", RoamingConfigLogic.DEFAULT_HK); }
+    public void setRoamingHkServer(String v) {
+        sp.edit().putString("roaming_hk_srv", v != null ? v.trim() : "")
+                .putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION).apply();
+    }
 
-    public String getRoamingTwServer() { return sp.getString("roaming_tw_srv", ""); }
-    public void setRoamingTwServer(String v) { sp.edit().putString("roaming_tw_srv", v != null ? v.trim() : "").apply(); }
+    public String getRoamingTwServer() { return sp.getString("roaming_tw_srv", RoamingConfigLogic.DEFAULT_TW); }
+    public void setRoamingTwServer(String v) {
+        sp.edit().putString("roaming_tw_srv", v != null ? v.trim() : "")
+                .putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION).apply();
+    }
 
-    public String getRoamingThServer() { return sp.getString("roaming_th_srv", ""); }
-    public void setRoamingThServer(String v) { sp.edit().putString("roaming_th_srv", v != null ? v.trim() : "").apply(); }
+    public String getRoamingThServer() { return sp.getString("roaming_th_srv", RoamingConfigLogic.DEFAULT_TH); }
+    public void setRoamingThServer(String v) {
+        sp.edit().putString("roaming_th_srv", v != null ? v.trim() : "")
+                .putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION).apply();
+    }
+
+    public void resetRoamingServersToDefault() {
+        sp.edit()
+                .putString("roaming_cn_srv", RoamingConfigLogic.DEFAULT_CN)
+                .putString("roaming_hk_srv", RoamingConfigLogic.DEFAULT_HK)
+                .putString("roaming_tw_srv", RoamingConfigLogic.DEFAULT_TW)
+                .putString("roaming_th_srv", RoamingConfigLogic.DEFAULT_TH)
+                .putInt(KEY_ROAMING_DEFAULTS_VER, RoamingConfigLogic.DEFAULTS_VERSION)
+                .apply();
+    }
 
     public String buildRoamingConfigJson() {
         try {

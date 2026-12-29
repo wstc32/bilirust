@@ -28,6 +28,12 @@ public final class BiliRepository {
     private static final String KEY_SPONSOR_BLOCK = "sponsor_block";
     private static final String KEY_DANMAKU_ENABLED = "danmaku_enabled";
     private static final String KEY_ROAMING_CONFIG = "roaming_config_json";
+    private static final String KEY_ROAMING_DEFAULTS_VER = "roaming_config_defaults_ver";
+    private static final int ROAMING_DEFAULTS_VER = 1;
+    private static final String DEFAULT_ROAMING_CN_SERVER = "bili.nepnep.moe";
+    private static final String DEFAULT_ROAMING_HK_SERVER = "bili.lli.cx, repost.98e.org, bili.nepnep.moe";
+    private static final String DEFAULT_ROAMING_TW_SERVER = "bili.nepnep.moe";
+    private static final String DEFAULT_ROAMING_TH_SERVER = "bili.nepnep.moe";
 
     private static volatile BiliRepository instance;
     private final ExecutorService executor = createIdleTimeoutPool();
@@ -64,9 +70,31 @@ public final class BiliRepository {
     private void restoreState() {
         final String saved = prefs.getString(KEY_SESSION, "");
         final boolean incognito = prefs.getBoolean(KEY_INCOGNITO, false);
-        final String roamingJson = prefs.getString(KEY_ROAMING_CONFIG, "");
+        String roamingJson = prefs.getString(KEY_ROAMING_CONFIG, "");
+        if (prefs.getInt(KEY_ROAMING_DEFAULTS_VER, 0) < ROAMING_DEFAULTS_VER) {
+            SharedPreferences.Editor ed = prefs.edit();
+            if (roamingJson != null && !roamingJson.isEmpty()) {
+                try {
+                    JSONObject obj = new JSONObject(roamingJson);
+                    String cn = obj.optString("cn_server", "").trim();
+                    String hk = obj.optString("hk_server", "").trim();
+                    String tw = obj.optString("tw_server", "").trim();
+                    String th = obj.optString("th_server", "").trim();
+                    if (cn.isEmpty() && hk.isEmpty() && tw.isEmpty() && th.isEmpty()) {
+                        obj.put("cn_server", DEFAULT_ROAMING_CN_SERVER);
+                        obj.put("hk_server", DEFAULT_ROAMING_HK_SERVER);
+                        obj.put("tw_server", DEFAULT_ROAMING_TW_SERVER);
+                        obj.put("th_server", DEFAULT_ROAMING_TH_SERVER);
+                        roamingJson = obj.toString();
+                        ed.putString(KEY_ROAMING_CONFIG, roamingJson);
+                    }
+                } catch (Throwable ignored) {}
+            }
+            ed.putInt(KEY_ROAMING_DEFAULTS_VER, ROAMING_DEFAULTS_VER).apply();
+        }
+        final String finalRoamingJson = roamingJson;
         final boolean hasSession = saved != null && !saved.isEmpty();
-        final boolean hasRoaming = roamingJson != null && !roamingJson.isEmpty();
+        final boolean hasRoaming = finalRoamingJson != null && !finalRoamingJson.isEmpty();
         if (!hasSession && !incognito && !hasRoaming) {
             return;
         }
@@ -82,7 +110,7 @@ public final class BiliRepository {
                         BiliNative.nativeSetIncognito(true);
                     }
                     if (hasRoaming) {
-                        BiliNative.nativeSetRoamingConfig(roamingJson);
+                        BiliNative.nativeSetRoamingConfig(finalRoamingJson);
                     }
                 }
             } catch (Throwable ignored) {
@@ -96,7 +124,10 @@ public final class BiliRepository {
 
     public void setRoamingConfig(String configJson) {
         final String safe = configJson != null ? configJson : "";
-        prefs.edit().putString(KEY_ROAMING_CONFIG, safe).apply();
+        prefs.edit()
+                .putString(KEY_ROAMING_CONFIG, safe)
+                .putInt(KEY_ROAMING_DEFAULTS_VER, ROAMING_DEFAULTS_VER)
+                .apply();
         if (safe.isEmpty()) return;
         executor.execute(() -> {
             try {

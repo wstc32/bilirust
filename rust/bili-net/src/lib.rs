@@ -801,6 +801,12 @@ pub struct UnreadCount {
     pub total: i64,
 }
 
+pub const DEFAULT_ROAMING_CN_SERVER: &str = "bili.nepnep.moe";
+pub const DEFAULT_ROAMING_HK_SERVER: &str = "bili.lli.cx, repost.98e.org, bili.nepnep.moe";
+pub const DEFAULT_ROAMING_TW_SERVER: &str = "bili.nepnep.moe";
+pub const DEFAULT_ROAMING_TH_SERVER: &str = "bili.nepnep.moe";
+const ROAMING_REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoamingConfig {
@@ -817,11 +823,80 @@ impl Default for RoamingConfig {
         Self {
             enabled: true,
             prefer_tv_playurl: true,
-            cn_server: String::new(),
-            hk_server: String::new(),
-            tw_server: String::new(),
-            th_server: String::new(),
+            cn_server: DEFAULT_ROAMING_CN_SERVER.to_string(),
+            hk_server: DEFAULT_ROAMING_HK_SERVER.to_string(),
+            tw_server: DEFAULT_ROAMING_TW_SERVER.to_string(),
+            th_server: DEFAULT_ROAMING_TH_SERVER.to_string(),
         }
+    }
+}
+
+/// Parse a comma-separated list of roaming server hosts/URLs.
+/// Supports ASCII `,` and Chinese `，`, trims whitespace and trailing slashes,
+/// drops empty items, and deduplicates case-insensitively while preserving order.
+pub fn parse_roaming_server_list(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for part in raw.split(|c| c == ',' || c == '，') {
+        let cleaned = part.trim().trim_end_matches('/');
+        if cleaned.is_empty() {
+            continue;
+        }
+        let key = cleaned.to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(cleaned.to_string());
+        }
+    }
+    out
+}
+
+fn roaming_base_url(srv: &str) -> String {
+    let base = srv.trim().trim_end_matches('/');
+    if base.starts_with("http://") || base.starts_with("https://") {
+        base.to_string()
+    } else {
+        format!("https://{}", base)
+    }
+}
+
+fn is_official_bilibili_endpoint(endpoint: &str) -> bool {
+    endpoint.starts_with("https://api.bilibili.com/")
+}
+
+fn build_tv_signed_playurl_query(
+    params: Vec<(String, String)>,
+    appkey: &str,
+    appsec: &str,
+    area: Option<&str>,
+) -> String {
+    let mut signed = app_sign(params, appkey, appsec);
+    if let Some(a) = area {
+        let trimmed = a.trim();
+        if !trimmed.is_empty() {
+            signed.push(("area".into(), trimmed.into()));
+        }
+    }
+    signed
+        .iter()
+        .map(|(k, v)| format!("{}={}", form_urlencode(k), form_urlencode(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn build_tv_playurl_headers(
+    id: &ClientIdentity,
+    endpoint: &str,
+    session: &AccountSession,
+    incognito: bool,
+    area: Option<&str>,
+) -> HeaderMap {
+    let is_roaming = area.is_some() || !is_official_bilibili_endpoint(endpoint);
+    if is_roaming {
+        let mut h = id.headers("", None);
+        h.remove("buvid");
+        h
+    } else {
+        id.headers(&session.buvid, if incognito { None } else { Some(session) })
     }
 }
 
@@ -1597,40 +1672,79 @@ impl BiliClient {
             }
         }
 
-        // Stage 2: BiliRoaming proxy servers + TV-signed PGC endpoint
+        // Stage 2: BiliRoaming proxy servers (HK -> TW -> TH -> CN) + TV-signed PGC endpoint
         let need_roaming = best
             .as_ref()
             .map(|b| is_preview || max_dash_qn(b) < requested)
             .unwrap_or(true);
         if roaming.enabled && need_roaming {
-            let servers = [
-                ("cn", roaming.cn_server.trim()),
-                ("hk", roaming.hk_server.trim()),
-                ("tw", roaming.tw_server.trim()),
-                ("th", roaming.th_server.trim()),
+            let has_access_key = {
+                let incognito = *self.incognito.read().await;
+                let session = self.session.read().await;
+                !incognito && (!session.app_access_token.is_empty() || !session.access_token.is_empty())
+            };
+            // Stage 1 already queries official CN directly; region-locked bangumi are
+            // predominantly HK/TW, so try hk -> tw -> th -> cn.
+            let areas = [
+                ("hk", roaming.hk_server.as_str()),
+                ("tw", roaming.tw_server.as_str()),
+                ("th", roaming.th_server.as_str()),
+                ("cn", roaming.cn_server.as_str()),
             ];
-            for (area, srv) in servers {
-                if srv.is_empty() {
-                    continue;
-                }
-                let base = srv.trim_end_matches('/');
-                let endpoint = if base.starts_with("http://") || base.starts_with("https://") {
-                    format!("{}/pgc/player/api/playurl", base)
-                } else {
-                    format!("https://{}/pgc/player/api/playurl", base)
-                };
-                if let Ok(info) = self
-                    .fetch_tv_signed_playurl(&endpoint, bvid, cid, ep_id, requested, Some(area))
-                    .await
-                {
-                    if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
-                        best = Some(match best {
-                            Some(cur) if !is_preview => pick_better_stream(cur, info),
-                            _ => info,
-                        });
-                        is_preview = false;
-                        if max_dash_qn(best.as_ref().unwrap()) >= requested {
-                            break;
+            'area_loop: for (area, raw_servers) in areas {
+                for srv in parse_roaming_server_list(raw_servers) {
+                    let base = roaming_base_url(&srv);
+
+                    // Step A: Anonymous web endpoint first (no cookie, no access_key).
+                    // Only send credentials when they can plausibly help: the server
+                    // asked for login (-101), returned a preview, or anonymous quality
+                    // is below requested. A region error (-10403) means this server's
+                    // region cannot serve the content; credentials would not change
+                    // that, so do not leak access_key to it.
+                    let mut credential_may_help = false;
+                    match self
+                        .fetch_roaming_web_playurl_anon(&base, cid, ep_id, requested, area)
+                        .await
+                    {
+                        Ok((info, anon_preview)) => {
+                            credential_may_help = true;
+                            if !anon_preview {
+                                best = Some(match best {
+                                    Some(cur) if !is_preview => pick_better_stream(cur, info),
+                                    _ => info,
+                                });
+                                is_preview = false;
+                                if max_dash_qn(best.as_ref().unwrap()) >= requested || !has_access_key {
+                                    break 'area_loop;
+                                }
+                            } else if best.is_none() {
+                                best = Some(info);
+                                is_preview = true;
+                            }
+                        }
+                        Err(NetError::Api { code, .. }) if code == -101 => {
+                            credential_may_help = true;
+                        }
+                        Err(_) => {}
+                    }
+
+                    // Step B: Credentialed API endpoint only when logged in and not incognito.
+                    if has_access_key && credential_may_help {
+                        let endpoint = format!("{}/pgc/player/api/playurl", base);
+                        if let Ok(info) = self
+                            .fetch_tv_signed_playurl(&endpoint, bvid, cid, ep_id, requested, Some(area))
+                            .await
+                        {
+                            if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
+                                best = Some(match best {
+                                    Some(cur) if !is_preview => pick_better_stream(cur, info),
+                                    _ => info,
+                                });
+                                is_preview = false;
+                                if max_dash_qn(best.as_ref().unwrap()) >= requested {
+                                    break 'area_loop;
+                                }
+                            }
                         }
                     }
                 }
@@ -1673,6 +1787,62 @@ impl BiliClient {
         }))
     }
 
+    async fn fetch_roaming_web_playurl_anon(
+        &self,
+        base_url: &str,
+        cid: i64,
+        ep_id: i64,
+        qn: i32,
+        area: &str,
+    ) -> Result<(PlayStreamInfo, bool), NetError> {
+        let mut qs = format!(
+            "qn={}&fnval=4048&fnver=0&fourk=1&try_look=1&area={}",
+            qn.max(16),
+            form_urlencode(area)
+        );
+        if ep_id > 0 {
+            qs.push_str(&format!("&ep_id={}", ep_id));
+        }
+        if cid > 0 {
+            qs.push_str(&format!("&cid={}", cid));
+        }
+        let url = format!("{}/pgc/player/web/playurl?{}", base_url, qs);
+        let json: Value = self
+            .http
+            .get(&url)
+            .header(USER_AGENT, DEFAULT_UA)
+            .header(REFERER, DEFAULT_REFERER)
+            .timeout(ROAMING_REQUEST_TIMEOUT)
+            .send()
+            .await?
+            .json()
+            .await?;
+        let Some(code) = json["code"].as_i64() else {
+            let msg = json["message"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("missing or invalid api code")
+                .to_string();
+            return Err(NetError::Api { code: -1, message: msg });
+        };
+        if code != 0 {
+            let msg = json["message"]
+                .as_str()
+                .unwrap_or("roaming web playurl failed")
+                .to_string();
+            return Err(NetError::Api { code, message: msg });
+        }
+        let r = json.get("result").unwrap_or(&json);
+        let vi = r.get("video_info").unwrap_or(r);
+        let is_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
+            || vi["is_preview"].as_i64().unwrap_or(0) == 1;
+        let info = parse_play_stream_from_value(&json, qn);
+        if info.dash_videos.is_empty() && info.durl_fallback.is_empty() {
+            return Err(NetError::Invalid("roaming web playurl returned empty streams".into()));
+        }
+        Ok((info, is_preview))
+    }
+
     async fn fetch_tv_signed_playurl(
         &self,
         endpoint: &str,
@@ -1684,6 +1854,7 @@ impl BiliClient {
     ) -> Result<PlayStreamInfo, NetError> {
         let session = self.session.read().await.clone();
         let incognito = *self.incognito.read().await;
+        let is_roaming = area.is_some() || !is_official_bilibili_endpoint(endpoint);
         let id = &TV_IDENTITY;
         let mut params = vec![
             ("fnval".into(), "4048".into()),
@@ -1704,30 +1875,19 @@ impl BiliClient {
         if !bvid.trim().is_empty() {
             params.push(("bvid".into(), bvid.trim().to_string()));
         }
-        if let Some(a) = area {
-            params.push(("area".into(), a.into()));
-        }
         if !incognito && !session.app_access_token.is_empty() {
             params.push(("access_key".into(), session.app_access_token.clone()));
         } else if !incognito && !session.access_token.is_empty() {
             params.push(("access_key".into(), session.access_token.clone()));
         }
-        let signed = app_sign(params, id.appkey, id.appsec);
-        let query = signed
-            .iter()
-            .map(|(k, v)| format!("{}={}", form_urlencode(k), form_urlencode(v)))
-            .collect::<Vec<_>>()
-            .join("&");
+        let query = build_tv_signed_playurl_query(params, id.appkey, id.appsec, area);
         let url = format!("{}?{}", endpoint, query);
-        let headers = id.headers(&session.buvid, if incognito { None } else { Some(&session) });
-        let json: Value = self
-            .http
-            .get(&url)
-            .headers(headers)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let headers = build_tv_playurl_headers(id, endpoint, &session, incognito, area);
+        let mut req = self.http.get(&url).headers(headers);
+        if is_roaming {
+            req = req.timeout(ROAMING_REQUEST_TIMEOUT);
+        }
+        let json: Value = req.send().await?.json().await?;
         let Some(code) = json["code"].as_i64() else {
             let msg = json["message"]
                 .as_str()
@@ -7436,6 +7596,119 @@ mod tests {
         let keys: Vec<&str> = signed.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, vec!["appkey", "env_key", "qrcode_key", "ts", "sign"]);
         assert_eq!(signed.last().unwrap().1.len(), 32);
+    }
+
+    #[test]
+    fn roaming_config_default_has_community_servers() {
+        let cfg = RoamingConfig::default();
+        assert!(cfg.enabled);
+        assert!(cfg.prefer_tv_playurl);
+        assert_eq!(cfg.cn_server, "bili.nepnep.moe");
+        assert_eq!(cfg.hk_server, "bili.lli.cx, repost.98e.org, bili.nepnep.moe");
+        assert_eq!(cfg.tw_server, "bili.nepnep.moe");
+        assert_eq!(cfg.th_server, "bili.nepnep.moe");
+        assert_eq!(
+            parse_roaming_server_list(&cfg.hk_server),
+            vec!["bili.lli.cx", "repost.98e.org", "bili.nepnep.moe"]
+        );
+    }
+
+    #[test]
+    fn parse_roaming_server_list_trims_dedups_preserves_order() {
+        let parsed = parse_roaming_server_list(
+            "  bili.lli.cx/ , , repost.98e.org， BILI.LLI.CX , https://bili.nepnep.moe/// ,  ",
+        );
+        assert_eq!(
+            parsed,
+            vec!["bili.lli.cx", "repost.98e.org", "https://bili.nepnep.moe"]
+        );
+        assert!(parse_roaming_server_list(" , ， ").is_empty());
+    }
+
+    #[test]
+    fn tv_signed_playurl_excludes_area_from_signature_and_appends_after() {
+        let params = vec![
+            ("fnval".into(), "4048".into()),
+            ("qn".into(), "80".into()),
+            ("ep_id".into(), "183799".into()),
+            ("cid".into(), "29892777".into()),
+        ];
+        let query = build_tv_signed_playurl_query(
+            params,
+            TV_IDENTITY.appkey,
+            TV_IDENTITY.appsec,
+            Some("hk"),
+        );
+        assert!(query.ends_with("&area=hk"), "query should append area after sign: {query}");
+        let mut pairs: Vec<(String, String)> = query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let sign = pairs
+            .iter()
+            .find(|(k, _)| k == "sign")
+            .map(|(_, v)| v.clone())
+            .expect("sign param missing");
+        pairs.retain(|(k, _)| k != "sign" && k != "area");
+        pairs.sort_by(|a, b| a.0.cmp(&b.0));
+        let unsigned = pairs
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let expected = format!("{:x}", md5::compute(format!("{unsigned}{}", TV_IDENTITY.appsec)));
+        assert_eq!(sign, expected);
+    }
+
+    #[test]
+    fn roaming_headers_never_include_cookie() {
+        let session = AccountSession {
+            mid: 12345,
+            sessdata: "secret_sess".into(),
+            bili_jct: "secret_jct".into(),
+            dede_userid: "12345".into(),
+            buvid3: "test_buvid3".into(),
+            buvid: "XYtestbuvid".into(),
+            app_access_token: "app_tok".into(),
+            ..Default::default()
+        };
+        let roaming_by_area = build_tv_playurl_headers(
+            &TV_IDENTITY,
+            "https://bili.nepnep.moe/pgc/player/api/playurl",
+            &session,
+            false,
+            Some("hk"),
+        );
+        assert!(roaming_by_area.get(COOKIE).is_none());
+        assert!(roaming_by_area.get("buvid").is_none());
+
+        let roaming_by_host = build_tv_playurl_headers(
+            &TV_IDENTITY,
+            "https://bili.lli.cx/pgc/player/api/playurl",
+            &session,
+            false,
+            None,
+        );
+        assert!(roaming_by_host.get(COOKIE).is_none());
+
+        let official_authed = build_tv_playurl_headers(
+            &TV_IDENTITY,
+            "https://api.bilibili.com/pgc/player/api/playurl",
+            &session,
+            false,
+            None,
+        );
+        assert!(official_authed.get(COOKIE).is_some());
+
+        let official_incognito = build_tv_playurl_headers(
+            &TV_IDENTITY,
+            "https://api.bilibili.com/pgc/player/api/playurl",
+            &session,
+            true,
+            None,
+        );
+        assert!(official_incognito.get(COOKIE).is_none());
     }
 
     #[test]
