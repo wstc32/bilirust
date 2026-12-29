@@ -307,6 +307,24 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPgcPlayUrl(
     }
 }
 
+fn parse_optional_json_param<T>(raw: &str, param_name: &str) -> Result<T, String>
+where
+    T: serde::de::DeserializeOwned + Default,
+{
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(T::default());
+    }
+    serde_json::from_str(trimmed).map_err(|e| format!("invalid {}: {}", param_name, e))
+}
+
+fn validate_cast_port(port: i32) -> Result<u16, String> {
+    if !(1..=65535).contains(&port) {
+        return Err(format!("invalid cast port: {} (expected 1..=65535)", port));
+    }
+    Ok(port as u16)
+}
+
 #[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDanmaku(
     mut env: JNIEnv,
@@ -317,7 +335,10 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetDanmaku(
     filter_json: JString,
 ) -> jstring {
     let raw_filter = jstr_to_string(&mut env, filter_json);
-    let cfg: DanmakuFilterConfig = serde_json::from_str(&raw_filter).unwrap_or_default();
+    let cfg: DanmakuFilterConfig = match parse_optional_json_param(&raw_filter, "filter_json") {
+        Ok(c) => c,
+        Err(e) => return err_json(&mut env, e),
+    };
     match runtime()
         .block_on(client().get_danmaku_segment(aid, cid, segment_index, &cfg))
     {
@@ -873,8 +894,12 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastSendComman
         volume,
         pin: jstr_to_string(&mut env, pin),
     };
+    let valid_port = match validate_cast_port(port) {
+        Ok(p) => p,
+        Err(e) => return err_json(&mut env, e),
+    };
     match runtime()
-        .block_on(send_bilicast_command(&h, port as u16, &command))
+        .block_on(send_bilicast_command(&h, valid_port, &command))
     {
         Ok(resp) => ok_json(&mut env, &resp),
         Err(e) => err_json(&mut env, e),
@@ -889,8 +914,12 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCastGetStatus(
     port: jint,
 ) -> jstring {
     let h = jstr_to_string(&mut env, host);
+    let valid_port = match validate_cast_port(port) {
+        Ok(p) => p,
+        Err(e) => return err_json(&mut env, e),
+    };
     match runtime()
-        .block_on(fetch_bilicast_status(&h, port as u16))
+        .block_on(fetch_bilicast_status(&h, valid_port))
     {
         Ok(st) => ok_json(&mut env, &st),
         Err(e) => err_json(&mut env, e),
@@ -1280,7 +1309,10 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativePostReplyTyped
     let msg = jstr_to_string(&mut env, message);
     let pics_raw = jstr_to_string(&mut env, pictures_json);
     let pictures: Vec<bili_net::ReplyPicture> =
-        serde_json::from_str(&pics_raw).unwrap_or_default();
+        match parse_optional_json_param(&pics_raw, "pictures_json") {
+            Ok(p) => p,
+            Err(e) => return err_json(&mut env, e),
+        };
     match runtime().block_on(client().post_reply_typed(
         oid,
         reply_type,
@@ -1360,11 +1392,56 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeCreateVote(
 ) -> jstring {
     let title = jstr_to_string(&mut env, title);
     let options_json = jstr_to_string(&mut env, options_json);
-    let options: Vec<String> = serde_json::from_str(&options_json).unwrap_or_default();
+    let options: Vec<String> = match parse_optional_json_param(&options_json, "options_json") {
+        Ok(o) => o,
+        Err(e) => return err_json(&mut env, e),
+    };
     match runtime()
         .block_on(client().create_vote(&title, &options))
     {
         Ok(vote_id) => ok_json(&mut env, &vote_id),
         Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_optional_json_param_validates_jni_inputs() {
+        let _: DanmakuFilterConfig =
+            parse_optional_json_param("", "filter_json").expect("empty filter ok");
+        let _: DanmakuFilterConfig =
+            parse_optional_json_param("  {} ", "filter_json").expect("object filter ok");
+        let err = parse_optional_json_param::<DanmakuFilterConfig>("{bad", "filter_json")
+            .expect_err("malformed json should fail for filter object");
+        assert!(err.contains("filter_json"), "err was: {}", err);
+
+        let pics: Vec<bili_net::ReplyPicture> =
+            parse_optional_json_param(" ", "pictures_json").expect("empty pics ok");
+        assert!(pics.is_empty());
+        let err_pics =
+            parse_optional_json_param::<Vec<bili_net::ReplyPicture>>("{bad", "pictures_json")
+                .expect_err("malformed pics should fail");
+        assert!(err_pics.contains("pictures_json"), "err was: {}", err_pics);
+
+        let opts: Vec<String> =
+            parse_optional_json_param(r#"["a","b"]"#, "options_json").expect("valid opts ok");
+        assert_eq!(opts, vec!["a", "b"]);
+        let err_opts = parse_optional_json_param::<Vec<String>>("123", "options_json")
+            .expect_err("non-array opts should fail");
+        assert!(err_opts.contains("options_json"), "err was: {}", err_opts);
+    }
+
+    #[test]
+    fn validate_cast_port_checks_bounds() {
+        assert_eq!(validate_cast_port(1), Ok(1));
+        assert_eq!(validate_cast_port(19089), Ok(19089));
+        assert_eq!(validate_cast_port(65535), Ok(65535));
+        assert!(validate_cast_port(0).is_err());
+        assert!(validate_cast_port(-1).is_err());
+        assert!(validate_cast_port(65536).is_err());
+        assert!(validate_cast_port(70000).is_err());
     }
 }

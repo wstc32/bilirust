@@ -409,6 +409,28 @@ pub async fn discover_devices(timeout_ms: u64) -> Result<Vec<CastDevice>, CastEr
     Ok(devices)
 }
 
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn parse_announce_port(val: &serde_json::Value) -> Option<u16> {
+    match val.get("port") {
+        None | Some(serde_json::Value::Null) => Some(BILICAST_CONTROL_DEFAULT_PORT),
+        Some(v) => {
+            let p = v.as_u64()?;
+            if (1..=65535).contains(&p) {
+                Some(p as u16)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 async fn discover_bilicast_tvs(wait: Duration) -> Result<Vec<CastDevice>, CastError> {
     let socket = UdpSocket::bind("0.0.0.0:0").await?;
     socket.set_broadcast(true)?;
@@ -417,12 +439,12 @@ async fn discover_bilicast_tvs(wait: Duration) -> Result<Vec<CastDevice>, CastEr
     // Repeat: single broadcast is easily lost on busy Wi-Fi / TV sleep.
     let sock2 = std::sync::Arc::new(socket);
     let socket = sock2.clone();
-    tokio::spawn(async move {
+    let _bcast_guard = AbortOnDrop(tokio::spawn(async move {
         for _ in 0..6 {
             tokio::time::sleep(Duration::from_millis(350)).await;
             let _ = sock2.send_to(DISCOVER_MAGIC.as_bytes(), bcast).await;
         }
-    });
+    }));
 
     let mut found = Vec::new();
     let deadline = tokio::time::Instant::now() + wait;
@@ -436,10 +458,9 @@ async fn discover_bilicast_tvs(wait: Duration) -> Result<Vec<CastDevice>, CastEr
                 if let Some(json_part) = text.strip_prefix(ANNOUNCE_PREFIX) {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(json_part) {
                         let host = src.ip().to_string();
-                        let port = val["port"]
-                            .as_u64()
-                            .unwrap_or(BILICAST_CONTROL_DEFAULT_PORT as u64)
-                            as u16;
+                        let Some(port) = parse_announce_port(&val) else {
+                            continue;
+                        };
                         let name = val["name"]
                             .as_str()
                             .unwrap_or("BiliRust TV")
@@ -1056,6 +1077,35 @@ mod tests {
         let bad: CastCommand =
             serde_json::from_str(r#"{"cmd":"speed","speed":0.0}"#).expect("cmd");
         assert_eq!(bad.sanitized().speed, 1.0);
+    }
+
+    #[test]
+    fn parse_announce_port_validates_range_and_defaults() {
+        assert_eq!(
+            parse_announce_port(&serde_json::json!({})),
+            Some(BILICAST_CONTROL_DEFAULT_PORT)
+        );
+        assert_eq!(
+            parse_announce_port(&serde_json::json!({ "port": null })),
+            Some(BILICAST_CONTROL_DEFAULT_PORT)
+        );
+        assert_eq!(parse_announce_port(&serde_json::json!({ "port": 1 })), Some(1));
+        assert_eq!(
+            parse_announce_port(&serde_json::json!({ "port": 19089 })),
+            Some(19089)
+        );
+        assert_eq!(
+            parse_announce_port(&serde_json::json!({ "port": 65535 })),
+            Some(65535)
+        );
+        assert_eq!(parse_announce_port(&serde_json::json!({ "port": 0 })), None);
+        assert_eq!(parse_announce_port(&serde_json::json!({ "port": 65536 })), None);
+        assert_eq!(parse_announce_port(&serde_json::json!({ "port": 70000 })), None);
+        assert_eq!(parse_announce_port(&serde_json::json!({ "port": -1 })), None);
+        assert_eq!(
+            parse_announce_port(&serde_json::json!({ "port": "19089" })),
+            None
+        );
     }
 
     #[tokio::test]

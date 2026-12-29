@@ -2,6 +2,32 @@ plugins {
     id 'com.android.application'
 }
 
+// Version override priority: -PversionCode/-PversionName > BILI_VERSION_CODE/BILI_VERSION_NAME env > defaults.
+// If versionName is overridden without the edition suffix ('-tv'), append it once to avoid duplication.
+def editionSuffix = '-tv'
+def rawVersionCode = project.findProperty('versionCode')?.toString()?.trim()
+if (!rawVersionCode) {
+    rawVersionCode = System.getenv('BILI_VERSION_CODE')?.trim()
+}
+int resolvedVersionCode = 100
+if (rawVersionCode) {
+    if (!(rawVersionCode ==~ /^[1-9][0-9]*$/)) {
+        throw new GradleException("Invalid versionCode '${rawVersionCode}': must be a positive integer.")
+    }
+    try {
+        resolvedVersionCode = Integer.parseInt(rawVersionCode)
+    } catch (NumberFormatException e) {
+        throw new GradleException("Invalid versionCode '${rawVersionCode}': exceeds 32-bit positive integer range.", e)
+    }
+}
+def rawVersionName = project.findProperty('versionName')?.toString()?.trim()
+if (!rawVersionName) {
+    rawVersionName = System.getenv('BILI_VERSION_NAME')?.trim()
+}
+String resolvedVersionName = rawVersionName
+        ? (rawVersionName.endsWith(editionSuffix) ? rawVersionName : "${rawVersionName}${editionSuffix}")
+        : "1.0.0${editionSuffix}"
+
 android {
     namespace 'org.bili.rust.tv'
     compileSdk 35
@@ -11,8 +37,8 @@ android {
         applicationId 'org.bili.rust.tv'
         minSdk 21
         targetSdk 35
-        versionCode 100
-        versionName '1.0.0-tv'
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
         resourceConfigurations += ['zh', 'zh-rCN', 'zh-rHK', 'zh-rTW', 'en']
         if (project.hasProperty('abiFilter')) {
             ndk {

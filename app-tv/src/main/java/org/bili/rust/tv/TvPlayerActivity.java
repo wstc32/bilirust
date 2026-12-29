@@ -76,6 +76,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private final org.bili.rust.cast.TvCastReceiverController.CommandListener castListener =
             new org.bili.rust.cast.TvCastReceiverController.CommandListener() {
                 @Override public void onStarted(int port) {}
+                @Override public void onError(String message) {}
                 @Override public void onCommand(BiliModels.CastCommand cmd) {
                     if (!isFinishing() && !isDestroyed() && cmd != null && cmd.cmd != null) {
                         handleRemoteCommand(cmd);

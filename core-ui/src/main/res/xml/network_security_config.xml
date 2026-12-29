@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Global cleartext HTTP is disabled by default (base-config).
+  Only the domains below are permitted to fall back to cleartext HTTP:
+  - bilivideo.com / bilivideo.cn: ExoPlayer VOD and live CDN stream URLs returned by APIs.
+  - hdslb.com: Bilibili CDN domain that may serve media/assets if an upstream URL lacks HTTPS.
+  - b23.tv: User-pasted short links resolved by LinkRouter before external browser fallback.
+  Note: LAN casting/DLNA uses Rust reqwest/raw sockets and LiveDanmakuClient uses raw
+  Socket/SSLSocket, so neither is restricted by Android's NetworkSecurityConfig.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">bilivideo.com</domain>
+        <domain includeSubdomains="true">bilivideo.cn</domain>
+        <domain includeSubdomains="true">hdslb.com</domain>
+        <domain includeSubdomains="true">b23.tv</domain>
+    </domain-config>
+</network-security-config>

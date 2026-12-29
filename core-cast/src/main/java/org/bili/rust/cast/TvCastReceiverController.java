@@ -20,6 +20,7 @@ public final class TvCastReceiverController {
     public interface CommandListener {
         void onStarted(int port);
         void onCommand(BiliModels.CastCommand cmd);
+        void onError(String message);
     }
 
     private static TvCastReceiverController instance;
@@ -121,11 +122,23 @@ public final class TvCastReceiverController {
 
             @Override
             public void onError(String message) {
+                final CommandListener target;
                 synchronized (TvCastReceiverController.this) {
                     if (gen == sessionGen) {
                         starting = false;
                         releaseMulticastLock();
+                        target = activeListener;
+                    } else {
+                        target = null;
                     }
+                }
+                if (target != null) {
+                    handler.post(() -> {
+                        synchronized (TvCastReceiverController.this) {
+                            if (activeListener != target) return;
+                        }
+                        target.onError(message);
+                    });
                 }
             }
         });

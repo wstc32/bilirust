@@ -192,6 +192,43 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Resolve release version
+        env:
+          RELEASE_TAG_INPUT: ${{ github.event.inputs.release_tag }}
+        run: |
+          # Tag source priority: push tag (refs/tags/v*) > workflow_dispatch release_tag > none (use defaults).
+          tag=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          elif [[ -n "$RELEASE_TAG_INPUT" ]]; then
+            tag="$RELEASE_TAG_INPUT"
+          fi
+
+          if [[ -z "$tag" ]]; then
+            echo "No release tag present; keeping default Gradle versionCode/versionName."
+            exit 0
+          fi
+
+          ver="${tag#v}"
+          if [[ ! "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)([+-].*)?$ ]]; then
+            echo "::error::Invalid release tag '$tag': expected vX.Y.Z (optional -prerelease/+build suffix)."
+            exit 1
+          fi
+
+          major="${BASH_REMATCH[1]}"
+          minor="${BASH_REMATCH[2]}"
+          patch="${BASH_REMATCH[3]}"
+          # Deterministic versionCode: X*10000 + Y*100 + Z (e.g. v1.0.0 -> 10000 > default 100; assumes minor, patch < 100).
+          version_code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))
+          if (( version_code <= 0 )); then
+            echo "::error::Derived versionCode ($version_code) from tag '$tag' must be a positive integer."
+            exit 1
+          fi
+
+          echo "Resolved release version from tag '$tag': versionCode=$version_code, versionName=$ver"
+          echo "BILI_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "BILI_VERSION_NAME=$ver" >> "$GITHUB_ENV"
+
       - name: Build 3-Edition APKs (Universal + arm64 + armv7 slim) & AABs
         env:
           BILI_STORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}

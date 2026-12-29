@@ -1645,7 +1645,14 @@ impl BiliClient {
             .await?
             .json()
             .await?;
-        let code = json["code"].as_i64().unwrap_or(0);
+        let Some(code) = json["code"].as_i64() else {
+            let msg = json["message"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("missing or invalid api code")
+                .to_string();
+            return Err(NetError::Api { code: -1, message: msg });
+        };
         if code != 0 {
             let msg = json["message"].as_str().unwrap_or("tv playurl failed").to_string();
             return Err(NetError::Api { code, message: msg });
@@ -1951,11 +1958,20 @@ impl BiliClient {
     /// single page (ps clamped to 30, often far fewer parseable)
     /// made TV history look like only a handful of items.
     pub async fn get_history(&self, ps: i32) -> Result<Vec<VideoCard>, NetError> {
+        // `want` is clamped to 500, which takes at most ~17 full 30-item pages.
+        // 50 pages gives ~3x headroom for heavily filtered pages while bounding misbehaving cursors.
+        const MAX_HISTORY_PAGES: usize = 50;
         let want = ps.clamp(5, 500) as usize;
         let mut out: Vec<VideoCard> = Vec::new();
         let mut max = 0i64;
         let mut view_at = 0i64;
+        let mut pages = 0usize;
+        let mut seen_cursors = std::collections::HashSet::<(i64, i64)>::new();
         loop {
+            if pages >= MAX_HISTORY_PAGES {
+                break;
+            }
+            pages += 1;
             let page_ps = (want - out.len()).min(30);
             let mut url = format!(
                 "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
@@ -1975,7 +1991,11 @@ impl BiliClient {
             let cursor = &json["data"]["cursor"];
             let next_max = cursor["max"].as_i64().unwrap_or(0);
             let next_view_at = cursor["view_at"].as_i64().unwrap_or(0);
-            if out.len() >= want || next_max <= 0 || next_max == max {
+            if out.len() >= want
+                || next_max <= 0
+                || next_max == max
+                || !seen_cursors.insert((next_max, next_view_at))
+            {
                 break;
             }
             max = next_max;
@@ -2709,7 +2729,7 @@ impl BiliClient {
         at_json: &str,
     ) -> Result<String, NetError> {
         let text = text.trim();
-        let pics: Vec<Value> = serde_json::from_str(pics_json).unwrap_or_default();
+        let pics: Vec<Value> = parse_optional_json_param(pics_json, "pics_json")?;
         if text.is_empty() && pics.is_empty() && vote_id <= 0 {
             return Err(NetError::Invalid("写点什么或选张图吧".into()));
         }
@@ -2718,7 +2738,7 @@ impl BiliClient {
         }
         let csrf = self.require_csrf().await?;
         let self_mid = self.session.read().await.mid;
-        let ats: Vec<Value> = serde_json::from_str(at_json).unwrap_or_default();
+        let ats: Vec<Value> = parse_optional_json_param(at_json, "at_json")?;
         let mut contents = build_dyn_contents(text, &ats);
         if vote_id > 0 {
             contents.push(serde_json::json!({
@@ -2842,12 +2862,13 @@ impl BiliClient {
             mid, page_size, page_num
         );
         for attempt in 0..2 {
-            let mut req = self.http.get(&primary_url).header(REFERER, &referer);
+            let mut req = self.http.get(&primary_url);
             if attempt == 0 {
                 req = req.headers(self.build_authed_headers().await);
             } else {
                 req = req.header(USER_AGENT, DEFAULT_UA);
             }
+            req = req.header(REFERER, &referer);
             if let Ok(resp) = req.send().await {
                 if let Ok(json) = resp.json::<Value>().await {
                     if check_api_code(&json).is_ok() {
@@ -4280,8 +4301,27 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
     }
 }
 
+fn parse_optional_json_param<T>(raw: &str, param_name: &str) -> Result<T, NetError>
+where
+    T: serde::de::DeserializeOwned + Default,
+{
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(T::default());
+    }
+    serde_json::from_str(trimmed)
+        .map_err(|e| NetError::Invalid(format!("invalid {}: {}", param_name, e)))
+}
+
 fn check_api_code(json: &Value) -> Result<(), NetError> {
-    let code = json["code"].as_i64().unwrap_or(0);
+    let Some(code) = json["code"].as_i64() else {
+        let message = json["message"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("missing or invalid api code")
+            .to_string();
+        return Err(NetError::Api { code: -1, message });
+    };
     if code != 0 {
         let message = json["message"].as_str().unwrap_or("unknown api error").to_string();
         return Err(NetError::Api { code, message });
@@ -6823,6 +6863,66 @@ fn parse_unread_count(json: &Value) -> UnreadCount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_api_code_rejects_missing_or_non_integer_code() {
+        assert!(check_api_code(&serde_json::json!({ "code": 0 })).is_ok());
+
+        match check_api_code(&serde_json::json!({})) {
+            Err(NetError::Api { code, message }) => {
+                assert_eq!(code, -1);
+                assert_eq!(message, "missing or invalid api code");
+            }
+            other => panic!("expected Api(-1), got {:?}", other),
+        }
+
+        match check_api_code(&serde_json::json!({ "code": "0", "message": "bad type" })) {
+            Err(NetError::Api { code, message }) => {
+                assert_eq!(code, -1);
+                assert_eq!(message, "bad type");
+            }
+            other => panic!("expected Api(-1), got {:?}", other),
+        }
+
+        match check_api_code(&serde_json::json!({ "code": null })) {
+            Err(NetError::Api { code, message }) => {
+                assert_eq!(code, -1);
+                assert_eq!(message, "missing or invalid api code");
+            }
+            other => panic!("expected Api(-1), got {:?}", other),
+        }
+
+        match check_api_code(&serde_json::json!({ "code": -404, "message": "not found" })) {
+            Err(NetError::Api { code, message }) => {
+                assert_eq!(code, -404);
+                assert_eq!(message, "not found");
+            }
+            other => panic!("expected Api(-404), got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn parse_optional_json_param_handles_empty_valid_and_invalid() {
+        let empty: Vec<Value> = parse_optional_json_param("   ", "pics_json").expect("empty ok");
+        assert!(empty.is_empty());
+
+        let valid: Vec<Value> =
+            parse_optional_json_param(r#"[{"url":"https://a","width":1}]"#, "pics_json")
+                .expect("valid ok");
+        assert_eq!(valid.len(), 1);
+
+        let err = parse_optional_json_param::<Vec<Value>>("{not json", "pics_json")
+            .expect_err("invalid json should fail");
+        assert!(err.to_string().contains("pics_json"), "err was: {}", err);
+
+        let err_type = parse_optional_json_param::<Vec<Value>>(r#"{"a":1}"#, "at_json")
+            .expect_err("wrong type should fail");
+        assert!(
+            err_type.to_string().contains("at_json"),
+            "err was: {}",
+            err_type
+        );
+    }
 
     #[test]
     fn account_session_deserializes_from_empty_json_for_logout() {

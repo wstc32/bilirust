@@ -126,7 +126,15 @@ public final class TvMainActivity extends AppCompatActivity {
             new TvCastReceiverController.CommandListener() {
                 @Override public void onStarted(int port) {
                     if (isFinishing() || isDestroyed()) return;
-                    tvCastStatus.setText("手机投屏已就绪");
+                    if (tvCastStatus != null) {
+                        tvCastStatus.setText("手机投屏已就绪");
+                    }
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (tvCastStatus != null) {
+                        tvCastStatus.setText("手机投屏不可用");
+                    }
                 }
                 @Override public void onCommand(BiliModels.CastCommand cmd) {
                     if (isFinishing() || isDestroyed() || cmd == null) return;
@@ -1556,6 +1564,12 @@ public final class TvMainActivity extends AppCompatActivity {
         return super.onKeyDown(keyCode, event);
     }
 
+    private void dispatchSyntheticDpadKey(int keyCode) {
+        long downTime = android.os.SystemClock.uptimeMillis();
+        dispatchKeyEvent(new KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0));
+        dispatchKeyEvent(new KeyEvent(downTime, downTime + 1, KeyEvent.ACTION_UP, keyCode, 0));
+    }
+
     @Override
     public boolean onGenericMotionEvent(MotionEvent event) {
         if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
@@ -1566,14 +1580,14 @@ public final class TvMainActivity extends AppCompatActivity {
             float y = event.getAxisValue(MotionEvent.AXIS_Y);
             if (Math.abs(x) > 0.35f) {
                 lastStickMoveMs = now;
-                dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
-                        x > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT));
+                dispatchSyntheticDpadKey(
+                        x > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT);
                 return true;
             }
             if (Math.abs(y) > 0.35f) {
                 lastStickMoveMs = now;
-                dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
-                        y > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP));
+                dispatchSyntheticDpadKey(
+                        y > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP);
                 return true;
             }
         }

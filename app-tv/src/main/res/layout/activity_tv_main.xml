@@ -136,7 +136,7 @@
                         android:paddingTop="5dp"
                         android:paddingEnd="12dp"
                         android:paddingBottom="5dp"
-                        android:text="手机投屏已就绪"
+                        android:text="手机投屏初始化中…"
                         android:textColor="#E7E9EB"
                         android:textSize="12sp" />
                 </FrameLayout>
