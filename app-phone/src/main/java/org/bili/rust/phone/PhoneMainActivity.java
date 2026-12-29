@@ -846,6 +846,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void applyHomeTab(HomeTab t) {
         cancelHomeSwipeAnimations();
+        restoreSwipeRefreshAfterHomeSwipe();
         if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
         hideHomePreview();
         viewingSearch = false;
@@ -972,7 +973,35 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private LiveRoomAdapter homePreviewLiveAdapter;
     private int homePreviewTabIndex = -1;
     private int homeSwipeClaim = 0; // 0 none, 1 horizontal, 2 vertical
+    private int homeSwipePointerId = android.view.MotionEvent.INVALID_POINTER_ID;
+    private boolean homeSwipeDisabledRefresh = false;
+    private boolean homeSwipeExceededTapSlop = false;
     private android.view.VelocityTracker homeSwipeVelocity;
+
+    private void disableSwipeRefreshForHomeSwipe() {
+        if (swipeRefresh != null) {
+            swipeRefresh.setRefreshing(false);
+            swipeRefresh.setEnabled(false);
+            homeSwipeDisabledRefresh = true;
+        }
+    }
+
+    private void restoreSwipeRefreshAfterHomeSwipe() {
+        if (homeSwipeDisabledRefresh) {
+            homeSwipeDisabledRefresh = false;
+            if (swipeRefresh != null) swipeRefresh.setEnabled(true);
+        }
+    }
+
+    private void clearHomeSwipeTracking() {
+        homeSwipeClaim = 0;
+        homeSwipePointerId = android.view.MotionEvent.INVALID_POINTER_ID;
+        homeSwipeExceededTapSlop = false;
+        if (homeSwipeVelocity != null) {
+            homeSwipeVelocity.recycle();
+            homeSwipeVelocity = null;
+        }
+    }
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
@@ -981,19 +1010,28 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 && chipStrip.getVisibility() == View.VISIBLE
                 && (drawerLayout == null || !drawerLayout.isDrawerOpen(
                         androidx.core.view.GravityCompat.START));
-        if (!eligible) return super.dispatchTouchEvent(ev);
+        if (!eligible) {
+            if (homeSwipeClaim != 0 || homeSwipeVelocity != null || homeSwipeDisabledRefresh) {
+                clearHomeSwipeTracking();
+                restoreSwipeRefreshAfterHomeSwipe();
+            }
+            return super.dispatchTouchEvent(ev);
+        }
         float d = getResources().getDisplayMetrics().density;
         int width = getWindow().getDecorView().getWidth();
         switch (ev.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
                 cancelHomeSwipeAnimations();
+                restoreSwipeRefreshAfterHomeSwipe();
                 if (swipeRefresh != null && swipeRefresh.getTranslationX() != 0f) {
                     swipeRefresh.setTranslationX(0f);
                     hideHomePreview();
                 }
                 homeSwipeDownX = ev.getX();
                 homeSwipeDownY = ev.getY();
+                homeSwipePointerId = ev.getPointerId(0);
                 homeSwipeClaim = 0;
+                homeSwipeExceededTapSlop = false;
                 boolean inChipStrip = false;
                 if (chipStrip != null) {
                     int[] loc = new int[2];
@@ -1011,28 +1049,63 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 homeSwipeVelocity.addMovement(ev);
                 break;
             }
+            case android.view.MotionEvent.ACTION_POINTER_DOWN: {
+                if (homeSwipeClaim == 0) {
+                    homeSwipeClaim = 2;
+                    break;
+                }
+                if (homeSwipeClaim == 1) {
+                    return true;
+                }
+                break;
+            }
+            case android.view.MotionEvent.ACTION_POINTER_UP: {
+                if (homeSwipeClaim == 1) {
+                    int actionIdx = ev.getActionIndex();
+                    if (ev.getPointerId(actionIdx) == homeSwipePointerId
+                            && ev.getPointerCount() > 1) {
+                        int newIdx = actionIdx == 0 ? 1 : 0;
+                        float prevDx = ev.getX(actionIdx) - homeSwipeDownX;
+                        homeSwipePointerId = ev.getPointerId(newIdx);
+                        homeSwipeDownX = ev.getX(newIdx) - prevDx;
+                    }
+                    return true;
+                }
+                break;
+            }
             case android.view.MotionEvent.ACTION_MOVE: {
                 if (homeSwipeVelocity != null) homeSwipeVelocity.addMovement(ev);
                 if (homeSwipeClaim == 2) break;
-                float dx = ev.getX() - homeSwipeDownX;
-                float dy = ev.getY() - homeSwipeDownY;
+                int ptrIdx = ev.findPointerIndex(homeSwipePointerId);
+                float curX = ptrIdx >= 0 ? ev.getX(ptrIdx) : ev.getX();
+                float curY = ptrIdx >= 0 ? ev.getY(ptrIdx) : ev.getY();
+                float dx = curX - homeSwipeDownX;
+                float dy = curY - homeSwipeDownY;
                 if (homeSwipeClaim == 0) {
-                    org.bili.rust.ui.SwipeNavLogic.Claim c =
+                    org.bili.rust.ui.SwipeNavLogic.Claim hClaim =
                             org.bili.rust.ui.SwipeNavLogic.claim(dx, dy, 18f * d);
-                    if (c == org.bili.rust.ui.SwipeNavLogic.Claim.VERTICAL) {
+                    if (hClaim == org.bili.rust.ui.SwipeNavLogic.Claim.HORIZONTAL) {
+                        homeSwipeClaim = 1;
+                        disableSwipeRefreshForHomeSwipe();
+                        // Cancel the child's pressed state cleanly.
+                        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                    } else if (org.bili.rust.ui.SwipeNavLogic.claim(dx, dy, 12f * d)
+                            == org.bili.rust.ui.SwipeNavLogic.Claim.VERTICAL
+                            || (Math.abs(dy) > 36f * d && Math.abs(dy) >= Math.abs(dx))) {
                         homeSwipeClaim = 2;
                         break;
+                    } else {
+                        // Suppress undecided moves so SwipeRefreshLayout cannot
+                        // intercept downward drift before horizontal claim fires.
+                        float tapSlop = 12f * d;
+                        if (dx * dx + dy * dy > tapSlop * tapSlop) {
+                            homeSwipeExceededTapSlop = true;
+                        }
+                        return true;
                     }
-                    if (c != org.bili.rust.ui.SwipeNavLogic.Claim.HORIZONTAL) break;
-                    homeSwipeClaim = 1;
-                    if (swipeRefresh != null) {
-                        swipeRefresh.requestDisallowInterceptTouchEvent(true);
-                    }
-                    // Cancel the child's pressed state cleanly.
-                    android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
-                    cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
                 }
                 int idx = currentHomeTabIndex();
                 float offset = org.bili.rust.ui.SwipeNavLogic.tabFollowOffset(
@@ -1050,7 +1123,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             case android.view.MotionEvent.ACTION_UP:
             case android.view.MotionEvent.ACTION_CANCEL: {
                 if (homeSwipeClaim == 1) {
-                    float dx = ev.getX() - homeSwipeDownX;
+                    int ptrIdx = ev.findPointerIndex(homeSwipePointerId);
+                    float curX = ptrIdx >= 0 ? ev.getX(ptrIdx) : ev.getX();
+                    float dx = curX - homeSwipeDownX;
                     float vx = 0f;
                     if (homeSwipeVelocity != null) {
                         homeSwipeVelocity.addMovement(ev);
@@ -1063,18 +1138,29 @@ public final class PhoneMainActivity extends AppCompatActivity {
                             : org.bili.rust.ui.SwipeNavLogic.tabCommitTarget(
                                     dx, vx, width, idx, homeTabs.size());
                     finishHomeSwipe(target, dx);
-                    homeSwipeClaim = 0;
-                    if (homeSwipeVelocity != null) {
-                        homeSwipeVelocity.recycle();
-                        homeSwipeVelocity = null;
-                    }
+                    clearHomeSwipeTracking();
                     return true;
                 }
-                homeSwipeClaim = 0;
-                if (homeSwipeVelocity != null) {
-                    homeSwipeVelocity.recycle();
-                    homeSwipeVelocity = null;
+                if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                        && homeSwipeClaim == 0
+                        && homeSwipePointerId != android.view.MotionEvent.INVALID_POINTER_ID) {
+                    int ptrIdx = ev.findPointerIndex(homeSwipePointerId);
+                    float curX = ptrIdx >= 0 ? ev.getX(ptrIdx) : ev.getX();
+                    float curY = ptrIdx >= 0 ? ev.getY(ptrIdx) : ev.getY();
+                    float dx = curX - homeSwipeDownX;
+                    float dy = curY - homeSwipeDownY;
+                    float tapSlop = 12f * d;
+                    if (homeSwipeExceededTapSlop
+                            || dx * dx + dy * dy > tapSlop * tapSlop) {
+                        clearHomeSwipeTracking();
+                        android.view.MotionEvent cancel = android.view.MotionEvent.obtain(ev);
+                        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);
+                        cancel.recycle();
+                        return true;
+                    }
                 }
+                clearHomeSwipeTracking();
                 break;
             }
             default:
@@ -1091,7 +1177,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (target < 0 || target >= homeTabs.size()) {
             // Snap back; preview slides back out with the feed.
             styleChips();
-            if (feed != null) feed.animate().translationX(0f).setDuration(220).start();
+            if (feed != null) {
+                feed.animate().translationX(0f).setDuration(220)
+                        .withEndAction(() -> {
+                            if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
+                            restoreSwipeRefreshAfterHomeSwipe();
+                        }).start();
+            } else {
+                restoreSwipeRefreshAfterHomeSwipe();
+            }
             if (homePreviewRv != null && homePreviewRv.getVisibility() == View.VISIBLE) {
                 float out = homePreviewRv.getTranslationX() >= 0 ? width : -width;
                 homePreviewRv.animate().translationX(out).setDuration(220)
@@ -1108,6 +1202,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             hideHomePreview();
             if (t.picker) selectHomeTabForSwipe(target);
             else applyHomeTab(t);
+            restoreSwipeRefreshAfterHomeSwipe();
             return;
         }
         // Preview (already showing the target tab beside the feed) lands
@@ -1129,6 +1224,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     } else {
                         applyHomeTab(t);
                     }
+                    restoreSwipeRefreshAfterHomeSwipe();
                     feed.setTranslationX(0f);
                     hideHomePreview();
                 }).start();
