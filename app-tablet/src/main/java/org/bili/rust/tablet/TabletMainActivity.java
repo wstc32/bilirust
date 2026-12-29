@@ -68,6 +68,8 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     private int currentTab = R.id.rail_home;
     private int selectedRegionRid = 0;
+    private static final String STATE_TAB = "tablet_current_tab";
+    private static final String STATE_REGION_RID = "tablet_region_rid";
     private int regionPage = 1;
     private int freshIdx = 1;
     private int popularPage = 1;
@@ -103,6 +105,10 @@ public final class TabletMainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            currentTab = savedInstanceState.getInt(STATE_TAB, R.id.rail_home);
+            selectedRegionRid = savedInstanceState.getInt(STATE_REGION_RID, 0);
+        }
         org.bili.rust.ui.MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tablet_main);
@@ -458,11 +464,24 @@ public final class TabletMainActivity extends AppCompatActivity {
             currentTab = item.getItemId();
             syncRailFillIcons(rail);
             viewingMineSublist = false;
+            searchBarHideIfAny();
             updateVisibility();
             applyGridColumns();
+            if (currentTab == R.id.rail_mine) {
+                org.bili.rust.ui.MotionHelper.softReveal(minePanel);
+            } else {
+                if (rvVideos != null) rvVideos.scrollToPosition(0);
+                if (currentTab != R.id.rail_dynamic) {
+                    org.bili.rust.ui.MotionHelper.softReveal(rvVideos);
+                } else if (rvVideos != null) {
+                    rvVideos.animate().cancel();
+                    rvVideos.setAlpha(1f);
+                }
+            }
             reloadCurrent();
             return true;
         });
+        syncRailSelection(rail);
         rail.post(() -> {
             bindLongPressColumnPicker(rail.findViewById(R.id.rail_home), "tablet_home", "首页");
             bindLongPressColumnPicker(rail.findViewById(R.id.rail_popular), "tablet_popular", "热门");
@@ -660,6 +679,32 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
     }
 
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_TAB, currentTab);
+        outState.putInt(STATE_REGION_RID, selectedRegionRid);
+    }
+
+    @Override
+    protected void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        syncRailSelection(findViewById(R.id.nav_rail));
+    }
+
+    private void syncRailSelection(NavigationRailView rail) {
+        if (rail == null) return;
+        android.view.MenuItem target = rail.getMenu().findItem(currentTab);
+        if (target != null && !target.isChecked()) {
+            target.setChecked(true);
+        }
+        syncRailFillIcons(rail);
+    }
+
+    private void searchBarHideIfAny() {
+        // Placeholder no-op for clean symmetry with Go; HD search is inline in top bar.
+    }
+
     /** Selected rail item uses the Material Symbols Fill variant. */
     private void syncRailFillIcons(com.google.android.material.navigationrail.NavigationRailView rail) {
         int[][] icons = {
@@ -699,15 +744,20 @@ public final class TabletMainActivity extends AppCompatActivity {
             regionLabels[i] = all.get(i).name;
             if (all.get(i).rid == selectedRegionRid) checkedRegion = i;
         }
-        tabletRegionContainer.addView(org.bili.rust.ui.M3Chips.choiceGroup(
+        final com.google.android.material.chip.ChipGroup chipGroup = org.bili.rust.ui.M3Chips.choiceGroup(
                 this, regionLabels, checkedRegion, idx -> {
                     viewingSearch = false;
                     viewingMineSublist = false;
                     selectedRegionRid = all.get(idx).rid;
                     regionPage = 1;
-                    rebuildTabletRegions();
+                    scrollTabletRegionChipIntoView(idx);
+                    if (rvVideos != null) {
+                        rvVideos.scrollToPosition(0);
+                        org.bili.rust.ui.MotionHelper.softReveal(rvVideos);
+                    }
                     reloadCurrent();
-                }));
+                });
+        tabletRegionContainer.addView(chipGroup);
 
         TextView btnManage = new TextView(this);
         btnManage.setText("+ 分区");
@@ -724,6 +774,28 @@ public final class TabletMainActivity extends AppCompatActivity {
             reloadCurrent();
         }));
         tabletRegionContainer.addView(btnManage, mlp);
+    }
+
+    private void scrollTabletRegionChipIntoView(int idx) {
+        if (!(tabletRegionStrip instanceof android.widget.HorizontalScrollView)
+                || tabletRegionContainer == null || tabletRegionContainer.getChildCount() == 0) return;
+        View first = tabletRegionContainer.getChildAt(0);
+        if (!(first instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup group = (android.view.ViewGroup) first;
+        if (idx < 0 || idx >= group.getChildCount()) return;
+        final View chip = group.getChildAt(idx);
+        final android.widget.HorizontalScrollView hsv =
+                (android.widget.HorizontalScrollView) tabletRegionStrip;
+        hsv.post(() -> {
+            int margin = Math.round(24f * getResources().getDisplayMetrics().density);
+            int curX = hsv.getScrollX();
+            int targetX = org.bili.rust.ui.SwipeNavLogic.tvNavScrollTarget(
+                    curX, hsv.getWidth(), chip.getLeft() + first.getLeft(),
+                    chip.getRight() + first.getLeft(), margin);
+            if (targetX != curX) {
+                hsv.smoothScrollTo(targetX, 0);
+            }
+        });
     }
 
     private void updateTabletColumnTip() {

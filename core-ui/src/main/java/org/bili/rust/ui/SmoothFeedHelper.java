@@ -24,7 +24,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 public final class SmoothFeedHelper {
     private SmoothFeedHelper() {}
 
-    /** LayoutManager with gentler smooth-scroll speed (less granular stepping). */
+        /** LayoutManager with gentler smooth-scroll speed (less granular stepping). */
     public static class SmoothLinearLayoutManager extends LinearLayoutManager {
         public SmoothLinearLayoutManager(Context ctx) { super(ctx); }
         public SmoothLinearLayoutManager(Context ctx, int orientation, boolean reverse) {
@@ -45,8 +45,31 @@ public final class SmoothFeedHelper {
         }
     }
 
+    /** TV horizontal swimlane LayoutManager: crisp smooth scroll without overshoot. */
+    public static class TvSmoothLinearLayoutManager extends LinearLayoutManager {
+        public TvSmoothLinearLayoutManager(Context ctx, int orientation, boolean reverse) {
+            super(ctx, orientation, reverse);
+        }
+        @Override
+        public void smoothScrollToPosition(RecyclerView rv, RecyclerView.State state, int position) {
+            androidx.recyclerview.widget.LinearSmoothScroller scroller =
+                    new androidx.recyclerview.widget.LinearSmoothScroller(rv.getContext()) {
+                        @Override
+                        protected float calculateSpeedPerPixel(android.util.DisplayMetrics dm) {
+                            return 22f / dm.densityDpi;
+                        }
+                    };
+            scroller.setTargetPosition(position);
+            startSmoothScroll(scroller);
+        }
+    }
+
     public static void apply(RecyclerView rv) {
         if (rv == null) return;
+        if (rv.getItemAnimator() instanceof androidx.recyclerview.widget.SimpleItemAnimator) {
+            ((androidx.recyclerview.widget.SimpleItemAnimator) rv.getItemAnimator())
+                    .setSupportsChangeAnimations(false);
+        }
         // Visible-first: fewer off-screen holders bound/decoded ahead;
         // RecyclerView gap-prefetch still fills idle time.
         rv.setItemViewCacheSize(4);

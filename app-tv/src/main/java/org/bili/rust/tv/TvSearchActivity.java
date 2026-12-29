@@ -66,6 +66,7 @@ public final class TvSearchActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyTvActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_search);
         androidx.core.view.WindowInsetsControllerCompat sysCtrl =
@@ -182,7 +183,7 @@ public final class TvSearchActivity extends AppCompatActivity {
             Intent i = new Intent(this, TvPlayerActivity.class);
             i.putExtra("bvid", card.bvid);
             i.putExtra("title", card.title);
-            startActivity(i);
+            org.bili.rust.ui.MotionHelper.startTv(this, i);
         }, VideoCardAdapter.CardStyle.TV_GRID);
         final int spanFinal = span;
         adapter.setOnVideoFocusListener((card, pos) -> {
@@ -221,7 +222,7 @@ public final class TvSearchActivity extends AppCompatActivity {
             Intent i = new Intent(this, TvPlayerActivity.class);
             i.putExtra("bvid", kw);
             i.putExtra("title", kw);
-            startActivity(i);
+            org.bili.rust.ui.MotionHelper.startTv(this, i);
             return;
         }
         prefs.addSearchHistory(kw);
@@ -388,6 +389,12 @@ public final class TvSearchActivity extends AppCompatActivity {
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        org.bili.rust.ui.MotionHelper.finishTv(this);
     }
 
     @Override

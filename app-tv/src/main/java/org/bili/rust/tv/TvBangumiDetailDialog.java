@@ -261,8 +261,7 @@ public final class TvBangumiDetailDialog {
         sld.addState(new int[]{}, normal);
         tv.setBackground(sld);
         tv.setOnFocusChangeListener((v, hasFocus) ->
-                v.animate().scaleX(hasFocus ? 1.04f : 1f).scaleY(hasFocus ? 1.04f : 1f)
-                        .setDuration(110L).start());
+                org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f));
         return tv;
     }
 
@@ -308,10 +307,10 @@ public final class TvBangumiDetailDialog {
             BiliModels.BangumiEpisode ep = list.get(pos);
             TextView tv = (TextView) h.itemView;
             tv.setText(ep.title != null && !ep.title.isEmpty() ? ep.title : String.valueOf(pos + 1));
+            org.bili.rust.ui.MotionHelper.resetTvFocus(tv, tv.hasFocus(), 1.05f);
             tv.setOnFocusChangeListener((v, hasFocus) -> {
                 tv.setTextColor(hasFocus ? accent : 0xFFFFFFFF);
-                v.animate().scaleX(hasFocus ? 1.07f : 1f).scaleY(hasFocus ? 1.07f : 1f)
-                        .setDuration(100L).start();
+                org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.05f);
                 if (hasFocus && onFocus != null) onFocus.onEp(ep);
             });
             tv.setOnClickListener(v -> {

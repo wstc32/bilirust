@@ -546,10 +546,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/yt_surface_root"
+            android:fadingEdgeLength="20dp"
             android:paddingStart="16dp"
             android:paddingTop="8dp"
             android:paddingEnd="16dp"
             android:paddingBottom="6dp"
+            android:requiresFadingEdge="horizontal"
             android:scrollbars="none">
 
             <LinearLayout

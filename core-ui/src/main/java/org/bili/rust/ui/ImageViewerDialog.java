@@ -26,7 +26,6 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -331,7 +330,7 @@ public final class ImageViewerDialog {
             }
             bgAnimator = ValueAnimator.ofFloat(bgDim, 0f);
             bgAnimator.setDuration(durationMs);
-            bgAnimator.setInterpolator(new DecelerateInterpolator());
+            bgAnimator.setInterpolator(MotionHelper.EMPHASIZED_DECELERATE);
             bgAnimator.addUpdateListener(a -> {
                 bgDim = (Float) a.getAnimatedValue();
                 applyBackground();
@@ -599,7 +598,7 @@ public final class ImageViewerDialog {
             end.getValues(b);
             ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
             anim.setDuration(DOUBLE_TAP_ANIM_MS);
-            anim.setInterpolator(new DecelerateInterpolator());
+            anim.setInterpolator(MotionHelper.EMPHASIZED_DECELERATE);
             anim.addUpdateListener(animation -> {
                 float f = (Float) animation.getAnimatedValue();
                 for (int i = 0; i < 9; i++) cur[i] = a[i] + (b[i] - a[i]) * f;
@@ -807,7 +806,7 @@ public final class ImageViewerDialog {
                         }
                         animate().translationY(0f)
                                 .setDuration(BOUNCE_ANIM_MS)
-                                .setInterpolator(new DecelerateInterpolator())
+                                .setInterpolator(MotionHelper.EMPHASIZED_DECELERATE)
                                 .start();
                         host.animateBackgroundOpaque(BOUNCE_ANIM_MS);
                     }

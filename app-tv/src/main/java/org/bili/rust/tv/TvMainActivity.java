@@ -146,7 +146,7 @@ public final class TvMainActivity extends AppCompatActivity {
                         intent.putExtra("pos_ms", cmd.posMs);
                         intent.putExtra("qn", cmd.qn);
                         intent.putExtra("danmaku", cmd.danmaku);
-                        startActivity(intent);
+                        org.bili.rust.ui.MotionHelper.startTv(TvMainActivity.this, intent);
                     }
                 }
             };
@@ -193,6 +193,7 @@ public final class TvMainActivity extends AppCompatActivity {
         });
 
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyTvActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_main);
         androidx.core.view.WindowInsetsControllerCompat sysCtrl =
@@ -329,6 +330,7 @@ public final class TvMainActivity extends AppCompatActivity {
         for (TextView item : allNavItems) {
             item.setFocusable(true);
             item.setOnFocusChangeListener((v, hasFocus) -> {
+                org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f);
                 if (hasFocus) scrollTopBarTo(v);
             });
             item.setOnKeyListener((v, keyCode, event) -> {
@@ -340,7 +342,7 @@ public final class TvMainActivity extends AppCompatActivity {
             });
         }
         navSearch.setOnClickListener(v ->
-                startActivity(new Intent(this, TvSearchActivity.class)));
+                org.bili.rust.ui.MotionHelper.startTv(this, new Intent(this, TvSearchActivity.class)));
         Tab[] tabs = Tab.values();
         for (int i = 0; i < tabs.length; i++) {
             final Tab tab = tabs[i];
@@ -363,9 +365,14 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void scrollTopBarTo(View item) {
+        if (topBarScroll == null || item == null) return;
         topBarScroll.post(() -> {
-            int target = Math.max(0, item.getLeft() - dp(36));
-            topBarScroll.smoothScrollTo(target, 0);
+            int curX = topBarScroll.getScrollX();
+            int target = org.bili.rust.ui.SwipeNavLogic.tvNavScrollTarget(
+                    curX, topBarScroll.getWidth(), item.getLeft(), item.getRight(), dp(48));
+            if (target != curX) {
+                topBarScroll.smoothScrollTo(target, 0);
+            }
         });
     }
 
@@ -452,6 +459,8 @@ public final class TvMainActivity extends AppCompatActivity {
             pill.setFocusable(true);
             pill.setClickable(true);
             pill.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+            pill.setOnFocusChangeListener((v, hasFocus) ->
+                    org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(12));
@@ -588,7 +597,7 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void onLoginNavClicked() {
         // Independent TV mine page (remote focus), not a touch dialog.
-        startActivity(new Intent(this, TvMineActivity.class));
+        org.bili.rust.ui.MotionHelper.startTv(this, new Intent(this, TvMineActivity.class));
     }
 
     private int tvAccent() {
@@ -758,6 +767,7 @@ public final class TvMainActivity extends AppCompatActivity {
         more.setFocusable(true);
         more.setClickable(true);
         more.setOnFocusChangeListener((v, hasFocus) -> {
+            org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f);
             if (hasFocus) {
                 contentRow = rowIdx;
                 contentPos = -2;
@@ -772,7 +782,8 @@ public final class TvMainActivity extends AppCompatActivity {
         rowsContainer.addView(header);
 
         RecyclerView rv = new RecyclerView(this);
-        LinearLayoutManager rowLm = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+        LinearLayoutManager rowLm = new org.bili.rust.ui.SmoothFeedHelper.TvSmoothLinearLayoutManager(
+                this, LinearLayoutManager.HORIZONTAL, false);
         rowLm.setInitialPrefetchItemCount(5);
         rv.setLayoutManager(rowLm);
         rv.setHasFixedSize(true);
@@ -1051,6 +1062,8 @@ public final class TvMainActivity extends AppCompatActivity {
         chip.setFocusable(true);
         chip.setClickable(true);
         chip.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+        chip.setOnFocusChangeListener((v, hasFocus) ->
+                org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f));
         chip.setTag(folder.id);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1297,7 +1310,17 @@ public final class TvMainActivity extends AppCompatActivity {
                 : row.liveAdapter.getItemCount();
         if (count == 0) return false;
         int target = Math.max(0, Math.min(pos, count - 1));
-        row.rv.scrollToPosition(target);
+        RecyclerView.LayoutManager lm = row.rv.getLayoutManager();
+        boolean closeMove = false;
+        if (lm instanceof LinearLayoutManager) {
+            LinearLayoutManager llm = (LinearLayoutManager) lm;
+            int first = llm.findFirstVisibleItemPosition();
+            int last = llm.findLastVisibleItemPosition();
+            closeMove = first != RecyclerView.NO_POSITION
+                    && target >= first - 3 && target <= last + 3;
+        }
+        if (closeMove) row.rv.smoothScrollToPosition(target);
+        else row.rv.scrollToPosition(target);
         row.rv.post(() -> {
             RecyclerView.ViewHolder holder = row.rv.findViewHolderForAdapterPosition(target);
             if (holder != null) holder.itemView.requestFocus();
@@ -1320,7 +1343,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 target = first;
             }
             final int finalTarget = target;
-            rvGrid.scrollToPosition(finalTarget);
+            scrollGridTarget(rvGrid, finalTarget, BANGUMI_SPAN);
             rvGrid.post(() -> {
                 RecyclerView.ViewHolder holder = rvGrid.findViewHolderForAdapterPosition(finalTarget);
                 if (holder != null) holder.itemView.requestFocus();
@@ -1336,12 +1359,27 @@ public final class TvMainActivity extends AppCompatActivity {
         int count = live ? liveGridAdapter.getItemCount() : gridAdapter.getItemCount();
         if (count == 0) return false;
         int target = Math.max(0, Math.min(pos, count - 1));
-        rv.scrollToPosition(target);
+        scrollGridTarget(rv, target, gridSpan);
         rv.post(() -> {
             RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(target);
             if (holder != null) holder.itemView.requestFocus();
         });
         return true;
+    }
+
+    private void scrollGridTarget(RecyclerView rv, int target, int span) {
+        RecyclerView.LayoutManager lm = rv.getLayoutManager();
+        if (lm instanceof LinearLayoutManager) {
+            LinearLayoutManager llm = (LinearLayoutManager) lm;
+            int first = llm.findFirstVisibleItemPosition();
+            int last = llm.findLastVisibleItemPosition();
+            int slack = Math.max(3, span);
+            if (first != RecyclerView.NO_POSITION && target >= first - slack && target <= last + slack) {
+                rv.smoothScrollToPosition(target);
+                return;
+            }
+        }
+        rv.scrollToPosition(target);
     }
 
 
@@ -1517,14 +1555,14 @@ public final class TvMainActivity extends AppCompatActivity {
         if (card.cid > 0) i.putExtra("cid", card.cid);
         if (card.seasonId > 0) i.putExtra("season_id", card.seasonId);
         if (card.epId > 0) i.putExtra("ep_id", card.epId);
-        startActivity(i);
+        org.bili.rust.ui.MotionHelper.startTv(this, i);
     }
 
     private void openLivePlayer(BiliModels.LiveRoomCard room) {
         Intent i = new Intent(this, TvPlayerActivity.class);
         i.putExtra("live_room_id", room.roomId);
         i.putExtra("title", room.title);
-        startActivity(i);
+        org.bili.rust.ui.MotionHelper.startTv(this, i);
     }
 
     private void startCastReceiver() {
@@ -1550,7 +1588,7 @@ public final class TvMainActivity extends AppCompatActivity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
-            startActivity(new Intent(this, TvSearchActivity.class));
+            org.bili.rust.ui.MotionHelper.startTv(this, new Intent(this, TvSearchActivity.class));
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {

@@ -14,7 +14,7 @@ import android.widget.FrameLayout;
  */
 public final class SwipeDismissLayout extends FrameLayout {
     private Runnable onDismiss;
-    private float downX, downY;
+    private float downX, downY, dragOriginX;
     private int claim = 0; // 0 none, 1 horizontal, 2 released
     private VelocityTracker velocity;
 
@@ -51,6 +51,7 @@ public final class SwipeDismissLayout extends FrameLayout {
                 }
                 if (c == SwipeNavLogic.Claim.HORIZONTAL) {
                     claim = dx > 0 ? 1 : 2;
+                    if (claim == 1) dragOriginX = ev.getX();
                     return claim == 1;
                 }
                 return false;
@@ -67,11 +68,11 @@ public final class SwipeDismissLayout extends FrameLayout {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
                 child.setTranslationX(SwipeNavLogic.oneWayFollowOffset(
-                        ev.getX() - downX, false));
+                        ev.getX() - dragOriginX, false));
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                float dx = ev.getX() - downX;
+                float dx = ev.getX() - dragOriginX;
                 float vx = 0f;
                 if (velocity != null) {
                     velocity.computeCurrentVelocity(1000);
@@ -83,12 +84,20 @@ public final class SwipeDismissLayout extends FrameLayout {
                         && SwipeNavLogic.oneWayCommit(dx, vx, getWidth(), false);
                 claim = 0;
                 if (commit) {
-                    child.animate().translationX(getWidth()).setDuration(180)
+                    float remaining = getWidth() - child.getTranslationX();
+                    long dur = SwipeNavLogic.settleDurationMs(remaining, getWidth(), vx);
+                    child.animate().translationX(getWidth())
+                            .setDuration(dur)
+                            .setInterpolator(MotionHelper.EMPHASIZED_DECELERATE)
                             .withEndAction(() -> {
                                 if (onDismiss != null) onDismiss.run();
                             }).start();
                 } else {
-                    child.animate().translationX(0f).setDuration(220).start();
+                    long dur = SwipeNavLogic.settleDurationMs(child.getTranslationX(), getWidth(), vx);
+                    child.animate().translationX(0f)
+                            .setDuration(dur)
+                            .setInterpolator(MotionHelper.EMPHASIZED_DECELERATE)
+                            .start();
                 }
                 return true;
             }

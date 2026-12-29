@@ -55,4 +55,31 @@ public class SwipeNavLogicTest {
         assertEquals(0f, SwipeNavLogic.oneWayFollowOffset(50f, true), 0.01f);
         assertEquals(0f, SwipeNavLogic.oneWayFollowOffset(-50f, false), 0.01f);
     }
+
+    @Test public void settleDurationClampedAndVelocityAware() {
+        long shortSlow = SwipeNavLogic.settleDurationMs(100f, 1000f, 0f);
+        long fullSlow = SwipeNavLogic.settleDurationMs(1000f, 1000f, 0f);
+        long fullFast = SwipeNavLogic.settleDurationMs(1000f, 1000f, 3500f);
+        assertTrue(shortSlow >= 140L && shortSlow <= 260L);
+        assertTrue(fullSlow >= 140L && fullSlow <= 260L);
+        assertTrue(fullSlow > shortSlow);
+        assertTrue(fullFast < fullSlow);
+        assertTrue(fullFast >= 140L);
+    }
+
+    @Test public void tabStripTargetCentersAndClamps() {
+        assertEquals(0, SwipeNavLogic.tabStripTargetScrollX(20, 80, 400, 1000));
+        assertEquals(340, SwipeNavLogic.tabStripTargetScrollX(500, 80, 400, 1000));
+        assertEquals(600, SwipeNavLogic.tabStripTargetScrollX(900, 100, 400, 1000));
+        assertEquals(0, SwipeNavLogic.tabStripTargetScrollX(100, 80, 400, 300));
+    }
+
+    @Test public void tvNavScrollMovesOnlyOutsideSafeMargin() {
+        // Already comfortably visible inside [40, 360] -> stay at 0
+        assertEquals(0, SwipeNavLogic.tvNavScrollTarget(0, 400, 60, 160, 40));
+        // Overflows right edge -> scroll just enough
+        assertEquals(80, SwipeNavLogic.tvNavScrollTarget(0, 400, 340, 440, 40));
+        // Enters left margin -> scroll back just enough
+        assertEquals(20, SwipeNavLogic.tvNavScrollTarget(100, 400, 60, 160, 40));
+    }
 }

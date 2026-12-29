@@ -37,6 +37,7 @@ public final class TvMineActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyTvActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
         float d = getResources().getDisplayMetrics().density;
@@ -250,5 +251,11 @@ public final class TvMineActivity extends AppCompatActivity {
     private static String trimNum(double v) {
         return v == Math.floor(v) ? String.valueOf((long) v)
                 : String.format(java.util.Locale.US, "%.1f", v);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        org.bili.rust.ui.MotionHelper.finishTv(this);
     }
 }

@@ -1407,7 +1407,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     // below the player, a clearly horizontal left drag is claimed here,
     // vertical drags stay with page scroll. Edge starts are left to the
     // system back gesture.
-    private float upSwipeDownX, upSwipeDownY;
+    private float upSwipeDownX, upSwipeDownY, upSwipeStartX;
     private int upSwipeClaim = 0; // 0 none, 1 horizontal, 2 released
     private android.view.VelocityTracker upSwipeVelocity;
     private android.widget.TextView upSwipeHint;
@@ -1420,6 +1420,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             case android.view.MotionEvent.ACTION_DOWN: {
                 upSwipeDownX = ev.getX();
                 upSwipeDownY = ev.getY();
+                upSwipeStartX = upSwipeDownX;
                 upSwipeClaim = 0;
                 boolean belowPlayer = isTouchInBelowPlayer(ev);
                 // Action pill row scrolls horizontally itself: touches
@@ -1464,23 +1465,25 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         break;
                     }
                     upSwipeClaim = 1;
+                    upSwipeStartX = ev.getX();
                     android.view.MotionEvent cancel =
                             android.view.MotionEvent.obtain(ev);
                     cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
                     super.dispatchTouchEvent(cancel);
                     cancel.recycle();
                 }
+                float dragDx = ev.getX() - upSwipeStartX;
                 if (belowPlayerContainer != null) {
                     belowPlayerContainer.setTranslationX(
-                            org.bili.rust.ui.SwipeNavLogic.oneWayFollowOffset(dx, true));
+                            org.bili.rust.ui.SwipeNavLogic.oneWayFollowOffset(dragDx, true));
                 }
-                updateUpSwipeHint(dx, width);
+                updateUpSwipeHint(dragDx, width);
                 return true;
             }
             case android.view.MotionEvent.ACTION_UP:
             case android.view.MotionEvent.ACTION_CANCEL: {
                 if (upSwipeClaim == 1) {
-                    float dx = ev.getX() - upSwipeDownX;
+                    float dx = ev.getX() - upSwipeStartX;
                     float vx = 0f;
                     if (upSwipeVelocity != null) {
                         upSwipeVelocity.addMovement(ev);
@@ -1493,8 +1496,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                                     dx, vx, width, true);
                     if (upSwipeHint != null) upSwipeHint.setVisibility(View.GONE);
                     if (belowPlayerContainer != null) {
+                        long dur = org.bili.rust.ui.SwipeNavLogic.settleDurationMs(
+                                belowPlayerContainer.getTranslationX(), width, vx);
                         belowPlayerContainer.animate().translationX(0f)
-                                .setDuration(220).start();
+                                .setDuration(dur)
+                                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
+                                .start();
                     }
                     upSwipeClaim = 0;
                     if (upSwipeVelocity != null) {

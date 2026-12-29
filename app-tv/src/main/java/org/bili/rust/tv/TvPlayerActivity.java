@@ -131,14 +131,22 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private final Runnable hideOsdRunnable = () -> {
         backConfirmDeadline = 0L;
-        if (osdTop != null) osdTop.animate().alpha(0f).setDuration(300)
+        if (osdTop != null) osdTop.animate().alpha(0f)
+                .setDuration(org.bili.rust.ui.MotionHelper.DURATION_MEDIUM_MS)
+                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
                 .withEndAction(() -> osdTop.setVisibility(View.GONE)).start();
-        if (osdBottomChin != null) osdBottomChin.animate().alpha(0f).setDuration(300)
+        if (osdBottomChin != null) osdBottomChin.animate().alpha(0f)
+                .setDuration(org.bili.rust.ui.MotionHelper.DURATION_MEDIUM_MS)
+                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
                 .withEndAction(() -> osdBottomChin.setVisibility(View.GONE)).start();
         // Heatmap + mini progress hide together with the OSD, never linger.
-        if (heatmapView != null) heatmapView.animate().alpha(0f).setDuration(300)
+        if (heatmapView != null) heatmapView.animate().alpha(0f)
+                .setDuration(org.bili.rust.ui.MotionHelper.DURATION_MEDIUM_MS)
+                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
                 .withEndAction(() -> heatmapView.setVisibility(View.GONE)).start();
-        if (miniProgressBar != null) miniProgressBar.animate().alpha(0f).setDuration(300)
+        if (miniProgressBar != null) miniProgressBar.animate().alpha(0f)
+                .setDuration(org.bili.rust.ui.MotionHelper.DURATION_MEDIUM_MS)
+                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
                 .withEndAction(() -> miniProgressBar.setVisibility(View.GONE)).start();
     };
 
@@ -297,6 +305,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         prefs = UiPrefs.get(this);
         kickoffEarlyPrefetch(getIntent());
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyTvActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tv_player);
         androidx.core.view.WindowInsetsControllerCompat sysCtrl =
@@ -565,7 +574,9 @@ public final class TvPlayerActivity extends AppCompatActivity {
         handler.removeCallbacks(entryCoverTimeout);
         if (entryCover == null || entryCover.getVisibility() != View.VISIBLE) return;
         entryCover.animate().cancel();
-        entryCover.animate().alpha(0f).setDuration(220)
+        entryCover.animate().alpha(0f)
+                .setDuration(org.bili.rust.ui.MotionHelper.DURATION_MEDIUM_MS)
+                .setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE)
                 .withEndAction(() -> entryCover.setVisibility(View.GONE)).start();
     }
 
@@ -1387,7 +1398,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                             ni.putExtra("bvid", chosen.bvid);
                             ni.putExtra("cid", chosen.cid);
                             ni.putExtra("title", chosen.title);
-                            startActivity(ni);
+                            org.bili.rust.ui.MotionHelper.startTv(TvPlayerActivity.this, ni);
                             finish();
                         });
             }
@@ -1902,6 +1913,12 @@ public final class TvPlayerActivity extends AppCompatActivity {
         handler.removeCallbacksAndMessages(null);
         if (controller != null) controller.release();
         super.onDestroy();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        org.bili.rust.ui.MotionHelper.finishTv(this);
     }
 
     private void loadDmMask(long cid) {

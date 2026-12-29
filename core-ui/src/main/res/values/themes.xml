@@ -88,7 +88,7 @@
         <item name="chipStyle">@style/Widget.Bili.Chip</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.Bili.AlertDialog</item>
         <item name="snackbarStyle">@style/Widget.Bili.Snackbar</item>
-        <item name="android:windowAnimationStyle">@style/BiliActivityAnimation</item>
+        <item name="android:windowAnimationStyle">@style/BiliTvActivityAnimation</item>
         <item name="android:windowBackground">@color/nf_surface_root</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

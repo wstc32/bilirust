@@ -427,7 +427,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         btn.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         btn.setClickable(true);
         btn.setContentDescription("发布动态");
-        btn.setOnClickListener(v -> ctx.startActivity(
+        btn.setOnClickListener(v -> MotionHelper.startWithSlide(ctx,
                 new android.content.Intent(ctx, PublishDynamicActivity.class)));
         return btn;
     }

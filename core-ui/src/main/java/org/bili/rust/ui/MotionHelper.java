@@ -8,16 +8,24 @@ import android.os.Build;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
+import android.view.animation.PathInterpolator;
 
-/** Intuitive motion, 200-300ms, never on the scroll hot path:
+/** Intuitive motion, 160-240ms, never on the scroll hot path:
  *  forward = slide in from right with gentle fade, back = reverse,
- *  tab/list/viewer = fade (no full-page zoom), sheets slide up from bottom.
+ *  TV = fade only (no slide/zoom), sheets slide up from bottom.
  *  All of it honours the in-app "界面动效" switch and the system
  *  animator-duration scale. */
 public final class MotionHelper {
     private MotionHelper() {}
 
+    public static final int DURATION_SHORT_MS = 160;
+    public static final int DURATION_MEDIUM_MS = 220;
     public static final int DURATION_MS = 240;
+
+    public static final PathInterpolator EMPHASIZED_DECELERATE =
+            new PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
+    public static final PathInterpolator STANDARD =
+            new PathInterpolator(0.2f, 0.0f, 0.0f, 1.0f);
 
     public static boolean enabled(Context ctx) {
         if (ctx == null) return false;
@@ -104,6 +112,84 @@ public final class MotionHelper {
         view.setScaleY(1f);
     }
 
+    /** Apply fade-only transitions on a TV Activity in onCreate() (no slide/zoom). */
+    public static void applyTvActivityTransitions(Activity activity) {
+        if (activity == null) return;
+        boolean on = enabled(activity);
+        if (Build.VERSION.SDK_INT >= 34) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,
+                    on ? R.anim.tv_fade_in : 0, on ? R.anim.tv_fade_out : 0);
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
+                    on ? R.anim.tv_fade_in : 0, on ? R.anim.tv_fade_out : 0);
+        } else if (!on) {
+            activity.overridePendingTransition(0, 0);
+        }
+    }
+
+    /** Start a TV Activity with fade-only transition (no full-page zoom). */
+    public static void startTv(Context ctx, Intent intent) {
+        if (ctx == null || intent == null) return;
+        if (!(ctx instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            return;
+        }
+        Activity from = (Activity) ctx;
+        from.startActivity(intent);
+        if (Build.VERSION.SDK_INT < 34) {
+            boolean on = enabled(from);
+            from.overridePendingTransition(
+                    on ? R.anim.tv_fade_in : 0,
+                    on ? R.anim.tv_fade_out : 0);
+        }
+    }
+
+    /** Finish a TV Activity with fade-only transition (no full-page zoom). */
+    public static void finishTv(Activity activity) {
+        if (activity == null) return;
+        boolean on = enabled(activity);
+        if (Build.VERSION.SDK_INT >= 34) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
+                    on ? R.anim.tv_fade_in : 0, on ? R.anim.tv_fade_out : 0);
+        } else {
+            activity.overridePendingTransition(
+                    on ? R.anim.tv_fade_in : 0,
+                    on ? R.anim.tv_fade_out : 0);
+        }
+    }
+
+    /** Synchronize a recycled TV focusable view immediately with its focus state. */
+    public static void resetTvFocus(View v, boolean hasFocus, float focusedScale) {
+        if (v == null) return;
+        v.animate().cancel();
+        float s = hasFocus ? focusedScale : 1f;
+        float d = v.getResources().getDisplayMetrics().density;
+        v.setScaleX(s);
+        v.setScaleY(s);
+        v.setTranslationZ(hasFocus ? 6f * d : 0f);
+    }
+
+    /** Smooth TV D-Pad focus transition without overshoot or jump. */
+    public static void animateTvFocus(View v, boolean hasFocus, float focusedScale) {
+        if (v == null) return;
+        v.animate().cancel();
+        float s = hasFocus ? focusedScale : 1f;
+        float z = hasFocus ? 6f * v.getResources().getDisplayMetrics().density : 0f;
+        if (!enabled(v.getContext())) {
+            v.setScaleX(s);
+            v.setScaleY(s);
+            v.setTranslationZ(z);
+            return;
+        }
+        v.animate()
+                .scaleX(s)
+                .scaleY(s)
+                .translationZ(z)
+                .setDuration(DURATION_SHORT_MS)
+                .setInterpolator(EMPHASIZED_DECELERATE)
+                .start();
+    }
+
     /** Tab switch / first list load: gentle fade, no layout motion. */
     public static void fadeIn(View view) {
         if (view == null) return;
@@ -113,7 +199,29 @@ public final class MotionHelper {
             return;
         }
         view.setAlpha(0f);
-        view.animate().alpha(1f).setDuration(220).withEndAction(() -> view.setAlpha(1f)).start();
+        view.animate()
+                .alpha(1f)
+                .setDuration(180)
+                .setInterpolator(EMPHASIZED_DECELERATE)
+                .withEndAction(() -> view.setAlpha(1f))
+                .start();
+    }
+
+    /** Subtle reveal for list/tab switches without dropping alpha to 0 (no white flash). */
+    public static void softReveal(View view) {
+        if (view == null) return;
+        view.animate().cancel();
+        if (!enabled(view.getContext())) {
+            view.setAlpha(1f);
+            return;
+        }
+        view.setAlpha(0.86f);
+        view.animate()
+                .alpha(1f)
+                .setDuration(DURATION_SHORT_MS)
+                .setInterpolator(EMPHASIZED_DECELERATE)
+                .withEndAction(() -> view.setAlpha(1f))
+                .start();
     }
 
     /** Image viewer enter: gentle fade without full-page scaling. */

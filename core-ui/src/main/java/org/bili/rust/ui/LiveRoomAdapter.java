@@ -4,7 +4,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -28,7 +27,6 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
         void onLiveFocused(BiliModels.LiveRoomCard room, int position);
     }
 
-    private static final PathInterpolator EMPHASIZED = new PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
     private final List<BiliModels.LiveRoomCard> items = new ArrayList<>();
     private final OnLiveClickListener clickListener;
     private int imagePriority = ImageLoadLogic.PRIORITY_VISIBLE;
@@ -148,10 +146,9 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
 
         if (tvFocusMode) {
             h.itemView.setFocusable(true);
+            MotionHelper.resetTvFocus(h.itemView, h.itemView.hasFocus(), 1.05f);
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
-                float scale = hasFocus ? 1.07f : 1.0f;
-                v.animate().scaleX(scale).scaleY(scale).setDuration(190).setInterpolator(EMPHASIZED).start();
-                v.setElevation(hasFocus ? 18f : 2f);
+                MotionHelper.animateTvFocus(v, hasFocus, 1.05f);
                 if (hasFocus && focusListener != null) {
                     int pos = h.getBindingAdapterPosition();
                     if (pos != RecyclerView.NO_POSITION) {

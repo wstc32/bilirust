@@ -111,6 +111,12 @@
         <item name="android:activityCloseEnterAnimation">@anim/slide_in_left</item>
         <item name="android:activityCloseExitAnimation">@anim/slide_out_right</item>
     </style>
+    <style name="BiliTvActivityAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/tv_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/tv_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/tv_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/tv_fade_out</item>
+    </style>
 
     <!-- ===== M3 tokens: typography (one scale, three form factors) ===== -->
     <style name="TextAppearance.Bili" parent="TextAppearance.Material3.BodyMedium" />
@@ -180,7 +186,7 @@
         <item name="tabTextColor">@color/cinema_text_primary</item>
         <item name="tabTextAppearance">@style/TextAppearance.Bili.LabelLarge</item>
         <item name="tabIndicatorHeight">3dp</item>
-        <item name="tabIndicatorAnimationMode">elastic</item>
+        <item name="tabIndicatorAnimationMode">linear</item>
     </style>
     <style name="Widget.Bili.Slider" parent="Widget.Material3.Slider">
         <item name="thumbColor">@color/bili_pink_brand</item>

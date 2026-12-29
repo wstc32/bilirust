@@ -231,12 +231,9 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
         String subText = score.isEmpty() ? stat : (stat.isEmpty() ? score + "分" : score + "分 · " + stat);
         ((TextView) h.itemView.findViewWithTag("sub")).setText(subText);
 
-        h.itemView.setScaleX(h.itemView.hasFocus() ? 1.05f : 1f);
-        h.itemView.setScaleY(h.itemView.hasFocus() ? 1.05f : 1f);
+        org.bili.rust.ui.MotionHelper.resetTvFocus(h.itemView, h.itemView.hasFocus(), 1.05f);
         h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
-            v.animate().scaleX(hasFocus ? 1.05f : 1f).scaleY(hasFocus ? 1.05f : 1f)
-                    .setDuration(130L).start();
-            v.setElevation(hasFocus ? 12f : 0f);
+            org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.05f);
             title.setTextColor(hasFocus ? accent : 0xFFFFFFFF);
             if (hasFocus && focusListener != null) {
                 int adapterPos = h.getBindingAdapterPosition();

@@ -4,7 +4,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.PathInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -45,7 +44,6 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
     private static final int[] AVATAR_COLORS = {
             0xFF2563EB, 0xFFDB2777, 0xFF7C3AED, 0xFF059669, 0xFF0284C7, 0xFFD97706
     };
-    private static final PathInterpolator EMPHASIZED = new PathInterpolator(0.05f, 0.7f, 0.1f, 1.0f);
 
     private final List<BiliModels.VideoCard> items = new ArrayList<>();
     private final OnVideoClickListener clickListener;
@@ -356,10 +354,9 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
 
         if (style == CardStyle.TV_SWIMLANE || style == CardStyle.TV_GRID) {
             h.itemView.setFocusable(true);
+            MotionHelper.resetTvFocus(h.itemView, h.itemView.hasFocus(), 1.05f);
             h.itemView.setOnFocusChangeListener((v, hasFocus) -> {
-                float scale = hasFocus ? 1.07f : 1.0f;
-                v.animate().scaleX(scale).scaleY(scale).setDuration(190).setInterpolator(EMPHASIZED).start();
-                v.setElevation(hasFocus ? 18f : 2f);
+                MotionHelper.animateTvFocus(v, hasFocus, 1.05f);
                 if (hasFocus && focusListener != null) {
                     int adapterPos = h.getBindingAdapterPosition();
                     if (adapterPos != RecyclerView.NO_POSITION) {
