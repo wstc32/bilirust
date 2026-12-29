@@ -93,8 +93,9 @@ public final class LiveRoomChrome {
         top.setPadding(dp(6), dp(4), dp(10), dp(8));
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(top, (v, insets) -> {
             int statusTop = insets.getInsets(
-                    androidx.core.view.WindowInsetsCompat.Type.statusBars()).top;
-            v.setPadding(dp(6), Math.min(statusTop, dp(28)) + dp(4), dp(10), dp(8));
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout()).top;
+            v.setPadding(dp(6), statusTop + dp(4), dp(10), dp(8));
             return insets;
         });
         GradientDrawable topBg = new GradientDrawable(
@@ -181,15 +182,10 @@ public final class LiveRoomChrome {
             likeBtn.setPadding(dp(8), dp(6), dp(10), dp(6));
             likeBtn.setMinHeight(dp(40));
             likeBtn.setSingleLine(true);
-            MotionHelper.addRipple(likeBtn);
-            likeBtn.setClickable(true);
-            likeBtn.setContentDescription("点赞");
-            likeBtn.setOnClickListener(v -> {
-                liked = !liked;
-                if (liked) likeCount++;
-                else if (likeCount > 0) likeCount--;
-                refreshLike();
-            });
+            likeBtn.setClickable(false);
+            likeBtn.setFocusable(false);
+            likeBtn.setContentDescription("点赞数");
+            likeBtn.setVisibility(View.GONE);
             bar.addView(likeBtn);
         }
     }
@@ -230,11 +226,15 @@ public final class LiveRoomChrome {
     }
 
     private void refreshLike() {
-        likeBtn.setText(likeCount > 0 ? FormatUtils.formatCount(likeCount) : "");
+        if (likeCount <= 0) {
+            likeBtn.setVisibility(View.GONE);
+            return;
+        }
+        likeBtn.setVisibility(View.VISIBLE);
+        likeBtn.setText(FormatUtils.formatCount(likeCount));
         likeBtn.setTextSize(13f);
-        // Selected state = Material Symbols Fill heart.
         IconHelper.compoundStart(likeBtn,
-                liked ? R.drawable.ic_line_heart_fill : R.drawable.ic_line_heart,
+                R.drawable.ic_line_heart,
                 ThemeHelper.brandPink(likeBtn.getContext()), 22);
     }
 

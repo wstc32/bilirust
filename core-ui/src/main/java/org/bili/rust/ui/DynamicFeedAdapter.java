@@ -723,18 +723,23 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         row.addView(nameCol);
 
         if (!embedded && item.decorationUrl != null && !item.decorationUrl.isEmpty()) {
-            ImageView decor = new ImageView(ctx);
-            decor.setScaleType(ImageView.ScaleType.FIT_END);
-            LinearLayout.LayoutParams decorLp =
-                    new LinearLayout.LayoutParams(dp(ctx, 120), dp(ctx, 54));
-            decorLp.setMarginStart(dp(ctx, 6));
-            decor.setLayoutParams(decorLp);
-            decor.setElevation(dp(ctx, 4));
-            ImageLoader.load(decor, item.decorationUrl);
-            row.setClipChildren(false);
-            row.setClipToPadding(false);
-            row.addView(decor);
-            decor.bringToFront();
+            float screenWDp = ctx.getResources().getDisplayMetrics().widthPixels
+                    / ctx.getResources().getDisplayMetrics().density;
+            if (screenWDp >= 340f) {
+                int decorW = Math.min(120, Math.round(screenWDp * 0.28f));
+                ImageView decor = new ImageView(ctx);
+                decor.setScaleType(ImageView.ScaleType.FIT_END);
+                LinearLayout.LayoutParams decorLp =
+                        new LinearLayout.LayoutParams(dp(ctx, decorW), dp(ctx, Math.round(decorW * 0.45f)));
+                decorLp.setMarginStart(dp(ctx, 6));
+                decor.setLayoutParams(decorLp);
+                decor.setElevation(dp(ctx, 4));
+                ImageLoader.load(decor, item.decorationUrl);
+                row.setClipChildren(false);
+                row.setClipToPadding(false);
+                row.addView(decor);
+                decor.bringToFront();
+            }
         }
         if (item.liveRoomId > 0 && item.liveStatus != 0 && !embedded) {
             LiveBadgeView chip = new LiveBadgeView(ctx, 11f);
@@ -933,7 +938,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             body.setLayoutParams(lp);
             parent.addView(body);
             if (DynamicFeedLogic.needsFullText(item.text)) {
-                TextView full = text(ctx, "全文", 14f, 0xFF00AEEC, false);
+                TextView full = text(ctx, "全文", 14f, ThemeHelper.accentColor(ctx), false);
                 full.setPadding(0, dp(ctx, 2), dp(ctx, 16), dp(ctx, 2));
                 full.setClickable(true);
                 full.setOnClickListener(v -> openDetail(item));
@@ -1195,10 +1200,11 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return box;
     }
 
-    private FrameLayout coverFrame(Context ctx, int heightDp) {
-        FrameLayout wrap = new FrameLayout(ctx);
+    private FrameLayout coverFrame(Context ctx, int _unusedHeightDp) {
+        AspectRatioFrameLayout wrap = new AspectRatioFrameLayout(ctx);
+        wrap.setAspectRatio(16f / 9f);
         wrap.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return wrap;
     }
 
@@ -1479,26 +1485,29 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             return wrap;
         }
         int cols = count == 4 ? 2 : Math.min(3, count);
-        int cellHeight = cols == 2 ? dp(ctx, 150) : dp(ctx, 108);
         GridLayout grid = new GridLayout(ctx);
         grid.setColumnCount(cols);
         LinearLayout.LayoutParams gridLp = wrapLp();
         gridLp.topMargin = dp(ctx, 8);
         grid.setLayoutParams(gridLp);
         for (int i = 0; i < count; i++) {
-            ImageView iv = new ImageView(ctx);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            AspectRatioFrameLayout cellWrap = new AspectRatioFrameLayout(ctx);
+            cellWrap.setAspectRatio(1f);
             GridLayout.LayoutParams cellLp = new GridLayout.LayoutParams(
                     GridLayout.spec(i / cols), GridLayout.spec(i % cols, 1f));
             cellLp.width = 0;
-            cellLp.height = cellHeight;
+            cellLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             cellLp.setMargins(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2));
-            iv.setLayoutParams(cellLp);
+            cellWrap.setLayoutParams(cellLp);
+            ImageView iv = new ImageView(ctx);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             roundCorners(iv, dp(ctx, 8));
+            cellWrap.addView(iv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             ImageLoader.loadSized(iv, images.get(i), dp(ctx, 140), dp(ctx, 140));
             final int idx = i;
             iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, idx));
-            grid.addView(iv);
+            grid.addView(cellWrap);
         }
         return grid;
     }

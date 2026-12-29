@@ -105,6 +105,15 @@ public final class BiliRepository {
         });
     }
 
+    public void setSponsorBlockApi(String apiUrl) {
+        final String safe = apiUrl != null ? apiUrl.trim() : "";
+        executor.execute(() -> {
+            try {
+                BiliNative.nativeSetSponsorBlockApi(safe);
+            } catch (Throwable ignored) {}
+        });
+    }
+
     public boolean isIncognito() {
         return prefs.getBoolean(KEY_INCOGNITO, false);
     }
@@ -229,7 +238,8 @@ public final class BiliRepository {
 
     public void getBangumiSections(int seasonType, int page,
                                    Callback<List<BiliModels.BangumiSection>> cb) {
-        final int st = seasonType == 4 ? 4 : 1;
+        final int st = (seasonType == 1 || seasonType == 2 || seasonType == 3
+                || seasonType == 4 || seasonType == 5 || seasonType == 7) ? seasonType : 1;
         final int p = Math.max(1, page);
         runAsync(() -> parseBangumiSections(
                 (JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(st, p))), cb);
@@ -300,7 +310,13 @@ public final class BiliRepository {
     }
 
     public void getDanmaku(long aid, long cid, long segmentIndex, Callback<List<BiliModels.DanmakuItem>> cb) {
-        runAsync(() -> parseDanmaku((JSONArray) unwrapData(BiliNative.nativeGetDanmaku(aid, cid, segmentIndex, "{}"))), cb);
+        getDanmaku(aid, cid, segmentIndex, "{}", cb);
+    }
+
+    public void getDanmaku(long aid, long cid, long segmentIndex, String filterJson,
+                           Callback<List<BiliModels.DanmakuItem>> cb) {
+        final String safeFilter = (filterJson == null || filterJson.trim().isEmpty()) ? "{}" : filterJson;
+        runAsync(() -> parseDanmaku((JSONArray) unwrapData(BiliNative.nativeGetDanmaku(aid, cid, segmentIndex, safeFilter))), cb);
     }
     public void getDmMask(String bvid, long cid, Callback<BiliModels.DmMaskInfo> cb) {
         runAsync(() -> {
@@ -340,6 +356,29 @@ public final class BiliRepository {
 
     public void getHistory(int ps, Callback<List<BiliModels.VideoCard>> cb) {
         runAsync(() -> parseVideoCards((JSONArray) unwrapData(BiliNative.nativeGetHistory(ps))), cb);
+    }
+
+    public void getHistoryPaged(long max, long viewAt, int ps, Callback<BiliModels.HistoryPage> cb) {
+        runAsync(() -> {
+            BiliModels.HistoryPage page = new BiliModels.HistoryPage();
+            try {
+                JSONObject o = (JSONObject) unwrapData(BiliNative.nativeGetHistoryPaged(max, viewAt, ps));
+                if (o != null) {
+                    JSONArray arr = o.optJSONArray("items");
+                    if (arr != null) page.items.addAll(parseVideoCards(arr));
+                    page.nextMax = o.optLong("next_max", 0);
+                    page.nextViewAt = o.optLong("next_view_at", 0);
+                    page.hasMore = o.optBoolean("has_more", false);
+                }
+            } catch (UnsatisfiedLinkError e) {
+                if (max == 0L) {
+                    JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeGetHistory(ps));
+                    if (arr != null) page.items.addAll(parseVideoCards(arr));
+                }
+                page.hasMore = false;
+            }
+            return page;
+        }, cb);
     }
 
     public void getWatchLater(Callback<List<BiliModels.VideoCard>> cb) {
@@ -580,8 +619,58 @@ public final class BiliRepository {
         runAsync(() -> parseMessageItems((JSONArray) unwrapData(BiliNative.nativeGetMessageFeed(kind))), cb);
     }
 
+    public void getMessageFeedPaged(String kind, long cursorId, long cursorTime, int page, int ps,
+                                    Callback<BiliModels.MessageFeedPage> cb) {
+        runAsync(() -> {
+            BiliModels.MessageFeedPage res = new BiliModels.MessageFeedPage();
+            try {
+                JSONObject o = (JSONObject) unwrapData(BiliNative.nativeGetMessageFeedPaged(kind, cursorId, cursorTime, page, ps));
+                if (o != null) {
+                    JSONArray arr = o.optJSONArray("items");
+                    if (arr != null) res.items.addAll(parseMessageItems(arr));
+                    res.cursorId = o.optLong("cursor_id", 0);
+                    res.cursorTime = o.optLong("cursor_time", 0);
+                    res.nextPage = o.optInt("next_page", page + 1);
+                    res.isEnd = o.optBoolean("is_end", true);
+                } else {
+                    res.isEnd = true;
+                }
+            } catch (UnsatisfiedLinkError e) {
+                if (cursorId == 0L && page <= 1) {
+                    JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeGetMessageFeed(kind));
+                    if (arr != null) res.items.addAll(parseMessageItems(arr));
+                }
+                res.isEnd = true;
+            }
+            return res;
+        }, cb);
+    }
+
     public void getMessageSessions(Callback<List<BiliModels.MessageSession>> cb) {
         runAsync(() -> parseMessageSessions((JSONArray) unwrapData(BiliNative.nativeGetMessageSessions())), cb);
+    }
+
+    public void getMessageSessionsPaged(long endTs, int size,
+                                        Callback<BiliModels.MessageSessionPage> cb) {
+        runAsync(() -> {
+            BiliModels.MessageSessionPage res = new BiliModels.MessageSessionPage();
+            try {
+                JSONObject o = (JSONObject) unwrapData(BiliNative.nativeGetMessageSessionsPaged(endTs, size));
+                if (o != null) {
+                    JSONArray arr = o.optJSONArray("items");
+                    if (arr != null) res.items.addAll(parseMessageSessions(arr));
+                    res.nextEndTs = o.optLong("next_end_ts", 0);
+                    res.hasMore = o.optBoolean("has_more", false);
+                }
+            } catch (UnsatisfiedLinkError e) {
+                if (endTs == 0L) {
+                    JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeGetMessageSessions());
+                    if (arr != null) res.items.addAll(parseMessageSessions(arr));
+                }
+                res.hasMore = false;
+            }
+            return res;
+        }, cb);
     }
 
     public void getSessionMsgs(long talkerId, long sessionType, long endSeqno,
@@ -1058,6 +1147,7 @@ public final class BiliRepository {
             c.danmaku = o.optLong("danmaku");
             c.pubdate = o.optLong("pubdate");
             c.isPaid = o.optBoolean("is_paid", false);
+            c.progress = o.optLong("progress", 0);
             JSONArray labels = o.optJSONArray("labels");
             if (labels != null) {
                 for (int j = 0; j < labels.length(); j++) {

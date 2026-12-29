@@ -10,7 +10,8 @@
     <!-- HD sidebar: account / main nav / library / tools / incognito -->
     <LinearLayout
         android:id="@+id/tablet_sidebar"
-        android:layout_width="84dp"
+        android:layout_width="wrap_content"
+        android:minWidth="76dp"
         android:layout_height="match_parent"
         android:background="@color/yt_surface_root"
         android:orientation="vertical"
@@ -41,7 +42,7 @@
                     android:background="@drawable/bg_ghost_pill_active"
                     android:gravity="center"
                     android:text="B"
-                    android:textColor="#FB7299"
+                    android:textColor="@color/bili_pink_brand"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
@@ -416,7 +417,8 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="0dp"
-                android:layout_height="38dp"
+                android:layout_height="wrap_content"
+                android:minHeight="38dp"
                 android:layout_weight="2.2"
                 style="@style/Widget.Bili.TextInputPill"
                 app:hintEnabled="false">
@@ -441,7 +443,8 @@
             <TextView
                 android:id="@+id/btn_tablet_mode"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="wrap_content"
+                android:minHeight="34dp"
                 android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_ghost_pill"
                 android:gravity="center"
@@ -504,7 +507,8 @@
             <LinearLayout
                 android:id="@+id/btn_tablet_qr"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="wrap_content"
+                android:minHeight="34dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_white_cta"
                 android:gravity="center_vertical"
@@ -778,7 +782,7 @@
                                     android:paddingEnd="6dp"
                                     android:paddingBottom="1dp"
                                     android:text="正式会员"
-                                    android:textColor="#FB7299"
+                                    android:textColor="@color/bili_pink_brand"
                                     android:textSize="11sp"
                                     android:textStyle="bold"
                                     android:visibility="gone" />
@@ -812,8 +816,8 @@
                                 android:layout_marginTop="6dp"
                                 android:max="1000"
                                 android:progress="0"
-                                app:trackColor="#22888888"
-                                app:indicatorColor="#666666" app:trackThickness="3dp"
+                                app:trackColor="@color/cinema_divider"
+                                app:indicatorColor="@color/bili_pink" app:trackThickness="3dp"
                                 android:visibility="gone" />
                         </LinearLayout>
                     </LinearLayout>

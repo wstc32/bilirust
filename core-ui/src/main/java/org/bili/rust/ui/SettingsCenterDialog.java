@@ -411,8 +411,9 @@ public final class SettingsCenterDialog {
         if (tvRows) {
             sw.setFocusable(false);
             int[][] swStates = {{android.R.attr.state_checked}, {}};
+            int tvAcc = ThemeHelper.paletteById(UiPrefs.get(ctx).getThemePalette()).accentColor;
             sw.setTrackTintList(new android.content.res.ColorStateList(swStates,
-                    new int[]{0xFFFB7299, 0xFF3C3F46}));
+                    new int[]{tvAcc, 0xFF3C3F46}));
             sw.setThumbTintList(new android.content.res.ColorStateList(swStates,
                     new int[]{0xFFFFFFFF, 0xFFB8BDC4}));
         }

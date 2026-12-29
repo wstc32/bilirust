@@ -18,7 +18,7 @@ use tokio::sync::RwLock;
 
 const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const DEFAULT_REFERER: &str = "https://www.bilibili.com/";
-const SPONSOR_BLOCK_API: &str = "https://bsb.prts.cc/api/skipSegments";
+const DEFAULT_SPONSOR_BLOCK_API: &str = "https://bsb.prts.cc/api/skipSegments";
 
 #[derive(Debug, Error)]
 pub enum NetError {
@@ -129,6 +129,9 @@ pub struct VideoCard {
     /// UI hides these by default (设置「显示付费内容」default off).
     #[serde(default)]
     pub is_paid: bool,
+    /// Real watch progress in seconds from history cursor (-1 = finished, 0 = unknown/unwatched).
+    #[serde(default)]
+    pub progress: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,6 +346,30 @@ pub struct MessageSession {
     pub system_msg_type: i64,
     pub official_type: i64,
     pub live_status: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HistoryPage {
+    pub items: Vec<VideoCard>,
+    pub next_max: i64,
+    pub next_view_at: i64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MessageFeedPage {
+    pub items: Vec<MessageItem>,
+    pub cursor_id: i64,
+    pub cursor_time: i64,
+    pub next_page: i32,
+    pub is_end: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MessageSessionPage {
+    pub items: Vec<MessageSession>,
+    pub next_end_ts: i64,
+    pub has_more: bool,
 }
 
 /// One private-message bubble (svr_sync fetch_session_msgs).
@@ -779,6 +806,7 @@ pub struct BiliClient {
     incognito: Arc<RwLock<bool>>,
     wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
     roaming: Arc<RwLock<RoamingConfig>>,
+    sponsor_block_api: Arc<RwLock<String>>,
 }
 
 impl BiliClient {
@@ -803,7 +831,18 @@ impl BiliClient {
             incognito: Arc::new(RwLock::new(false)),
             wbi_keys: Arc::new(RwLock::new(None)),
             roaming: Arc::new(RwLock::new(RoamingConfig::default())),
+            sponsor_block_api: Arc::new(RwLock::new(DEFAULT_SPONSOR_BLOCK_API.to_string())),
         })
+    }
+
+    pub async fn set_sponsor_block_api(&self, url: &str) {
+        let trimmed = url.trim();
+        let mut guard = self.sponsor_block_api.write().await;
+        if trimmed.is_empty() {
+            *guard = DEFAULT_SPONSOR_BLOCK_API.to_string();
+        } else {
+            *guard = trimmed.to_string();
+        }
     }
 
     pub async fn set_roaming_config(&self, cfg: RoamingConfig) {
@@ -1084,11 +1123,13 @@ impl BiliClient {
         );
         let json: Value = self.http.get(&rank_url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
-        let list = json["data"]
+        let list: Vec<VideoCard> = json["data"]
             .as_array()
             .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
             .unwrap_or_default();
-        Ok(list)
+        let page_size = ps.clamp(6, 30) as usize;
+        let start = (pn.max(1) as usize - 1).saturating_mul(page_size);
+        Ok(list.into_iter().skip(start).take(page_size).collect())
     }
 
 
@@ -1100,9 +1141,12 @@ impl BiliClient {
     }
 
     /// Official bangumi page sections from real PGC endpoints.
-    /// season_type: 1=番剧 4=国创. Sections degrade independently.
+    /// season_type: 1=番剧 2=电影 3=纪录片 4=国创 5=电视剧 7=综艺. Sections degrade independently.
     pub async fn get_bangumi_sections(&self, season_type: i32, page: i32) -> Result<Vec<BangumiSection>, NetError> {
-        let st = if season_type == 4 { 4 } else { 1 };
+        let st = match season_type {
+            1 | 2 | 3 | 4 | 5 | 7 => season_type,
+            _ => 1,
+        };
         let p = page.max(1);
         let mut sections = Vec::new();
         // 正在热播: PGC rank list (windowed by page on refresh)
@@ -2016,6 +2060,38 @@ impl BiliClient {
         }
         out.truncate(want);
         Ok(out)
+    }
+
+    /// Single-page cursor-based watch history (archive videos).
+    pub async fn get_history_paged(
+        &self,
+        max: i64,
+        view_at: i64,
+        ps: i32,
+    ) -> Result<HistoryPage, NetError> {
+        let page_ps = ps.clamp(5, 30);
+        let mut url = format!(
+            "https://api.bilibili.com/x/web-interface/history/cursor?ps={}&business=archive",
+            page_ps
+        );
+        if max > 0 {
+            url.push_str(&format!("&max={}&view_at={}", max, view_at));
+        }
+        let headers = self.build_authed_headers().await;
+        let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
+        check_api_code(&json)?;
+        let list = json["data"]["list"].as_array().cloned().unwrap_or_default();
+        let items: Vec<VideoCard> = list.iter().filter_map(parse_history_card).collect();
+        let cursor = &json["data"]["cursor"];
+        let next_max = cursor["max"].as_i64().unwrap_or(0);
+        let next_view_at = cursor["view_at"].as_i64().unwrap_or(0);
+        let has_more = !list.is_empty() && next_max > 0 && !(next_max == max && next_view_at == view_at);
+        Ok(HistoryPage {
+            items,
+            next_max,
+            next_view_at,
+            has_more,
+        })
     }
 
     /// Fetch logged-in user's watch-later list.
@@ -3094,8 +3170,20 @@ impl BiliClient {
         Ok(true)
     }
 
-    /// Fetch official Bilibili message center feeds: "reply", "at", "like", or "sys".
+    /// Fetch official Bilibili message center feeds: "reply", "at", "like", "fans", or "sys".
     pub async fn get_message_feed(&self, kind: &str) -> Result<Vec<MessageItem>, NetError> {
+        Ok(self.get_message_feed_paged(kind, 0, 0, 1, 20).await?.items)
+    }
+
+    /// Cursor/page-based message center feeds: "reply", "at", "like", "fans", or "sys".
+    pub async fn get_message_feed_paged(
+        &self,
+        kind: &str,
+        cursor_id: i64,
+        cursor_time: i64,
+        page: i32,
+        ps: i32,
+    ) -> Result<MessageFeedPage, NetError> {
         {
             let sess = self.session.read().await;
             if sess.sessdata.is_empty() {
@@ -3105,10 +3193,13 @@ impl BiliClient {
                 });
             }
         }
+        let page_num = page.max(1);
+        let page_size = ps.clamp(10, 50);
         if kind == "fans" {
             // 新增粉丝: newest followers first (relation list by follow time).
-            let fans = self.get_relations(0, "followers", 1, 50).await?;
-            return Ok(fans
+            let fans = self.get_relations(0, "followers", page_num, page_size).await?;
+            let count = fans.len();
+            let items = fans
                 .into_iter()
                 .map(|u| MessageItem {
                     id: u.mid,
@@ -3123,18 +3214,36 @@ impl BiliClient {
                     uri: String::new(),
                     time_sec: u.mtime,
                 })
-                .collect());
+                .collect();
+            return Ok(MessageFeedPage {
+                items,
+                cursor_id: 0,
+                cursor_time: 0,
+                next_page: page_num + 1,
+                is_end: count < page_size as usize,
+            });
         }
         let headers = self.build_authed_headers().await;
-        let url = match kind {
-            "at" => "https://api.bilibili.com/x/msgfeed/at?build=0&mobi_app=web",
-            "like" => "https://api.bilibili.com/x/msgfeed/like?build=0&mobi_app=web",
-            "sys" => "https://message.bilibili.com/x/sys-msg/query_user_notify?page_size=20&build=0&mobi_app=web",
-            _ => "https://api.bilibili.com/x/msgfeed/reply?build=0&mobi_app=web",
+        let mut url = match kind {
+            "at" => "https://api.bilibili.com/x/msgfeed/at?build=0&mobi_app=web".to_string(),
+            "like" => "https://api.bilibili.com/x/msgfeed/like?build=0&mobi_app=web".to_string(),
+            "sys" => format!(
+                "https://message.bilibili.com/x/sys-msg/query_user_notify?page_size={}&build=0&mobi_app=web",
+                page_size
+            ),
+            _ => "https://api.bilibili.com/x/msgfeed/reply?build=0&mobi_app=web".to_string(),
         };
+        if cursor_id > 0 {
+            match kind {
+                "at" => url.push_str(&format!("&id={}&at_time={}", cursor_id, cursor_time)),
+                "like" => url.push_str(&format!("&id={}&like_time={}", cursor_id, cursor_time)),
+                "sys" => url.push_str(&format!("&cursor={}", cursor_id)),
+                _ => url.push_str(&format!("&id={}&reply_time={}", cursor_id, cursor_time)),
+            }
+        }
         let json: Value = self
             .http
-            .get(url)
+            .get(&url)
             .headers(headers)
             .send()
             .await?
@@ -3148,11 +3257,17 @@ impl BiliClient {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
-            for item in list {
+            let mut last_cursor = 0i64;
+            for item in &list {
+                let id = item["id"].as_i64().unwrap_or(0);
+                let cur = item["cursor"].as_i64().unwrap_or(id);
+                if cur > 0 {
+                    last_cursor = cur;
+                }
                 let title = item["title"].as_str().unwrap_or("系统通知").to_string();
                 let content = item["content"].as_str().unwrap_or("").to_string();
                 out.push(MessageItem {
-                    id: item["id"].as_i64().unwrap_or(0),
+                    id,
                     kind: "sys".into(),
                     sender_mid: 0,
                     sender_name: "哔哩哔哩系统通知".into(),
@@ -3165,7 +3280,14 @@ impl BiliClient {
                     time_sec: item["time_at"].as_i64().unwrap_or(0),
                 });
             }
-            return Ok(out);
+            let is_end = list.len() < page_size as usize || last_cursor <= 0 || last_cursor == cursor_id;
+            return Ok(MessageFeedPage {
+                items: out,
+                cursor_id: last_cursor,
+                cursor_time: 0,
+                next_page: page_num + 1,
+                is_end,
+            });
         }
 
         let arr = if kind == "like" {
@@ -3176,6 +3298,8 @@ impl BiliClient {
             json["data"]["items"].as_array()
         };
 
+        let mut last_id = 0i64;
+        let mut last_time = 0i64;
         if let Some(items) = arr {
             for entry in items {
                 let sender_mid = if kind == "like" {
@@ -3225,9 +3349,14 @@ impl BiliClient {
                     .or_else(|| entry["at_time"].as_i64())
                     .or_else(|| entry["like_time"].as_i64())
                     .unwrap_or(0);
+                let id = entry["id"].as_i64().unwrap_or(0);
+                if id > 0 {
+                    last_id = id;
+                    last_time = time_sec;
+                }
 
                 out.push(MessageItem {
-                    id: entry["id"].as_i64().unwrap_or(0),
+                    id,
                     kind: kind.to_string(),
                     sender_mid,
                     sender_name,
@@ -3241,12 +3370,41 @@ impl BiliClient {
                 });
             }
         }
-        Ok(out)
+        let cursor_obj = if kind == "like" {
+            if json["data"]["total"]["cursor"].is_object() {
+                &json["data"]["total"]["cursor"]
+            } else {
+                &json["data"]["cursor"]
+            }
+        } else {
+            &json["data"]["cursor"]
+        };
+        let next_cursor_id = cursor_obj["id"].as_i64().unwrap_or(last_id);
+        let next_cursor_time = cursor_obj["time"].as_i64().unwrap_or(last_time);
+        let is_end = cursor_obj["is_end"].as_bool().unwrap_or(out.is_empty())
+            || next_cursor_id <= 0
+            || (next_cursor_id == cursor_id && next_cursor_time == cursor_time);
+        Ok(MessageFeedPage {
+            items: out,
+            cursor_id: next_cursor_id,
+            cursor_time: next_cursor_time,
+            next_page: page_num + 1,
+            is_end,
+        })
     }
 
     /// Private-message session list (official 消息 page): system sessions,
     /// fans groups and user conversations, folded like the official client.
     pub async fn get_message_sessions(&self) -> Result<Vec<MessageSession>, NetError> {
+        Ok(self.get_message_sessions_paged(0, 50).await?.items)
+    }
+
+    /// Cursor-based private-message session list using `end_ts` (microseconds or server session_ts).
+    pub async fn get_message_sessions_paged(
+        &self,
+        end_ts: i64,
+        size: i32,
+    ) -> Result<MessageSessionPage, NetError> {
         {
             let sess = self.session.read().await;
             if sess.sessdata.is_empty() {
@@ -3256,17 +3414,38 @@ impl BiliClient {
                 });
             }
         }
+        let page_size = size.clamp(10, 50);
         let headers = self.build_authed_headers().await;
-        let url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/get_sessions?session_type=4&group_fold=1&unfollow_fold=1&sort_rule=2&size=50&build=0&mobi_app=web";
+        let mut url = format!(
+            "https://api.vc.bilibili.com/session_svr/v1/session_svr/get_sessions?session_type=4&group_fold=1&unfollow_fold=1&sort_rule=2&size={}&build=0&mobi_app=web",
+            page_size
+        );
+        if end_ts > 0 {
+            url.push_str(&format!("&end_ts={}", end_ts));
+        }
         let json: Value = self
             .http
-            .get(url)
+            .get(&url)
             .headers(headers.clone())
             .send()
             .await?
             .json()
             .await?;
         check_api_code(&json)?;
+        let raw_list = json["data"]["session_list"].as_array();
+        let next_end_ts = raw_list
+            .and_then(|arr| arr.last())
+            .map(|e| {
+                e["session_ts"]
+                    .as_i64()
+                    .filter(|&ts| ts > 0)
+                    .or_else(|| e["last_msg"]["timestamp"].as_i64())
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        let has_more = json["data"]["has_more"].as_i64().unwrap_or(0) == 1
+            && next_end_ts > 0
+            && next_end_ts != end_ts;
         let mut sessions = parse_message_sessions(&json);
         // Normal user sessions carry no name/face; batch-fill via user cards.
         let uids: Vec<String> = sessions
@@ -3290,7 +3469,11 @@ impl BiliClient {
                 s.name = format!("用户{}", s.talker_id);
             }
         }
-        Ok(sessions)
+        Ok(MessageSessionPage {
+            items: sessions,
+            next_end_ts,
+            has_more,
+        })
     }
 
     /// Private-message history for one session (user or fans group),
@@ -3427,9 +3610,10 @@ impl BiliClient {
 
     /// Fetch BilibiliSponsorBlock segments for auto-skipping sponsor/intro/outro.
     pub async fn get_sponsor_segments(&self, bvid: &str) -> Result<Vec<SponsorSegment>, NetError> {
+        let base_api = self.sponsor_block_api.read().await.clone();
         let url = format!(
             "{}?videoID={}",
-            SPONSOR_BLOCK_API,
+            base_api,
             urlencoding::encode(bvid.trim())
         );
         let resp = self.http.get(&url).send().await?;
@@ -4433,6 +4617,7 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: 0,
     })
 }
 
@@ -4547,6 +4732,7 @@ fn parse_archive_card(v: &Value) -> Option<VideoCard> {
         pubdate: value_i64(&v["pubdate"]),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: 0,
     })
 }
 
@@ -4570,6 +4756,7 @@ fn parse_search_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: 0,
     })
 }
 
@@ -4726,6 +4913,7 @@ fn parse_history_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["view_at"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: v["progress"].as_i64().unwrap_or(0),
     })
 }
 
@@ -4749,6 +4937,7 @@ fn parse_fav_media_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["pubtime"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: 0,
     })
 }
 
@@ -4966,6 +5155,7 @@ fn parse_dynamic_archive(archive: &Value, author: &Value) -> Option<VideoCard> {
         pubdate: value_i64(&author["pub_ts"]),
         labels: extract_video_labels(archive),
         is_paid: is_paid_payload(archive),
+        progress: 0,
     })
 }
 
@@ -6520,6 +6710,7 @@ fn parse_space_videos(json: &Value) -> Vec<VideoCard> {
                         pubdate: v["created"].as_i64().unwrap_or(0),
                         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+                        progress: 0,
                     })
                 })
                 .collect()
@@ -6552,6 +6743,7 @@ fn parse_series_space_videos(json: &Value, fallback_mid: i64) -> Vec<VideoCard> 
                         pubdate: v["pubdate"].as_i64().or_else(|| v["ctime"].as_i64()).unwrap_or(0),
                         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+                        progress: 0,
                     })
                 })
                 .collect()

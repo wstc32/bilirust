@@ -96,6 +96,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private int currentColumns = 1;
     private int feedRequestGen = 0;
     private boolean viewingMineSublist = false;
+    private int mineSublistKind = 0; // 0=none/watch_later, 1=history, 2=fav
+    private long currentFavFolderId = 0L;
+    private int favPage = 1;
+    private boolean favHasMore = false;
+    private long historyMax = 0L;
+    private long historyViewAt = 0L;
+    private boolean historyHasMore = false;
     private Runnable lastMineLoader;
     private final android.os.Handler badgeHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
@@ -190,7 +197,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
         rvVideos.setClipToPadding(false);
         rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
-        swipeRefresh.setColorSchemeColors(0xFFD81B60);
+        swipeRefresh.setColorSchemeColors(ThemeHelper.accentColor(this));
         org.bili.rust.ui.SmoothFeedHelper.apply(rvVideos);
         org.bili.rust.ui.SmoothFeedHelper.applySwipeRefresh(swipeRefresh);
         swipeRefresh.setOnRefreshListener(this::advanceAndReload);
@@ -491,7 +498,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void maybeLoadMore(RecyclerView rv) {
-        if (loadingMore || viewingMineSublist) return;
+        if (loadingMore) return;
+        if (viewingMineSublist && mineSublistKind == 0) return;
         RecyclerView.LayoutManager lm = rv.getLayoutManager();
         if (lm == null) return;
         int lastVisible;
@@ -641,6 +649,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateDrawerWidth(findViewById(R.id.drawer_panel));
+        if (bangumiLayoutManager != null) {
+            int span = computeBangumiSpan();
+            if (bangumiLayoutManager.getSpanCount() != span) {
+                bangumiLayoutManager.setSpanCount(span);
+                if (bangumiAdapter != null) bangumiAdapter.notifyDataSetChanged();
+            }
+        }
         applyResponsiveFeedLayout(cachedVideos);
         if (homeTabLayout != null && !homeTabs.isEmpty()) {
             homeTabLayout.post(() -> {
@@ -754,10 +769,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (bellBtn != null) bellBtn.performClick();
         });
         View drawerCast = findViewById(R.id.drawer_cast);
-        if (drawerCast != null) drawerCast.setOnClickListener(v -> {
-            drawerLayout.closeDrawers();
-            org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show();
-        });
+        if (drawerCast != null) drawerCast.setVisibility(View.GONE);
         View drawerQuality = findViewById(R.id.drawer_quality);
         if (drawerQuality != null) drawerQuality.setOnClickListener(v -> {
             drawerLayout.closeDrawers();
@@ -862,6 +874,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private androidx.recyclerview.widget.GridLayoutManager bangumiLayoutManager;
     private int bangumiSubTab = 0;
     private int bangumiPage = 1;
+    private boolean bangumiHasMore = true;
+
+    private int computeBangumiSpan() {
+        float w = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        return Math.max(2, Math.min(6, Math.round(w / 120f)));
+    }
 
     private static boolean isBangumiTab(HomeTab t) {
         return t != null && t.filter == 3 && t.rid == 13;
@@ -1966,11 +1985,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 homePreviewBangumiAdapter = new org.bili.rust.ui.BangumiAdapter(null);
             }
             homePreviewBangumiAdapter.setSubTab(bangumiSubTab);
+            final int prevSpan = computeBangumiSpan();
             androidx.recyclerview.widget.GridLayoutManager glm =
-                    new androidx.recyclerview.widget.GridLayoutManager(this, 3);
+                    new androidx.recyclerview.widget.GridLayoutManager(this, prevSpan);
             glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
                 @Override public int getSpanSize(int position) {
-                    return homePreviewBangumiAdapter.isFullSpan(position) ? 3 : 1;
+                    return homePreviewBangumiAdapter.isFullSpan(position) ? prevSpan : 1;
                 }
             });
             homePreviewRv.setLayoutManager(glm);
@@ -2095,8 +2115,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
         });
         View mineCast = findViewById(R.id.btn_mine_cast);
-        if (mineCast != null) mineCast.setOnClickListener(v ->
-                org.bili.rust.ui.M3Feedback.snackbar(this, "投屏遥控在播放页内使用", Toast.LENGTH_SHORT).show());
+        if (mineCast != null) mineCast.setVisibility(View.GONE);
         View mineScan = findViewById(R.id.btn_mine_scan);
         if (mineScan != null) mineScan.setOnClickListener(v ->
                 org.bili.rust.ui.ScanQrActivity.launch(this));
@@ -2217,7 +2236,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                             org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
                                     PhoneMainActivity.this, mineLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", cov, "收藏",
-                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback)));
+                                    () -> openFavFolder(f));
                         }
                         @Override
                         public void onError(String message) {
@@ -2225,9 +2244,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
                             org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
                                     PhoneMainActivity.this, mineLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", "", "收藏",
-                                    () -> openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback)));
+                                    () -> openFavFolder(f));
                         }
                     });
+                }
+                if (folders.size() > limit) {
+                    org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                            PhoneMainActivity.this, mineLibraryContainer,
+                            "查看全部收藏夹 (" + folders.size() + ")", "点击选择更多收藏夹", "", "全部",
+                            PhoneMainActivity.this::loadFavFoldersAndOpen);
                 }
             }
             @Override public void onError(String message) {}
@@ -2308,6 +2333,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         viewingSearch = false;
         viewingMineSublist = true;
+        mineSublistKind = "观看历史".equals(title) ? 1 : (title != null && title.startsWith("收藏 · ") ? 2 : 0);
         lastMineLoader = loader;
         tvBrand.setText(title);
         applyTopBarForPage();
@@ -2319,8 +2345,55 @@ public final class PhoneMainActivity extends AppCompatActivity {
         loader.run();
     }
 
-    private void loadHistory() { repo.getHistory(24, videoCallback); }
-    private void loadWatchLater() { repo.getWatchLater(videoCallback); }
+    private void loadHistory() {
+        mineSublistKind = 1;
+        historyMax = 0L;
+        historyViewAt = 0L;
+        historyHasMore = true;
+        final int gen = feedRequestGen;
+        repo.getHistoryPaged(0L, 0L, 24, new BiliRepository.Callback<BiliModels.HistoryPage>() {
+            @Override public void onSuccess(BiliModels.HistoryPage page) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (page != null) {
+                    historyMax = page.nextMax;
+                    historyViewAt = page.nextViewAt;
+                    historyHasMore = page.hasMore && historyMax > 0L;
+                    videoCallback.onSuccess(page.items);
+                } else {
+                    historyHasMore = false;
+                    videoCallback.onSuccess(java.util.Collections.emptyList());
+                }
+            }
+            @Override public void onError(String message) {
+                if (feedRequestGen == gen) videoCallback.onError(message);
+            }
+        });
+    }
+
+    private void openFavFolder(BiliModels.FavFolder f) {
+        currentFavFolderId = f.id;
+        favPage = 1;
+        favHasMore = true;
+        openMineSublist("收藏 · " + f.title, () -> {
+            mineSublistKind = 2;
+            favPage = 1;
+            favHasMore = true;
+            repo.getFavResources(currentFavFolderId, 1, 20, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    favHasMore = data != null && data.size() >= 20;
+                    videoCallback.onSuccess(data);
+                }
+                @Override public void onError(String message) {
+                    videoCallback.onError(message);
+                }
+            });
+        });
+    }
+
+    private void loadWatchLater() {
+        mineSublistKind = 0;
+        repo.getWatchLater(videoCallback);
+    }
 
     private void loadFavFoldersAndOpen() {
         BiliModels.AccountSession s = repo.getSavedSession();
@@ -2349,7 +2422,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                         .setTitle("选择收藏夹")
                         .setItems(names, (d, which) -> {
                             BiliModels.FavFolder f = folders.get(which);
-                            openMineSublist("收藏 · " + f.title, () -> repo.getFavResources(f.id, 1, 20, videoCallback));
+                            openFavFolder(f);
                         }).show();
             }
 
@@ -2415,6 +2488,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
             tvAccountInfo.setText("未登录");
             tvCoreVersion.setText("登录后同步收藏与观看历史");
             if (tvMineLevel != null) tvMineLevel.setVisibility(View.GONE);
+            View tvMineSeniorOut = findViewById(R.id.tv_mine_senior);
+            if (tvMineSeniorOut != null) tvMineSeniorOut.setVisibility(View.GONE);
             if (pbMineExp != null) pbMineExp.setVisibility(View.GONE);
             if (mineStatsRow != null) mineStatsRow.setVisibility(View.GONE);
             btnQrLogin.setText("登录");
@@ -2667,13 +2742,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
             });
         }
         bangumiAdapter.setSubTab(bangumiSubTab);
+        final int bSpan = computeBangumiSpan();
         if (bangumiLayoutManager == null) {
-            bangumiLayoutManager = new androidx.recyclerview.widget.GridLayoutManager(this, 3);
+            bangumiLayoutManager = new androidx.recyclerview.widget.GridLayoutManager(this, bSpan);
             bangumiLayoutManager.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
                 @Override public int getSpanSize(int position) {
-                    return bangumiAdapter.isFullSpan(position) ? 3 : 1;
+                    return bangumiAdapter.isFullSpan(position) ? bangumiLayoutManager.getSpanCount() : 1;
                 }
             });
+        } else if (bangumiLayoutManager.getSpanCount() != bSpan) {
+            bangumiLayoutManager.setSpanCount(bSpan);
         }
         if (rvVideos.getLayoutManager() != bangumiLayoutManager) {
             rvVideos.setLayoutManager(bangumiLayoutManager);
@@ -2686,8 +2764,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
     /** Official-style bangumi page (real PGC sections with pagination on pull-to-refresh). */
     private void loadBangumiPage(final int gen) {
         ensureBangumiAdapterAttached();
+        bangumiHasMore = true;
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
-            if (bangumiSubTab == 3) { repo.searchVideosOrdered("少儿动画", bangumiPage, "totalrank", upCallback(gen)); return; }
+            if (bangumiSubTab == 3) { repo.searchVideosOrdered(org.bili.rust.ui.BiliRegions.KIDS_FALLBACK_QUERY, bangumiPage, "totalrank", upCallback(gen)); return; }
             repo.getRegionFeed(1, bangumiPage, 24, upCallback(gen));
             return;
         }
@@ -2737,8 +2816,70 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void loadMoreCurrentTab() {
-        if (currentTab == R.id.nav_home && homeFilter == 3 && selectedRegionRid == 13) return;
         if (loadingMore) return;
+        if (viewingMineSublist) {
+            final int gen = feedRequestGen;
+            if (mineSublistKind == 1) {
+                if (!historyHasMore || historyMax <= 0L) return;
+                loadingMore = true;
+                repo.getHistoryPaged(historyMax, historyViewAt, 24, new BiliRepository.Callback<BiliModels.HistoryPage>() {
+                    @Override public void onSuccess(BiliModels.HistoryPage page) {
+                        if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                        loadingMore = false;
+                        if (page != null) {
+                            historyMax = page.nextMax;
+                            historyViewAt = page.nextViewAt;
+                            historyHasMore = page.hasMore && historyMax > 0L;
+                            if (page.items != null && !page.items.isEmpty()) {
+                                cachedVideos.addAll(page.items);
+                                videoAdapter.appendItems(page.items);
+                            }
+                        } else {
+                            historyHasMore = false;
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (feedRequestGen == gen) loadingMore = false;
+                    }
+                });
+            } else if (mineSublistKind == 2) {
+                if (!favHasMore || currentFavFolderId <= 0L) return;
+                loadingMore = true;
+                final int nextFav = favPage + 1;
+                repo.getFavResources(currentFavFolderId, nextFav, 20, newVideoAppendCallback(gen, () -> favPage = nextFav));
+            }
+            return;
+        }
+        if (!viewingSearch && currentTab == R.id.nav_home && homeFilter == 3 && selectedRegionRid == 13) {
+            if (bangumiSubTab != 2 && bangumiSubTab != 3) return;
+            if (!bangumiHasMore) return;
+            loadingMore = true;
+            final int gen = feedRequestGen;
+            final int nextPage = bangumiPage + 1;
+            BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> cb =
+                    new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                    loadingMore = false;
+                    if (data == null || data.isEmpty()) { bangumiHasMore = false; return; }
+                    bangumiPage = nextPage;
+                    java.util.List<BiliModels.BangumiItem> more = new java.util.ArrayList<>();
+                    for (BiliModels.VideoCard v : data) {
+                        BiliModels.BangumiItem b = new BiliModels.BangumiItem();
+                        b.title = v.title; b.cover = v.pic; b.stat = v.ownerName;
+                        b.indexShow = ""; b.epId = 0; b.seasonId = 0; b.score = v.bvid;
+                        more.add(b);
+                    }
+                    bangumiAdapter.appendItemsToLastSection(more);
+                }
+                @Override public void onError(String message) {
+                    if (feedRequestGen == gen) loadingMore = false;
+                }
+            };
+            if (bangumiSubTab == 3) repo.searchVideosOrdered(org.bili.rust.ui.BiliRegions.KIDS_FALLBACK_QUERY, nextPage, "totalrank", cb);
+            else repo.getRegionFeed(1, nextPage, 24, cb);
+            return;
+        }
         loadingMore = true;
         final int gen = feedRequestGen;
         // Cursor commits only on success: a failed page is retried

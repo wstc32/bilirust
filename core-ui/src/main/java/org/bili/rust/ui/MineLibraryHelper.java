@@ -90,10 +90,11 @@ public final class MineLibraryHelper {
             dLp.setMargins(0, 0, (int) (6 * d), (int) (7 * d));
             thumbBox.addView(tvDur, dLp);
 
-            // Subtle theme watch-progress accent line at bottom of thumbnail (YouTube style)
+            // Real watch-progress accent line at bottom of thumbnail (hidden when unknown)
             View progBar = new View(ctx);
             progBar.setBackgroundColor(ThemeHelper.accentColor(ctx));
-            FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams((int) (cardW * 0.42f), (int) (2.5f * d));
+            progBar.setVisibility(View.GONE);
+            FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams(0, (int) (2.5f * d));
             pLp.gravity = Gravity.BOTTOM | Gravity.START;
             thumbBox.addView(progBar, pLp);
 
@@ -117,7 +118,7 @@ public final class MineLibraryHelper {
             tvAuthor.setPadding(0, (int) (2 * d), 0, 0);
             root.addView(tvAuthor);
 
-            return new Holder(root, iv, tvDur, tvTitle, tvAuthor);
+            return new Holder(root, iv, tvDur, tvTitle, tvAuthor, progBar, cardW);
         }
 
         @Override
@@ -127,6 +128,29 @@ public final class MineLibraryHelper {
             h.tvDur.setText(FormatUtils.formatDuration(c.duration));
             h.tvTitle.setText(c.title != null ? c.title : "");
             h.tvAuthor.setText(c.ownerName != null ? c.ownerName : "");
+            float ratio = 0f;
+            if (c.progress == -1L) {
+                ratio = 1f;
+            } else if (c.progress > 0L && c.duration > 0L) {
+                ratio = Math.min(1f, c.progress / (float) c.duration);
+            } else if (c.bvid != null && !c.bvid.isEmpty() && c.duration > 0L) {
+                long savedMs = UiPrefs.get(h.itemView.getContext()).getVideoProgress(c.bvid);
+                if (savedMs > 0L) {
+                    ratio = Math.min(1f, savedMs / (float) (c.duration * 1000L));
+                }
+            }
+            if (ratio > 0.01f) {
+                ViewGroup.LayoutParams lp = h.progBar.getLayoutParams();
+                int targetW = Math.max(1, Math.round(h.cardW * ratio));
+                if (lp.width != targetW) {
+                    lp.width = targetW;
+                    h.progBar.setLayoutParams(lp);
+                }
+                h.progBar.setBackgroundColor(ThemeHelper.accentColor(h.itemView.getContext()));
+                h.progBar.setVisibility(View.VISIBLE);
+            } else {
+                h.progBar.setVisibility(View.GONE);
+            }
             h.itemView.setOnClickListener(v -> {
                 if (onClick != null) onClick.onClick(c);
             });
@@ -140,12 +164,17 @@ public final class MineLibraryHelper {
         static final class Holder extends RecyclerView.ViewHolder {
             final ImageView iv;
             final TextView tvDur, tvTitle, tvAuthor;
-            Holder(@NonNull View itemView, ImageView iv, TextView tvDur, TextView tvTitle, TextView tvAuthor) {
+            final View progBar;
+            final int cardW;
+            Holder(@NonNull View itemView, ImageView iv, TextView tvDur, TextView tvTitle,
+                   TextView tvAuthor, View progBar, int cardW) {
                 super(itemView);
                 this.iv = iv;
                 this.tvDur = tvDur;
                 this.tvTitle = tvTitle;
                 this.tvAuthor = tvAuthor;
+                this.progBar = progBar;
+                this.cardW = cardW;
             }
         }
     }

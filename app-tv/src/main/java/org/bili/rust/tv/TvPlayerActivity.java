@@ -320,6 +320,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         danmakuView = findViewById(R.id.tv_danmaku_view);
         heatmapView = findViewById(R.id.tv_heatmap_view);
         miniProgressBar = findViewById(R.id.tv_mini_progress_bar);
+        if (miniProgressBar != null) {
+            int tvAcc = tvAccent();
+            miniProgressBar.setProgressTintList(android.content.res.ColorStateList.valueOf((tvAcc & 0x00FFFFFF) | 0xAA000000));
+        }
         osdTop = findViewById(R.id.tv_osd_top);
         osdBottomChin = findViewById(R.id.tv_osd_bottom_chin);
         tvTitle = findViewById(R.id.tv_player_title);
@@ -625,7 +629,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         danmakuView.setDanmakuEnabled(dm);
         if (btnTvDanmaku != null) {
             btnTvDanmaku.setText(dm ? "弹幕：开" : "弹幕：关");
-            btnTvDanmaku.setTextColor(dm ? 0xFFFB7299 : 0xFFFFFFFF);
+            btnTvDanmaku.setTextColor(dm ? tvAccent() : 0xFFFFFFFF);
         }
         heatmapView.setVisibility(View.GONE);
         if (liveDanmakuClient != null) liveDanmakuClient.stop();
@@ -1171,7 +1175,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         repo.setDanmakuEnabled(next);
         if (btnTvDanmaku != null) {
             btnTvDanmaku.setText(next ? "弹幕：开" : "弹幕：关");
-            btnTvDanmaku.setTextColor(next ? 0xFFFB7299 : 0xFFFFFFFF);
+            btnTvDanmaku.setTextColor(next ? tvAccent() : 0xFFFFFFFF);
         }
         org.bili.rust.ui.M3Feedback.snackbar(this, next ? "弹幕已开启" : "弹幕已关闭", Toast.LENGTH_SHORT).show();
     }
@@ -1248,7 +1252,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void updateFollowBtnUi() {
         if (btnTvFollow == null) return;
         btnTvFollow.setText(isFollowing ? "已关注" : "+ 关注");
-        btnTvFollow.setTextColor(isFollowing ? 0xFFFB7299 : 0xFFFFFFFF);
+        btnTvFollow.setTextColor(isFollowing ? tvAccent() : 0xFFFFFFFF);
     }
 
     private void toggleTvFollow() {
@@ -1292,7 +1296,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 isLiked = next;
                 if (btnTvLike != null) {
                     btnTvLike.setText(isLiked ? "已赞" : "赞/三连");
-                    btnTvLike.setTextColor(isLiked ? 0xFFFB7299 : 0xFFFFFFFF);
+                    btnTvLike.setTextColor(isLiked ? tvAccent() : 0xFFFFFFFF);
                 }
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, isLiked ? "已点赞（长按可一键三连）" : "已取消点赞", Toast.LENGTH_SHORT).show();
             }
@@ -1318,11 +1322,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 isFaved = true;
                 if (btnTvLike != null) {
                     btnTvLike.setText("已三连");
-                    btnTvLike.setTextColor(0xFFFB7299);
+                    btnTvLike.setTextColor(tvAccent());
                 }
                 if (btnTvFav != null) {
                     btnTvFav.setText("已收藏");
-                    btnTvFav.setTextColor(0xFFFB7299);
+                    btnTvFav.setTextColor(tvAccent());
                 }
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "一键三连成功！感谢支持", Toast.LENGTH_SHORT).show();
             }
@@ -1359,7 +1363,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                                     isFaved = true;
                                     if (btnTvFav != null) {
                                         btnTvFav.setText("已收藏");
-                                        btnTvFav.setTextColor(0xFFFB7299);
+                                        btnTvFav.setTextColor(tvAccent());
                                     }
                                     org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "已收藏到「" + folders.get(which).title + "」", Toast.LENGTH_SHORT).show();
                                 }
@@ -1375,6 +1379,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, "获取收藏夹失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private int tvAccent() {
+        return org.bili.rust.ui.ThemeHelper.paletteById(
+                org.bili.rust.ui.UiPrefs.get(this).getThemePalette()).accentColor;
     }
 
     private void showTvRelatedDialog() {

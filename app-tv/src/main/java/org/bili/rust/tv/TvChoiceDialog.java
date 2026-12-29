@@ -175,7 +175,9 @@ public final class TvChoiceDialog {
 
     private static void applyRowState(TextView row, boolean active) {
         row.setSelected(active);
-        row.setTextColor(active ? 0xFFFB7299 : 0xFFE7E9EB);
+        int tvAcc = org.bili.rust.ui.ThemeHelper.paletteById(
+                org.bili.rust.ui.UiPrefs.get(row.getContext()).getThemePalette()).accentColor;
+        row.setTextColor(active ? tvAcc : 0xFFE7E9EB);
         row.setTypeface(null, android.graphics.Typeface.BOLD);
     }
 }

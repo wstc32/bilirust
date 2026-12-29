@@ -86,7 +86,7 @@ public final class UpSpaceDialog {
         ivAvatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable avBg = new GradientDrawable();
         avBg.setShape(GradientDrawable.OVAL);
-        avBg.setColor(0x22FB7299);
+        avBg.setColor(ThemeHelper.brandPinkSoft(ctx));
         ivAvatar.setBackground(avBg);
         LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams((int) (54 * d), (int) (54 * d));
         avLp.setMarginEnd((int) (12 * d));

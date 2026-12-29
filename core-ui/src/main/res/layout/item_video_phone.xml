@@ -147,7 +147,7 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/bg_circle_avatar"
                 android:gravity="center"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/cinema_text_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 

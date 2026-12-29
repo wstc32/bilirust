@@ -188,7 +188,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         TextView title = tv("发布动态", 18f, primary(), true);
         top.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        publishBtn = tv("发布", 14.5f, Color.WHITE, true);
+        publishBtn = tv("发布", 14.5f, ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)), true);
         publishBtn.setGravity(Gravity.CENTER);
         publishBtn.setPadding(dp(20), dp(7), dp(20), dp(7));
         publishBtn.setClickable(true);
@@ -303,22 +303,35 @@ public final class PublishDynamicActivity extends AppCompatActivity {
             M3Feedback.snackbar(this, "登录后才能 @ 用户", Toast.LENGTH_SHORT).show();
             return;
         }
-        repo.getRelations(session.mid, "followings", 1, 50,
+        final List<BiliModels.RelationUser> allUsers = new ArrayList<>();
+        loadAtPage(session.mid, 1, allUsers);
+    }
+
+    private void loadAtPage(long mid, int page, List<BiliModels.RelationUser> acc) {
+        final int pageSize = 50;
+        repo.getRelations(mid, "followings", page, pageSize,
                 new BiliRepository.Callback<List<BiliModels.RelationUser>>() {
                     @Override
                     public void onSuccess(List<BiliModels.RelationUser> users) {
                         if (isFinishing() || isDestroyed()) return;
-                        if (users == null || users.isEmpty()) {
+                        if (users != null) acc.addAll(users);
+                        if (acc.isEmpty()) {
                             M3Feedback.snackbar(PublishDynamicActivity.this,
                                     "暂无关注用户可 @", Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        String[] names = new String[users.size()];
-                        for (int i = 0; i < users.size(); i++) names[i] = users.get(i).uname;
+                        boolean hasMore = users != null && users.size() >= pageSize;
+                        String[] names = new String[acc.size() + (hasMore ? 1 : 0)];
+                        for (int i = 0; i < acc.size(); i++) names[i] = acc.get(i).uname;
+                        if (hasMore) names[acc.size()] = "加载更多关注…";
                         new MaterialAlertDialogBuilder(PublishDynamicActivity.this)
                                 .setTitle("@ 用户")
                                 .setItems(names, (d, w) -> {
-                                    BiliModels.RelationUser u = users.get(w);
+                                    if (hasMore && w == acc.size()) {
+                                        loadAtPage(mid, page + 1, acc);
+                                        return;
+                                    }
+                                    BiliModels.RelationUser u = acc.get(w);
                                     try {
                                         atList.put(new JSONObject()
                                                 .put("name", u.uname).put("uid", u.mid));
@@ -488,7 +501,8 @@ public final class PublishDynamicActivity extends AppCompatActivity {
                 ? ThemeHelper.brandPink(this)
                 : ContextCompat.getColor(this, R.color.cinema_surface_3));
         publishBtn.setBackground(bg);
-        publishBtn.setTextColor(hasContent && !publishing ? Color.WHITE : secondary());
+        publishBtn.setTextColor(hasContent && !publishing
+                ? ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)) : secondary());
     }
 
     private void publish() {

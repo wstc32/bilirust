@@ -240,7 +240,7 @@ public final class RelationListActivity extends AppCompatActivity {
 
         // attribute: 0 none, 2 following, 6 mutual (relation API)
         boolean[] followingState = {u.attribute == 2 || u.attribute == 6};
-        TextView followBtn = tv("", 12.5f, 0xFFFFFFFF, true);
+        TextView followBtn = tv("", 12.5f, ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)), true);
         followBtn.setGravity(Gravity.CENTER);
         followBtn.setPadding(dp(16), dp(7), dp(16), dp(7));
         followBtn.setClickable(true);
@@ -256,7 +256,7 @@ public final class RelationListActivity extends AppCompatActivity {
             } else {
                 bg.setColor(ThemeHelper.brandPink(this));
                 followBtn.setText(followers ? "回关" : "关注");
-                followBtn.setTextColor(0xFFFFFFFF);
+                followBtn.setTextColor(ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)));
             }
             followBtn.setBackground(bg);
         };

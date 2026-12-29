@@ -513,7 +513,9 @@ public final class CastSenderDialog {
         volumeRow.setLayoutParams(volLp);
         TextView tvVolume = text(ctx, "音量 --", 13, TEXT_DIM, false);
         compoundStart(tvVolume, R.drawable.ic_line_volume, TEXT_DIM, 18);
-        tvVolume.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 92), ViewGroup.LayoutParams.WRAP_CONTENT));
+        tvVolume.setMinWidth(dp(ctx, 92));
+        tvVolume.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         Slider volumeBar = new Slider(ctx);
         volumeBar.setValueFrom(0f);
         volumeBar.setValueTo(100f);

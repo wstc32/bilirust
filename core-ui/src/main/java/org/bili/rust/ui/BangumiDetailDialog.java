@@ -40,10 +40,14 @@ public final class BangumiDetailDialog {
         root.addView(desc);
         ScrollView scroll = new ScrollView(act);
         GridLayout grid = new GridLayout(act);
-        grid.setColumnCount(4);
+        float widthDp = act.getResources().getDisplayMetrics().widthPixels
+                / act.getResources().getDisplayMetrics().density;
+        int cols = Math.max(3, Math.min(6, Math.round((widthDp - 36f) / 85f)));
+        grid.setColumnCount(cols);
         scroll.addView(grid);
+        int maxH = DisplaySafeAreaHelper.clampDialogHeight(act, 360);
         root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(act, 360)));
+                ViewGroup.LayoutParams.MATCH_PARENT, maxH));
         dialog.setContentView(root);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
@@ -64,7 +68,13 @@ public final class BangumiDetailDialog {
                     btn.setMinHeight(IconHelper.dp(act, 48));
                     btn.setFocusable(true);
                     btn.setClickable(true);
-                    btn.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+                    android.graphics.drawable.GradientDrawable epBg = new android.graphics.drawable.GradientDrawable();
+                    epBg.setColor(androidx.core.content.ContextCompat.getColor(act, R.color.cinema_pill_bg));
+                    epBg.setCornerRadius(IconHelper.dp(act, 10));
+                    epBg.setStroke(IconHelper.dp(act, 1),
+                            androidx.core.content.ContextCompat.getColor(act, R.color.cinema_pill_border));
+                    btn.setBackground(epBg);
+                    btn.setTextColor(ThemeHelper.textPrimary(act));
                     btn.setContentDescription("第" + ep.title + "集 " + ep.longTitle);
                     btn.setOnClickListener(v -> {
                         dialog.dismiss();

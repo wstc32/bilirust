@@ -316,7 +316,7 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         if (sel) {
             TextView check = new TextView(this);
             check.setText("✓");
-            check.setTextColor(0xFFFFFFFF);
+            check.setTextColor(ThemeHelper.contrastOnColor(p.accentColor));
             check.setTextSize(12f);
             check.setTypeface(null, Typeface.BOLD);
             check.setGravity(Gravity.CENTER);

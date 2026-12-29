@@ -69,10 +69,14 @@ public final class TvBangumiDetailDialog {
         int pad = IconHelper.dp(act, 24);
         panel.setPadding(pad, pad, pad, pad);
 
-        // Left pane: 3:4 cover poster + Play First + Close
+        // Left pane: 3:4 cover poster + Play First + Close (scrollable on short viewports)
+        android.widget.ScrollView leftScroll = new android.widget.ScrollView(act);
+        leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setFocusable(false);
+        leftScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         LinearLayout left = new LinearLayout(act);
         left.setOrientation(LinearLayout.VERTICAL);
-        int leftW = IconHelper.dp(act, 220);
+        int leftW = Math.min(IconHelper.dp(act, 220), Math.round(screenW * 0.28f));
 
         FrameLayout posterWrap = new FrameLayout(act);
         GradientDrawable posterClip = new GradientDrawable();
@@ -81,13 +85,14 @@ public final class TvBangumiDetailDialog {
         posterWrap.setBackground(posterClip);
         posterWrap.setClipToOutline(true);
 
+        int posterH = Math.min(Math.round(leftW * 4f / 3f), Math.round(screenH * 0.44f));
         ImageView ivCover = new ImageView(act);
         ivCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ImageLoader.loadSized(ivCover, item.cover, 360, 480);
         posterWrap.addView(ivCover, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(act, 294)));
+                ViewGroup.LayoutParams.MATCH_PARENT, posterH));
         left.addView(posterWrap, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(act, 294)));
+                ViewGroup.LayoutParams.MATCH_PARENT, posterH));
 
         TextView btnPlayFirst = makeActionButton(act, "立即播放", accent, 0xFFFFFFFF);
         LinearLayout.LayoutParams pfLp = new LinearLayout.LayoutParams(
@@ -102,7 +107,9 @@ public final class TvBangumiDetailDialog {
         btnClose.setOnClickListener(v -> dialog.dismiss());
         left.addView(btnClose, clLp);
 
-        panel.addView(left, new LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        leftScroll.addView(left, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(leftScroll, new LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Right pane: title, meta, synopsis, live focus preview, 6-col recycled episode grid
         LinearLayout right = new LinearLayout(act);
@@ -147,7 +154,11 @@ public final class TvBangumiDetailDialog {
         right.addView(tvPreview);
 
         RecyclerView rvEps = new RecyclerView(act);
-        rvEps.setLayoutManager(new GridLayoutManager(act, 6));
+        int rightAvailPx = Math.max(IconHelper.dp(act, 260),
+                Math.round(screenW * 0.86f) - pad * 2 - leftW - IconHelper.dp(act, 26));
+        float rightAvailDp = rightAvailPx / Math.max(1f, act.getResources().getDisplayMetrics().density);
+        int epCols = Math.max(4, Math.min(8, Math.round(rightAvailDp / 92f)));
+        rvEps.setLayoutManager(new GridLayoutManager(act, epCols));
         rvEps.setHasFixedSize(true);
         rvEps.setFocusable(false);
         right.addView(rvEps, new LinearLayout.LayoutParams(

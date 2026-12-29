@@ -13,7 +13,7 @@
     <androidx.cardview.widget.CardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:cardBackgroundColor="#1A1A1E"
+        app:cardBackgroundColor="@color/cinema_surface_3"
         app:cardCornerRadius="8dp"
         app:cardElevation="0dp">
 
@@ -156,7 +156,7 @@
                 android:layout_height="match_parent"
                 android:background="@drawable/bg_circle_avatar"
                 android:gravity="center"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/cinema_text_primary"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 

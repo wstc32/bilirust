@@ -89,44 +89,92 @@ public final class MessageListActivity extends AppCompatActivity {
         if ("reply_at".equals(kind)) {
             List<BiliModels.MessageItem> merged = new ArrayList<>();
             int[] done = {0};
-            BiliRepository.Callback<List<BiliModels.MessageItem>> cb =
-                    new BiliRepository.Callback<List<BiliModels.MessageItem>>() {
-                        @Override public void onSuccess(List<BiliModels.MessageItem> data) {
-                            if (data != null) merged.addAll(data);
-                            if (++done[0] == 2) show(merged);
+            BiliRepository.Callback<BiliModels.MessageFeedPage> cb =
+                    new BiliRepository.Callback<BiliModels.MessageFeedPage>() {
+                        @Override public void onSuccess(BiliModels.MessageFeedPage page) {
+                            if (page != null && page.items != null) merged.addAll(page.items);
+                            if (++done[0] == 2) show(merged, false);
                         }
                         @Override public void onError(String message) {
-                            if (++done[0] == 2) show(merged);
+                            if (++done[0] == 2) show(merged, false);
                         }
                     };
-            repo.getMessageFeed("reply", cb);
-            repo.getMessageFeed("at", cb);
+            repo.getMessageFeedPaged("reply", 0L, 0L, 1, 20, cb);
+            repo.getMessageFeedPaged("at", 0L, 0L, 1, 20, cb);
         } else {
-            repo.getMessageFeed(kind, new BiliRepository.Callback<List<BiliModels.MessageItem>>() {
-                @Override public void onSuccess(List<BiliModels.MessageItem> data) { show(data); }
-                @Override public void onError(String message) {
-                    if (isFinishing() || isDestroyed()) return;
+            loadFeedPage(repo, kind, false);
+        }
+    }
+
+    private long feedCursorId = 0L;
+    private long feedCursorTime = 0L;
+    private int feedPage = 1;
+    private boolean feedIsEnd = true;
+    private boolean feedLoading = false;
+    private TextView loadMoreBtn;
+
+    private void loadFeedPage(BiliRepository repo, String kind, boolean append) {
+        if (feedLoading) return;
+        feedLoading = true;
+        if (append && loadMoreBtn != null) loadMoreBtn.setText("正在加载…");
+        final long reqCurId = append ? feedCursorId : 0L;
+        final long reqCurTime = append ? feedCursorTime : 0L;
+        final int reqPage = append ? feedPage : 1;
+        repo.getMessageFeedPaged(kind, reqCurId, reqCurTime, reqPage, 20,
+                new BiliRepository.Callback<BiliModels.MessageFeedPage>() {
+            @Override public void onSuccess(BiliModels.MessageFeedPage page) {
+                if (isFinishing() || isDestroyed()) return;
+                feedLoading = false;
+                if (page != null) {
+                    feedCursorId = page.cursorId;
+                    feedCursorTime = page.cursorTime;
+                    feedPage = page.nextPage;
+                    feedIsEnd = page.isEnd;
+                    show(page.items, append);
+                } else {
+                    feedIsEnd = true;
+                    show(Collections.emptyList(), append);
+                }
+                if (loadMoreBtn != null) { listBox.removeView(loadMoreBtn); loadMoreBtn = null; }
+                if (!feedIsEnd) {
+                    TextView more = tv("加载更多", 13f, ThemeHelper.brandPink(MessageListActivity.this), true);
+                    more.setGravity(Gravity.CENTER);
+                    more.setPadding(0, dp(16), 0, dp(22));
+                    more.setClickable(true);
+                    more.setOnClickListener(v -> loadFeedPage(repo, kind, true));
+                    loadMoreBtn = more;
+                    listBox.addView(more);
+                }
+            }
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                feedLoading = false;
+                if (!append) {
                     listBox.removeAllViews();
                     TextView err = tv("加载失败：" + message, 13f,
                             ThemeHelper.textSecondary(MessageListActivity.this), false);
                     err.setGravity(Gravity.CENTER);
                     err.setPadding(dp(20), dp(40), dp(20), dp(40));
                     listBox.addView(err);
+                } else if (loadMoreBtn != null) {
+                    loadMoreBtn.setText("加载失败，点击重试");
                 }
-            });
-        }
+            }
+        });
     }
 
-    private void show(List<BiliModels.MessageItem> data) {
+    private void show(List<BiliModels.MessageItem> data, boolean append) {
         if (isFinishing() || isDestroyed()) return;
-        listBox.removeAllViews();
-        if (data == null || data.isEmpty()) {
+        if (!append) listBox.removeAllViews();
+        else if (loadMoreBtn != null) { listBox.removeView(loadMoreBtn); loadMoreBtn = null; }
+        if (!append && (data == null || data.isEmpty())) {
             TextView empty = tv("暂无消息", 13f, ThemeHelper.textSecondary(this), false);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, dp(40), 0, dp(40));
             listBox.addView(empty);
             return;
         }
+        if (data == null || data.isEmpty()) return;
         List<BiliModels.MessageItem> sorted = new ArrayList<>(data);
         Collections.sort(sorted, (a, b) -> Long.compare(b.timeSec, a.timeSec));
         for (BiliModels.MessageItem m : sorted) listBox.addView(row(m));

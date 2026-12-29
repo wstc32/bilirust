@@ -72,7 +72,8 @@ public final class TvMineActivity extends AppCompatActivity {
         profile.addView(tvName);
 
         tvMeta = new TextView(this);
-        tvMeta.setTextColor(0xFFFB7299);
+        tvMeta.setTextColor(org.bili.rust.ui.ThemeHelper.paletteById(
+                org.bili.rust.ui.UiPrefs.get(this).getThemePalette()).accentColor);
         tvMeta.setTextSize(14f);
         tvMeta.setGravity(Gravity.CENTER);
         tvMeta.setPadding(0, (int) (6 * d), 0, 0);
@@ -86,8 +87,18 @@ public final class TvMineActivity extends AppCompatActivity {
         tvStats.setPadding(0, (int) (18 * d), 0, 0);
         profile.addView(tvStats);
 
-        root.addView(profile, new LinearLayout.LayoutParams(
-                (int) (380 * d), ViewGroup.LayoutParams.MATCH_PARENT));
+        int profileW = Math.min((int) (380 * d),
+                Math.round(getResources().getDisplayMetrics().widthPixels * 0.36f));
+        ScrollView profileScroll = new ScrollView(this);
+        profileScroll.setVerticalScrollBarEnabled(false);
+        profileScroll.setFocusable(false);
+        profileScroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        profileScroll.setBackground(card);
+        profile.setBackground(null);
+        profileScroll.addView(profile, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(profileScroll, new LinearLayout.LayoutParams(
+                profileW, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Right: remote menu.
         ScrollView scroll = new ScrollView(this);

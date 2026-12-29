@@ -320,28 +320,24 @@ public final class SearchActivity extends AppCompatActivity {
                     ThemeHelper.textSecondary(this), false));
             return;
         }
-        LinearLayout row = null;
-        int col = 0;
+        com.google.android.material.chip.ChipGroup chipGroup =
+                new com.google.android.material.chip.ChipGroup(this);
+        chipGroup.setChipSpacingHorizontal(dp(8));
+        chipGroup.setChipSpacingVertical(dp(8));
         for (String kw : history) {
-            if (col == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                historyBox.addView(row);
-            }
             TextView chip = tv(kw, 13f, ThemeHelper.textPrimary(this), false);
             chip.setMaxLines(1);
             chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            chip.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.72f));
             chip.setBackgroundResource(R.drawable.bg_ghost_pill);
             chip.setPadding(dp(12), dp(7), dp(12), dp(7));
             chip.setClickable(true);
             chip.setOnClickListener(v -> submit(kw));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(dp(8));
-            lp.bottomMargin = dp(8);
-            row.addView(chip, lp);
-            col = (col + 1) % 3;
+            chipGroup.addView(chip, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        historyBox.addView(chipGroup, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void submit(String keyword) {

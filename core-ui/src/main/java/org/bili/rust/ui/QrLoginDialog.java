@@ -55,7 +55,7 @@ public final class QrLoginDialog {
 
         TextView status = new TextView(ctx);
         status.setText("正在获取登录二维码...");
-        status.setTextColor(0xFFFB7299);
+        status.setTextColor(ThemeHelper.brandPink(ctx));
         status.setTextSize(12.5f);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);

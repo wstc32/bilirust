@@ -28,6 +28,7 @@ public final class BiliNative {
     public static native String nativeGetPlayUrl(String bvid, long cid, int qn);
     public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
     public static native String nativeSetRoamingConfig(String configJson);
+    public static native String nativeSetSponsorBlockApi(String apiUrl);
     public static native String nativeGetPgcPlayUrl(String bvid, long cid, long epId, long seasonId, int qn);
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
     public static native String nativeGetDmMask(String bvid, long cid);
@@ -37,6 +38,7 @@ public final class BiliNative {
     public static native String nativeGetSponsorSegments(String bvid);
 
     public static native String nativeGetHistory(int ps);
+    public static native String nativeGetHistoryPaged(long max, long viewAt, int ps);
     public static native String nativeGetWatchLater();
     public static native String nativeGetFavFolders(long mid);
     public static native String nativeGetFavResources(long mediaId, int pn, int ps);
@@ -69,7 +71,9 @@ public final class BiliNative {
     public static native String nativeSendDanmaku(String bvid, long cid, String msg, long progressMs, int mode, int color);
     public static native String nativePostReply(long aid, String message, long root, long parent);
     public static native String nativeGetMessageFeed(String kind);
+    public static native String nativeGetMessageFeedPaged(String kind, long cursorId, long cursorTime, int page, int ps);
     public static native String nativeGetMessageSessions();
+    public static native String nativeGetMessageSessionsPaged(long endTs, int size);
     public static native String nativeGetSessionMsgs(long talkerId, long sessionType, long endSeqno);
     public static native String nativeSendPrivateMessage(long receiverId, long receiverType, String text);
 

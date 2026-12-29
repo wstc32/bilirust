@@ -348,12 +348,15 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         LinearLayout.LayoutParams lp = wrapLp();
         lp.topMargin = dp(12);
         box.setLayoutParams(lp);
+        AspectRatioFrameLayout coverWrap = new AspectRatioFrameLayout(this);
+        coverWrap.setAspectRatio(16f / 9f);
         ImageView cover = new ImageView(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(200)));
+        coverWrap.addView(cover, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ImageLoader.load(cover, card.pic);
-        box.addView(cover);
+        box.addView(coverWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView title = text(card.title != null ? card.title : "", 15f,
                 ThemeHelper.textPrimary(this), true);
         RichTextHelper.makeSelectable(title);
@@ -368,11 +371,13 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         List<String> images = owner.images;
         if (images.size() == 1) {
             BiliModels.DynamicImage meta = owner.imageMetas.isEmpty() ? null : owner.imageMetas.get(0);
-            int heightDp = 280;
+            float availWDp = Math.max(200f, getResources().getDisplayMetrics().widthPixels
+                    / getResources().getDisplayMetrics().density - 32f);
+            int heightDp = Math.round(availWDp * 0.8f);
             if (meta != null && meta.width > 0 && meta.height > 0) {
                 float aspect = (float) meta.height / meta.width;
-                heightDp = Math.max(200, Math.min(460, Math.round(340 * aspect)));
-                if (meta.isLong()) heightDp = 360;
+                heightDp = Math.max(200, Math.min(Math.round(availWDp * 1.35f), Math.round(availWDp * aspect)));
+                if (meta.isLong()) heightDp = Math.round(availWDp * 1.05f);
             }
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -392,17 +397,21 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         grid.setLayoutParams(gridLp);
         for (int i = 0; i < Math.min(images.size(), 9); i++) {
             final int idx = i;
-            ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            AspectRatioFrameLayout cellWrap = new AspectRatioFrameLayout(this);
+            cellWrap.setAspectRatio(1f);
             GridLayout.LayoutParams cell = new GridLayout.LayoutParams(
                     GridLayout.spec(i / cols), GridLayout.spec(i % cols, 1f));
             cell.width = 0;
-            cell.height = dp(cols == 2 ? 160 : 112);
+            cell.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             cell.setMargins(dp(2), dp(2), dp(2), dp(2));
-            iv.setLayoutParams(cell);
+            cellWrap.setLayoutParams(cell);
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cellWrap.addView(iv, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             ImageLoader.loadSized(iv, images.get(i), dp(140), dp(140));
             iv.setOnClickListener(v -> ImageViewerDialog.show(this, images, idx));
-            grid.addView(iv);
+            grid.addView(cellWrap);
         }
         return grid;
     }

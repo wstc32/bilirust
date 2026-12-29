@@ -152,7 +152,7 @@ public final class RelationListDialog {
                                     av.setScaleType(ImageView.ScaleType.CENTER_CROP);
                                     GradientDrawable avBg = new GradientDrawable();
                                     avBg.setShape(GradientDrawable.OVAL);
-                                    avBg.setColor(0x22FB7299);
+                                    avBg.setColor(ThemeHelper.brandPinkSoft(ctx));
                                     av.setBackground(avBg);
                                     LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams((int) (40 * d), (int) (40 * d));
                                     aLp.setMarginEnd((int) (10 * d));
@@ -229,7 +229,7 @@ public final class RelationListDialog {
                                     listBox.addView(row);
 
                                     View div = new View(ctx);
-                                    div.setBackgroundColor(0x1F888888);
+                                    div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
                                     listBox.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
                                 }
                             }

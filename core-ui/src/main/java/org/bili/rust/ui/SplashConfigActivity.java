@@ -348,7 +348,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
 
         TextView btnSave = new TextView(this);
         btnSave.setText("保存");
-        btnSave.setTextColor(0xFFFFFFFF);
+        btnSave.setTextColor(ThemeHelper.contrastOnColor(accent));
         btnSave.setTextSize(15f);
         btnSave.setTypeface(null, Typeface.BOLD);
         GradientDrawable sBg = new GradientDrawable();
@@ -650,7 +650,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
     private View buildCheckCircle(boolean sel) {
         TextView chk = new TextView(this);
         chk.setText(sel ? "✓" : "");
-        chk.setTextColor(0xFFFFFFFF);
+        chk.setTextColor(ThemeHelper.contrastOnColor(ThemeHelper.accentColor(this)));
         chk.setTextSize(12f);
         chk.setTypeface(null, Typeface.BOLD);
         chk.setGravity(Gravity.CENTER);

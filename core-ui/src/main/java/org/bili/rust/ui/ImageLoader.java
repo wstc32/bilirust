@@ -380,7 +380,9 @@ public final class ImageLoader {
             // and then jump to a circle when the avatar tier lands.
             target.setImageBitmap(circle ? cropCircle(placeholder) : placeholder);
         } else {
-            target.setImageDrawable(circle || emote ? null : new ColorDrawable(0xFF232329));
+            target.setImageDrawable(circle || emote ? null : new ColorDrawable(
+                    androidx.core.content.ContextCompat.getColor(
+                            target.getContext(), R.color.cinema_surface_3)));
         }
 
         boolean small = circle || emote;

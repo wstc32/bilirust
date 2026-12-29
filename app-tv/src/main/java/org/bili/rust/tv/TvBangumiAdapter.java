@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.bili.rust.bridge.BiliModels;
+import org.bili.rust.ui.AspectRatioFrameLayout;
 import org.bili.rust.ui.IconHelper;
 import org.bili.rust.ui.ImageLoader;
 import org.bili.rust.ui.ThemeHelper;
@@ -62,6 +63,14 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
             }
         }
         notifyDataSetChanged();
+    }
+
+    public int appendItemsToLastSection(List<BiliModels.BangumiItem> more) {
+        if (more == null || more.isEmpty()) return 0;
+        int start = rows.size();
+        rows.addAll(more);
+        notifyItemRangeInserted(start, more.size());
+        return more.size();
     }
 
     public boolean isFullSpan(int pos) {
@@ -124,7 +133,8 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
         card.setLayoutParams(rlp);
         card.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_card_focus);
 
-        FrameLayout coverWrap = new FrameLayout(ctx);
+        AspectRatioFrameLayout coverWrap = new AspectRatioFrameLayout(ctx);
+        coverWrap.setAspectRatio(0.75f);
         GradientDrawable clipBg = new GradientDrawable();
         clipBg.setColor(0xFF23252C);
         clipBg.setCornerRadius(IconHelper.dp(ctx, 8));
@@ -135,7 +145,7 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
         cover.setTag("cover");
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         coverWrap.addView(cover, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(ctx, 220)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         TextView badge = new TextView(ctx);
         badge.setTag("badge");

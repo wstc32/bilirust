@@ -7,3 +7,6 @@ edition.workspace = true
 bili-proto = { path = "../bili-proto" }
 regex.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

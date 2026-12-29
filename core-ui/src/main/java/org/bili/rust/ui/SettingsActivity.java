@@ -709,7 +709,7 @@ public final class SettingsActivity extends AppCompatActivity {
 
         TextView btnClean = new TextView(this);
         btnClean.setText("清理选中项目");
-        btnClean.setTextColor(0xFFFFFFFF);
+        btnClean.setTextColor(ThemeHelper.contrastOnColor(accent));
         btnClean.setTextSize(15f);
         btnClean.setTypeface(null, Typeface.BOLD);
         btnClean.setGravity(Gravity.CENTER);
@@ -744,12 +744,19 @@ public final class SettingsActivity extends AppCompatActivity {
     }
 
     private void renderOtherPage(LinearLayout host) {
+        String verLabel = "v1.0.0";
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && !vn.trim().isEmpty()) {
+                verLabel = vn.startsWith("v") ? vn : "v" + vn;
+            }
+        } catch (Throwable ignored) {}
         LinearLayout g = createGroup(host, false);
         addSwitchRow(g, "剪贴板自动跳转", "复制 B 站视频链接或 BV 号后快捷打开",
                 prefs.isClipboardAutoJumpEnabled(), prefs::setClipboardAutoJumpEnabled);
         addDivider(g);
         addArrowRow(g, "关于 BiliRust", "支持手机 / 平板 / 客厅电视端投屏联动",
-                "v1.0.0", false, v ->
+                verLabel, false, v ->
                         M3Feedback.snackbar(this, "BiliRust · Rust Core + Media3", Toast.LENGTH_SHORT).show());
     }
 
@@ -1067,7 +1074,7 @@ public final class SettingsActivity extends AppCompatActivity {
 
         TextView badge = new TextView(this);
         badge.setText("TV 版");
-        badge.setTextColor(0xFFFF9EBB);
+        badge.setTextColor(ThemeHelper.paletteById(prefs.getThemePalette()).accentColor);
         badge.setTextSize(11.5f);
         badge.setTypeface(null, Typeface.BOLD);
         badge.setBackgroundResource(R.drawable.bg_ghost_pill_active);
@@ -1109,7 +1116,8 @@ public final class SettingsActivity extends AppCompatActivity {
                 int idx = (Integer) item.getTag();
                 boolean sel = idx == activeGroup[0];
                 item.setSelected(sel);
-                item.setTextColor(sel ? 0xFFFF9EBB : 0xFFE7E9EB);
+                item.setTextColor(sel
+                        ? ThemeHelper.paletteById(prefs.getThemePalette()).accentColor : 0xFFE7E9EB);
                 item.setTypeface(null, Typeface.BOLD);
             }
             SettingsCenterDialog.populateGroupInto(this, detailCard, activeGroup[0], prefs, repo, d, notifyChanged, true);

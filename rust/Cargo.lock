@@ -71,6 +71,7 @@ dependencies = [
  "bili-proto",
  "regex",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

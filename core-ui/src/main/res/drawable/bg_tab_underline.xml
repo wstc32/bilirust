@@ -8,7 +8,7 @@
     <item android:gravity="bottom" android:height="3dp" android:left="28dp" android:right="28dp">
         <shape android:shape="rectangle">
             <corners android:radius="2dp" />
-            <solid android:color="#FB7299" />
+            <solid android:color="@color/bili_pink_brand" />
         </shape>
     </item>
 </layer-list>

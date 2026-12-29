@@ -51,6 +51,14 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
         notifyDataSetChanged();
     }
 
+    public int appendItemsToLastSection(List<BiliModels.BangumiItem> more) {
+        if (more == null || more.isEmpty()) return 0;
+        int start = rows.size() + 1;
+        rows.addAll(more);
+        notifyItemRangeInserted(start, more.size());
+        return more.size();
+    }
+
     public int sectionPosition(String title) {
         for (int i = 0; i < rows.size(); i++) {
             if (title.equals(rows.get(i))) return i + 1;
@@ -142,13 +150,13 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
         root.setPadding(p, p, p, p);
         root.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        FrameLayout coverWrap = new FrameLayout(ctx);
+        AspectRatioFrameLayout coverWrap = new AspectRatioFrameLayout(ctx);
+        coverWrap.setAspectRatio(0.75f);
         ImageView cover = new ImageView(ctx);
         cover.setTag("cover");
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        // Poster ratio 3:4 via aspect height set on bind from width.
         coverWrap.addView(cover, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(ctx, 150)));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         TextView badge = new TextView(ctx);
         badge.setTag("badge"); badge.setTextSize(10.5f);
         badge.setTextColor(0xFFFFFFFF);

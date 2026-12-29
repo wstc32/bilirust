@@ -200,7 +200,7 @@ public final class AuthHubDialog {
         LinearLayout tabRow = new LinearLayout(ctx);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         GradientDrawable tabTrack = new GradientDrawable();
-        tabTrack.setColor(isDark(ctx) ? 0xFF262932 : 0xFFF2F3F7);
+        tabTrack.setColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_bg));
         tabTrack.setCornerRadius(12 * d);
         tabRow.setBackground(tabTrack);
         tabRow.setPadding((int) (4 * d), (int) (4 * d), (int) (4 * d), (int) (4 * d));
@@ -336,7 +336,7 @@ public final class AuthHubDialog {
 
         // Divider + Incognito Mode Switch Row
         View div = new View(ctx);
-        div.setBackgroundColor(isDark(ctx) ? 0xFF2B2E36 : 0xFFEBEDF2);
+        div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Math.max(1, d));
         dLp.topMargin = (int) (14 * d);
         dLp.bottomMargin = (int) (12 * d);
@@ -365,7 +365,7 @@ public final class AuthHubDialog {
                 boolean isAct = (i == active);
                 if (isAct) {
                     GradientDrawable activeBg = new GradientDrawable();
-                    activeBg.setColor(isDark(ctx) ? 0xFF343844 : Color.WHITE);
+                    activeBg.setColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_surface_1));
                     activeBg.setCornerRadius(9 * d);
                     tabs[i].setBackground(activeBg);
                 } else {
@@ -583,7 +583,7 @@ public final class AuthHubDialog {
         EditText et = M3Inputs.editText(ctx);
         et.setHint("粘贴登录链接");
                 et.setTextColor(ThemeHelper.textPrimary(ctx));
-        et.setHintTextColor(0xFF71717A);
+        et.setHintTextColor(ThemeHelper.textSecondary(ctx));
         et.setTextSize(12.5f);
         et.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
         root.addView(M3Inputs.wrap(ctx, et, "粘贴登录链接"));

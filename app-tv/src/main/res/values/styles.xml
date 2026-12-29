@@ -3,7 +3,10 @@
     <!-- Top-nav / action pill: always D-Pad focusable with a visible focus ring -->
     <style name="TvNavItem">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
         <item name="android:background">@drawable/bg_tv_pill_focus</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>

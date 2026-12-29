@@ -244,7 +244,7 @@ public final class ReplyAdapter extends RecyclerView.Adapter<ReplyAdapter.Holder
                         }
                         @Override public void updateDrawState(
                                 @NonNull android.text.TextPaint ds) {
-                            ds.setColor(0xFFD81B60);
+                            ds.setColor(ThemeHelper.brandPink(h.itemView.getContext()));
                             ds.setUnderlineText(false);
                             ds.setFakeBoldText(true);
                         }

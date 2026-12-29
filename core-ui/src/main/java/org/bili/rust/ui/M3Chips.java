@@ -68,21 +68,22 @@ public final class M3Chips {
         chip.setCheckable(true);
         chip.setChecked(checked);
         chip.setCheckedIconVisible(showCheckIcon);
+        int accent = ThemeHelper.brandPink(ctx);
         if (showCheckIcon) {
             chip.setCheckedIconResource(R.drawable.ic_line_check);
-            chip.setCheckedIconTint(ColorStateList.valueOf(0xFFFFFFFF));
+            chip.setCheckedIconTint(ColorStateList.valueOf(ThemeHelper.contrastOnColor(accent)));
         } else {
             chip.setTextAppearance(R.style.TextAppearance_Bili_LabelLarge);
         }
         chip.setChipIconVisible(false);
         int[][] states = {{android.R.attr.state_checked}, {}};
         chip.setChipBackgroundColor(new ColorStateList(states, new int[]{
-                ThemeHelper.brandPink(ctx),
+                accent,
                 androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_bg)}));
         chip.setTextColor(new ColorStateList(states, new int[]{
-                0xFFFFFFFF, ThemeHelper.textPrimary(ctx)}));
+                ThemeHelper.contrastOnColor(accent), ThemeHelper.textPrimary(ctx)}));
         chip.setChipStrokeColor(new ColorStateList(states, new int[]{
-                ThemeHelper.brandPink(ctx),
+                accent,
                 androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_border)}));
         chip.setChipStrokeWidth(IconHelper.dp(ctx, 1));
         chip.setMinHeight(IconHelper.dp(ctx, 40));

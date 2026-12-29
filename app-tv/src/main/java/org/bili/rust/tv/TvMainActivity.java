@@ -117,6 +117,8 @@ public final class TvMainActivity extends AppCompatActivity {
     private boolean gridLoading;
     private boolean gridHasMore = true;
     private String dynamicOffset = "";
+    private long historyMax = 0L;
+    private long historyViewAt = 0L;
     private long favFolderId;
     private int gridRegionRid;
     private String gridRegionName = "";
@@ -393,6 +395,7 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void selectTab(Tab tab) {
+        final Tab prevTab = activeTab;
         activeTab = tab;
         Tab[] tabs = Tab.values();
         for (int i = 0; i < tabs.length; i++) {
@@ -420,12 +423,14 @@ public final class TvMainActivity extends AppCompatActivity {
                 loadGridFirstPage();
                 break;
             case BANGUMI:
-                if (activeTab == Tab.BANGUMI) {
-                    bangumiPage = (bangumiPage % 8) + 1;
+                if (prevTab == Tab.BANGUMI) {
+                    bangumiPage++;
                 } else {
                     bangumiPage = 1;
                 }
-                showBangumiTv(activeTab == Tab.BANGUMI);
+                bangumiHasMore = true;
+                bangumiLoadingMore = false;
+                showBangumiTv(prevTab == Tab.BANGUMI);
                 break;
             case HISTORY:
                 if (!requireLogin(GridKind.HISTORY, "观看历史", "登录后才能看观看历史")) break;
@@ -449,11 +454,19 @@ public final class TvMainActivity extends AppCompatActivity {
     private GridLayoutManager bangumiLayoutManager;
     private int bangumiSubTab = 0;
     private int bangumiPage = 1;
+    private boolean bangumiHasMore = true;
+    private boolean bangumiLoadingMore = false;
     private int bangumiFocusedPos = -1;
     private LinearLayout bangumiSubTabRow;
     private final TextView[] bangumiSubTabPills = new TextView[4];
     private View activeBangumiSubTabView;
-    private static final int BANGUMI_SPAN = 5;
+    private int bangumiSpan = 5;
+
+    private int computeBangumiSpan() {
+        float widthDp = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        return Math.max(3, Math.min(6, Math.round(widthDp / 190f)));
+    }
 
     private void buildBangumiSubTabs() {
         if (favRows == null) return;
@@ -554,15 +567,22 @@ public final class TvMainActivity extends AppCompatActivity {
                 contentRow = -1;
                 contentPos = pos;
                 bangumiFocusedPos = pos;
-            });
-        }
-        if (bangumiLayoutManager == null) {
-            bangumiLayoutManager = new GridLayoutManager(this, BANGUMI_SPAN);
-            bangumiLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-                @Override public int getSpanSize(int position) {
-                    return bangumiAdapter.isFullSpan(position) ? BANGUMI_SPAN : 1;
+                if (bangumiHasMore && !bangumiLoadingMore
+                        && pos >= bangumiAdapter.getItemCount() - bangumiSpan * 2) {
+                    loadMoreBangumiTv();
                 }
             });
+        }
+        bangumiSpan = computeBangumiSpan();
+        if (bangumiLayoutManager == null) {
+            bangumiLayoutManager = new GridLayoutManager(this, bangumiSpan);
+            bangumiLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    return bangumiAdapter.isFullSpan(position) ? bangumiSpan : 1;
+                }
+            });
+        } else if (bangumiLayoutManager.getSpanCount() != bangumiSpan) {
+            bangumiLayoutManager.setSpanCount(bangumiSpan);
         }
         if (rvGrid.getLayoutManager() != bangumiLayoutManager) {
             rvGrid.setLayoutManager(bangumiLayoutManager);
@@ -594,7 +614,7 @@ public final class TvMainActivity extends AppCompatActivity {
                     showGridEmpty("加载失败: " + message, false);
                 }
             };
-            if (expectedSubTab == 3) repo.searchVideosOrdered("少儿动画", bangumiPage, "totalrank", cb);
+            if (expectedSubTab == 3) repo.searchVideosOrdered(BiliRegions.KIDS_FALLBACK_QUERY, bangumiPage, "totalrank", cb);
             else repo.getRegionFeed(1, bangumiPage, 24, cb);
             return;
         }
@@ -604,6 +624,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
                         || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
                 gridEmpty.setVisibility(View.GONE);
+                bangumiHasMore = data != null && !data.isEmpty();
                 bangumiAdapter.setSections(data);
             }
             @Override public void onError(String message) {
@@ -614,6 +635,59 @@ public final class TvMainActivity extends AppCompatActivity {
                 if (bangumiAdapter.getItemCount() == 0) {
                     showGridEmpty("番剧加载失败: " + message, false);
                 }
+            }
+        });
+    }
+
+    private void loadMoreBangumiTv() {
+        if (bangumiLoadingMore || !bangumiHasMore || activeTab != Tab.BANGUMI) return;
+        bangumiLoadingMore = true;
+        final int bGen = bangumiLoadGen;
+        final int expectedSubTab = bangumiSubTab;
+        final int nextPage = bangumiPage + 1;
+        if (expectedSubTab == 2 || expectedSubTab == 3) {
+            BiliRepository.Callback<List<BiliModels.VideoCard>> cb =
+                    new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                    if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                            || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    bangumiLoadingMore = false;
+                    if (data == null || data.isEmpty()) { bangumiHasMore = false; return; }
+                    bangumiPage = nextPage;
+                    List<BiliModels.BangumiItem> more = new ArrayList<>();
+                    for (BiliModels.VideoCard v : data) {
+                        BiliModels.BangumiItem b = new BiliModels.BangumiItem();
+                        b.title = v.title; b.cover = v.pic; b.stat = v.ownerName; b.score = v.bvid;
+                        more.add(b);
+                    }
+                    bangumiAdapter.appendItemsToLastSection(more);
+                }
+                @Override public void onError(String message) {
+                    if (bGen == bangumiLoadGen) bangumiLoadingMore = false;
+                }
+            };
+            if (expectedSubTab == 3) repo.searchVideosOrdered(BiliRegions.KIDS_FALLBACK_QUERY, nextPage, "totalrank", cb);
+            else repo.getRegionFeed(1, nextPage, 24, cb);
+            return;
+        }
+        repo.getBangumiSections(expectedSubTab == 1 ? 4 : 1, nextPage,
+                new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
+            @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
+                if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                        || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                bangumiLoadingMore = false;
+                List<BiliModels.BangumiItem> more = new ArrayList<>();
+                if (data != null) {
+                    for (BiliModels.BangumiSection s : data) {
+                        if (s != null && s.items != null) more.addAll(s.items);
+                    }
+                }
+                if (more.isEmpty()) { bangumiHasMore = false; return; }
+                bangumiPage = nextPage;
+                bangumiAdapter.appendItemsToLastSection(more);
+            }
+            @Override public void onError(String message) {
+                if (bGen == bangumiLoadGen) bangumiLoadingMore = false;
             }
         });
     }
@@ -911,7 +985,16 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void loadMoreLiveRow(Row row) {
         row.loading = true;
-        repo.getLiveRooms(++row.page, 16, liveRowCallback(row, true));
+        final int nextPage = row.page + 1;
+        repo.getLiveRooms(nextPage, 16, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+            @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                row.page = nextPage;
+                liveRowCallback(row, true).onSuccess(data);
+            }
+            @Override public void onError(String message) {
+                liveRowCallback(row, true).onError(message);
+            }
+        });
     }
 
     private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> liveRowCallback(Row row, boolean append) {
@@ -1094,7 +1177,8 @@ public final class TvMainActivity extends AppCompatActivity {
         tv.setTextColor(0xFF9AA0A6);
         tv.setTextSize(13f);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
-        tv.setWidth(dp(96));
+        tv.setMinWidth(dp(96));
+        tv.setPadding(0, 0, dp(8), 0);
         row.addView(tv);
         return row;
     }
@@ -1169,8 +1253,10 @@ public final class TvMainActivity extends AppCompatActivity {
                 repo.getLiveRooms(gridPage, 24, gridLiveCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case HISTORY:
-                gridHasMore = false;
-                repo.getHistory(300, gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
+                historyMax = 0L;
+                historyViewAt = 0L;
+                gridHasMore = true;
+                repo.getHistoryPaged(0L, 0L, 30, historyCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case TOVIEW:
                 gridHasMore = false;
@@ -1193,26 +1279,91 @@ public final class TvMainActivity extends AppCompatActivity {
         final int expectedRid = gridRegionRid;
         gridLoading = true;
         switch (expectedKind) {
-            case POPULAR:
-                repo.getPopular(++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
+            case POPULAR: {
+                final int nextPage = gridPage + 1;
+                repo.getPopular(nextPage, 24, commitPageVideoCallback(nextPage, gen, expectedKind, expectedFavId, expectedRid));
                 break;
+            }
             case DYNAMIC:
                 if (dynamicOffset.isEmpty()) { gridLoading = false; gridHasMore = false; return; }
                 repo.getDynamicFeed(dynamicOffset, dynamicCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
-            case LIVE:
-                repo.getLiveRooms(++gridPage, 24, gridLiveCallback(true, gen, expectedKind, expectedFavId, expectedRid));
+            case LIVE: {
+                final int nextPage = gridPage + 1;
+                repo.getLiveRooms(nextPage, 24, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                    @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                        if (!isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) {
+                            gridPage = nextPage;
+                        }
+                        gridLiveCallback(true, gen, expectedKind, expectedFavId, expectedRid).onSuccess(data);
+                    }
+                    @Override public void onError(String message) {
+                        gridLiveCallback(true, gen, expectedKind, expectedFavId, expectedRid).onError(message);
+                    }
+                });
                 break;
-            case FAV:
-                repo.getFavResources(expectedFavId, ++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
+            }
+            case HISTORY:
+                if (historyMax <= 0L) { gridLoading = false; gridHasMore = false; return; }
+                repo.getHistoryPaged(historyMax, historyViewAt, 30,
+                        historyCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
-            case REGION:
-                repo.getRegionFeed(expectedRid, ++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
+            case FAV: {
+                final int nextPage = gridPage + 1;
+                repo.getFavResources(expectedFavId, nextPage, 24,
+                        commitPageVideoCallback(nextPage, gen, expectedKind, expectedFavId, expectedRid));
                 break;
+            }
+            case REGION: {
+                final int nextPage = gridPage + 1;
+                repo.getRegionFeed(expectedRid, nextPage, 24,
+                        commitPageVideoCallback(nextPage, gen, expectedKind, expectedFavId, expectedRid));
+                break;
+            }
             default:
                 gridLoading = false;
                 gridHasMore = false;
         }
+    }
+
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> commitPageVideoCallback(
+            int nextPage, int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
+        BiliRepository.Callback<List<BiliModels.VideoCard>> base =
+                gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid);
+        return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (!isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) {
+                    gridPage = nextPage;
+                }
+                base.onSuccess(data);
+            }
+            @Override public void onError(String message) {
+                base.onError(message);
+            }
+        };
+    }
+
+    private BiliRepository.Callback<BiliModels.HistoryPage> historyCallback(
+            boolean append, int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
+        BiliRepository.Callback<List<BiliModels.VideoCard>> base =
+                gridVideoCallback(append, gen, expectedKind, expectedFavId, expectedRid);
+        return new BiliRepository.Callback<BiliModels.HistoryPage>() {
+            @Override public void onSuccess(BiliModels.HistoryPage page) {
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
+                if (page != null) {
+                    historyMax = page.nextMax;
+                    historyViewAt = page.nextViewAt;
+                    base.onSuccess(page.items);
+                    gridHasMore = page.hasMore && historyMax > 0L;
+                } else {
+                    gridHasMore = false;
+                    base.onSuccess(java.util.Collections.emptyList());
+                }
+            }
+            @Override public void onError(String message) {
+                base.onError(message);
+            }
+        };
     }
 
     private boolean isGridRequestStale(int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
@@ -1406,7 +1557,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 existing.itemView.requestFocus();
                 return true;
             }
-            scrollGridTarget(rvGrid, finalTarget, BANGUMI_SPAN);
+            scrollGridTarget(rvGrid, finalTarget, bangumiSpan);
             rvGrid.post(() -> {
                 RecyclerView.ViewHolder holder = rvGrid.findViewHolderForAdapterPosition(finalTarget);
                 if (holder != null) holder.itemView.requestFocus();
@@ -1539,7 +1690,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 return isDescendantOf(focus, favRows);
             }
             int first = bangumiAdapter.firstPosterPosition();
-            return first >= 0 && bangumiFocusedPos >= first && bangumiFocusedPos < first + BANGUMI_SPAN;
+            return first >= 0 && bangumiFocusedPos >= first && bangumiFocusedPos < first + bangumiSpan;
         }
         if (favHeaderVisible) {
             if (isDescendantOf(focus, favRows)) {

@@ -27,6 +27,8 @@ pub struct DanmakuFilterConfig {
     pub max_per_second: usize,
 }
 
+const DEFAULT_MAX_PER_SECOND: usize = 14;
+
 impl Default for DanmakuFilterConfig {
     fn default() -> Self {
         Self {
@@ -39,7 +41,7 @@ impl Default for DanmakuFilterConfig {
             merge_duplicates: true,
             merge_window_ms: 8000,
             min_weight: 0,
-            max_per_second: 9,
+            max_per_second: DEFAULT_MAX_PER_SECOND,
         }
     }
 }
@@ -53,7 +55,7 @@ fn default_merge_window() -> i32 {
 }
 
 fn default_max_per_sec() -> usize {
-    14
+    DEFAULT_MAX_PER_SECOND
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -280,5 +282,21 @@ mod tests {
         let out = process_danmaku(elems, &cfg);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].repeat_count, 2);
+    }
+
+    #[test]
+    fn serde_empty_object_matches_default() {
+        let def = DanmakuFilterConfig::default();
+        let parsed: DanmakuFilterConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(parsed.block_keywords, def.block_keywords);
+        assert_eq!(parsed.block_regexes, def.block_regexes);
+        assert_eq!(parsed.block_top, def.block_top);
+        assert_eq!(parsed.block_bottom, def.block_bottom);
+        assert_eq!(parsed.block_scroll, def.block_scroll);
+        assert_eq!(parsed.block_colorful, def.block_colorful);
+        assert_eq!(parsed.merge_duplicates, def.merge_duplicates);
+        assert_eq!(parsed.merge_window_ms, def.merge_window_ms);
+        assert_eq!(parsed.min_weight, def.min_weight);
+        assert_eq!(parsed.max_per_second, def.max_per_second);
     }
 }

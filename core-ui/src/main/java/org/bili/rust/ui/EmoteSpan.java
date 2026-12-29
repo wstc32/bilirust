@@ -51,11 +51,14 @@ final class EmoteSpan extends ReplacementSpan {
                 // No image data (collectible pack): draw a quiet placeholder
                 // instead of leaking the raw bracket token.
                 Paint ph = new Paint(Paint.ANTI_ALIAS_FLAG);
-                ph.setColor(0xFFF3D9E4);
+                android.view.View hv = host != null ? host.get() : null;
+                int softBg = hv != null ? ThemeHelper.brandPinkSoft(hv.getContext()) : 0x24FB7299;
+                int fgCol = hv != null ? ThemeHelper.brandPink(hv.getContext()) : 0xFFFB7299;
+                ph.setColor(softBg);
                 float w = exactSquare ? sizePx : sizePx * 1.15f;
                 canvas.drawRoundRect(x + 1, top + 1, x + w - 1, top + sizePx - 1,
                         sizePx * 0.22f, sizePx * 0.22f, ph);
-                ph.setColor(0xFFFB7299);
+                ph.setColor(fgCol);
                 ph.setTextSize(sizePx * 0.42f);
                 ph.setTextAlign(Paint.Align.CENTER);
                 canvas.drawText("表情", x + w / 2f,

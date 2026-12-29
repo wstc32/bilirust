@@ -127,7 +127,7 @@ public final class LiveRoomAdapter extends RecyclerView.Adapter<LiveRoomAdapter.
             h.avatar.setText(uname.substring(0, 1));
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0xFFFF0033);
+            bg.setColor(ThemeHelper.brandPink(h.itemView.getContext()));
             h.avatar.setBackground(bg);
         }
 

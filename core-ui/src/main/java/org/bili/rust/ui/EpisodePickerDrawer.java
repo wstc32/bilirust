@@ -94,7 +94,7 @@ public final class EpisodePickerDrawer {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(dark ? 0xEE14161D : 0xFFFFFFFF);
+        bg.setColor(landscape && dark ? 0xEE14161D : ThemeHelper.surface(ctx));
         if (!landscape) {
             float r = 18 * d;
             bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
@@ -104,8 +104,8 @@ public final class EpisodePickerDrawer {
         root.setBackground(bg);
         root.setPadding((int) (16 * d), (int) (16 * d), (int) (16 * d), (int) (14 * d));
 
-        int fg = dark ? 0xFFFFFFFF : 0xFF18191C;
-        int muted = dark ? 0xFF9CA3AF : 0xFF61666D;
+        int fg = landscape && dark ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx);
+        int muted = landscape && dark ? 0xFF9CA3AF : ThemeHelper.textSecondary(ctx);
 
         // Top Header + Prev/Next + Close
         LinearLayout header = new LinearLayout(ctx);
@@ -211,7 +211,7 @@ public final class EpisodePickerDrawer {
                 GradientDrawable tBg = new GradientDrawable();
                 tBg.setCornerRadius(14 * d);
                 tBg.setColor(sel ? ((accent & 0x00FFFFFF) | 0x24000000)
-                        : (dark ? 0x16FFFFFF : 0xFFF2F3F5));
+                        : (dark ? 0x16FFFFFF : androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_bg)));
                 tab.setBackground(tBg);
             }
             rv.setAdapter(new EpAdapter(nums, start, end, safeCur, dark, accent, d, idx -> {
@@ -304,14 +304,14 @@ public final class EpisodePickerDrawer {
             TextView tv = (TextView) h.itemView;
             tv.setText(nums.get(globalIdx));
             tv.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
-            tv.setTextColor(sel ? accent : (dark ? 0xFFEAECEF : 0xFF18191C));
+            tv.setTextColor(sel ? accent : (dark ? 0xFFEAECEF : ThemeHelper.textPrimary(tv.getContext())));
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(8 * d);
             if (sel) {
                 bg.setColor((accent & 0x00FFFFFF) | 0x28000000);
                 bg.setStroke((int) Math.max(1, d * 1.4f), accent);
             } else {
-                bg.setColor(dark ? 0x18FFFFFF : 0xFFF2F3F5);
+                bg.setColor(dark ? 0x18FFFFFF : androidx.core.content.ContextCompat.getColor(tv.getContext(), R.color.cinema_pill_bg));
             }
             tv.setBackground(bg);
             tv.setOnClickListener(v -> cb.onPick(globalIdx));

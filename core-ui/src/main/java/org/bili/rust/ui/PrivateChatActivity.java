@@ -120,7 +120,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
             input.setMaxLines(4);
             composer.addView(M3Inputs.wrapComposer(this, input), new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView send = tv("发送", 14f, 0xFFFFFFFF, true);
+            TextView send = tv("发送", 14f, ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)), true);
             send.setGravity(Gravity.CENTER);
             GradientDrawable sendBg = new GradientDrawable();
             sendBg.setShape(GradientDrawable.RECTANGLE);
@@ -201,9 +201,13 @@ public final class PrivateChatActivity extends AppCompatActivity {
                             for (BiliModels.PrivateMessage m : data) {
                                 bubbleBox.addView(bubble(m), insertAt++);
                             }
-                            if (data.size() < 50 && loadOlder != null) {
-                                loadOlder.setText("没有更早的消息了");
-                                loadOlder.setOnClickListener(null);
+                            if (loadOlder != null) {
+                                if (data.size() < 50) {
+                                    loadOlder.setText("没有更早的消息了");
+                                    loadOlder.setOnClickListener(null);
+                                } else {
+                                    loadOlder.setText("加载更早消息");
+                                }
                             }
                         } else {
                             if (data.size() >= 50) {
@@ -293,7 +297,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
             content = img;
         } else {
             TextView text = tv(m.text != null ? m.text : "", 14.5f,
-                    m.isSelf ? 0xFFFFFFFF : ThemeHelper.textPrimary(this), false);
+                    m.isSelf ? ThemeHelper.contrastOnColor(ThemeHelper.brandPink(this)) : ThemeHelper.textPrimary(this), false);
             text.setLineSpacing(0, 1.25f);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.RECTANGLE);

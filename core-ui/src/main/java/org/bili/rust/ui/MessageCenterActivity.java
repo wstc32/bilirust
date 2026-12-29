@@ -175,7 +175,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
         dot.setGravity(Gravity.CENTER);
         GradientDrawable dotBg = new GradientDrawable();
         dotBg.setShape(GradientDrawable.RECTANGLE);
-        dotBg.setColor(0xFFE53935);
+        dotBg.setColor(androidx.core.content.ContextCompat.getColor(this, R.color.bili_danger));
         dotBg.setCornerRadius(dp(999));
         dot.setBackground(dotBg);
         dot.setPadding(dp(5), dp(1), dp(5), dp(1));
@@ -239,28 +239,63 @@ public final class MessageCenterActivity extends AppCompatActivity {
         loading.setGravity(Gravity.CENTER);
         loading.setPadding(0, dp(40), 0, dp(40));
         sessionBox.addView(loading);
-        repo.getMessageSessions(new BiliRepository.Callback<List<BiliModels.MessageSession>>() {
-            @Override public void onSuccess(List<BiliModels.MessageSession> data) {
+        loadSessionsPage(0L, false);
+    }
+
+    private long sessionsEndTs = 0L;
+    private boolean sessionsLoading = false;
+    private boolean sessionsHasMore = false;
+    private TextView sessionsMoreBtn;
+
+    private void loadSessionsPage(long endTs, boolean append) {
+        if (sessionsLoading) return;
+        sessionsLoading = true;
+        if (append && sessionsMoreBtn != null) sessionsMoreBtn.setText("正在加载…");
+        BiliRepository.get(this).getMessageSessionsPaged(endTs, 50,
+                new BiliRepository.Callback<BiliModels.MessageSessionPage>() {
+            @Override public void onSuccess(BiliModels.MessageSessionPage page) {
                 if (isFinishing() || isDestroyed()) return;
-                sessionBox.removeAllViews();
-                if (data == null || data.isEmpty()) {
+                sessionsLoading = false;
+                if (!append) sessionBox.removeAllViews();
+                else if (sessionsMoreBtn != null) { sessionBox.removeView(sessionsMoreBtn); sessionsMoreBtn = null; }
+                List<BiliModels.MessageSession> data = page != null ? page.items : null;
+                if (!append && (data == null || data.isEmpty())) {
                     TextView empty = tv("暂无会话", 13f, ThemeHelper.textSecondary(
                             MessageCenterActivity.this), false);
                     empty.setGravity(Gravity.CENTER);
                     empty.setPadding(0, dp(40), 0, dp(40));
                     sessionBox.addView(empty);
+                    sessionsHasMore = false;
                     return;
                 }
-                for (BiliModels.MessageSession s : data) sessionBox.addView(sessionRow(s));
+                if (data != null) {
+                    for (BiliModels.MessageSession s : data) sessionBox.addView(sessionRow(s));
+                }
+                sessionsEndTs = page != null ? page.nextEndTs : 0L;
+                sessionsHasMore = page != null && page.hasMore && sessionsEndTs > 0L;
+                if (sessionsHasMore) {
+                    TextView more = tv("加载更多会话", 13f, ThemeHelper.brandPink(MessageCenterActivity.this), true);
+                    more.setGravity(Gravity.CENTER);
+                    more.setPadding(0, dp(16), 0, dp(20));
+                    more.setClickable(true);
+                    more.setOnClickListener(v -> loadSessionsPage(sessionsEndTs, true));
+                    sessionsMoreBtn = more;
+                    sessionBox.addView(more);
+                }
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed()) return;
-                sessionBox.removeAllViews();
-                TextView err = tv("会话加载失败：" + message, 13f,
-                        ThemeHelper.textSecondary(MessageCenterActivity.this), false);
-                err.setGravity(Gravity.CENTER);
-                err.setPadding(dp(20), dp(40), dp(20), dp(40));
-                sessionBox.addView(err);
+                sessionsLoading = false;
+                if (!append) {
+                    sessionBox.removeAllViews();
+                    TextView err = tv("会话加载失败：" + message, 13f,
+                            ThemeHelper.textSecondary(MessageCenterActivity.this), false);
+                    err.setGravity(Gravity.CENTER);
+                    err.setPadding(dp(20), dp(40), dp(20), dp(40));
+                    sessionBox.addView(err);
+                } else if (sessionsMoreBtn != null) {
+                    sessionsMoreBtn.setText("加载失败，点击重试");
+                }
             }
         });
     }
@@ -302,7 +337,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
             live.setGravity(Gravity.CENTER);
             GradientDrawable lb = new GradientDrawable();
             lb.setShape(GradientDrawable.RECTANGLE);
-            lb.setColor(0xFFFB7299);
+            lb.setColor(ThemeHelper.brandPink(this));
             lb.setCornerRadius(dp(999));
             live.setBackground(lb);
             live.setPadding(dp(5), dp(1), dp(5), dp(1));
@@ -355,7 +390,9 @@ public final class MessageCenterActivity extends AppCompatActivity {
             badge.setGravity(Gravity.CENTER);
             GradientDrawable bb = new GradientDrawable();
             bb.setShape(GradientDrawable.RECTANGLE);
-            bb.setColor(s.isDnd ? 0xFF9E9E9E : 0xFFE53935);
+            bb.setColor(s.isDnd
+                    ? androidx.core.content.ContextCompat.getColor(this, R.color.cinema_text_tertiary)
+                    : androidx.core.content.ContextCompat.getColor(this, R.color.bili_danger));
             bb.setCornerRadius(dp(999));
             badge.setBackground(bb);
             badge.setPadding(dp(6), dp(1), dp(6), dp(1));

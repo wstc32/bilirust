@@ -15,6 +15,9 @@ import java.util.Set;
  * Note: "全部推荐" (rid=0) is ALWAYS pinned first and cannot be disabled.
  */
 public final class BiliRegions {
+    /** Shared fallback search query for the Bangumi "少儿" sub-tab across all three editions. */
+    public static final String KIDS_FALLBACK_QUERY = "少儿动画";
+
     public static final class Region {
         public final int rid;
         public final String name;

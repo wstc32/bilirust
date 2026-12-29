@@ -82,7 +82,8 @@ public final class SmoothFeedHelper {
                 @NonNull @Override
                 protected EdgeEffect createEdgeEffect(@NonNull RecyclerView view, int direction) {
                     EdgeEffect effect = super.createEdgeEffect(view, direction);
-                    effect.setColor(0x33FB7299);
+                    int accent = ThemeHelper.brandPink(view.getContext());
+                    effect.setColor((accent & 0x00FFFFFF) | 0x33000000);
                     return effect;
                 }
             });

@@ -200,7 +200,8 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
         }
         int us = sb.length();
         sb.append(m.uname != null && !m.uname.isEmpty() ? m.uname : "观众").append("：");
-        int nameColor = m.uid == -1 ? 0xFFD81B60
+        int nameColor = m.uid == -1
+                ? (overlayMode ? 0xFFFF7AA3 : ThemeHelper.brandPink(h.itemView.getContext()))
                 : NAME_COLORS[(int) (Math.abs(m.uid) % NAME_COLORS.length)];
         sb.setSpan(new ForegroundColorSpan(nameColor), us, sb.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

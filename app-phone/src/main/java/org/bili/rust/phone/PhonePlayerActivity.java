@@ -268,6 +268,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         heatmapView = findViewById(R.id.heatmap_view);
         miniProgressBar = findViewById(R.id.mini_progress_bar);
         if (miniProgressBar != null) {
+            int pAccent = ThemeHelper.accentColor(this);
+            miniProgressBar.setProgressTintList(android.content.res.ColorStateList.valueOf((pAccent & 0x00FFFFFF) | 0xAA000000));
             miniProgressBar.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
         }
         gestureOverlay = findViewById(R.id.gesture_overlay);
@@ -721,14 +723,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private void updateDanmakuPill(boolean on) {
         btnDanmaku.setText(on ? "弹幕" : "弹幕关");
         btnDanmaku.setBackgroundResource(on ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-        btnDanmaku.setTextColor(on ? 0xFFFB7299 : ThemeHelper.textPrimary(this));
+        btnDanmaku.setTextColor(on ? ThemeHelper.accentColor(this) : ThemeHelper.textPrimary(this));
     }
 
     private void updateBgAudioPill() {
         if (btnBgAudio == null) return;
         btnBgAudio.setText(bgAudioEnabled ? "听视频: 开" : "听视频");
         btnBgAudio.setBackgroundResource(bgAudioEnabled ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-        btnBgAudio.setTextColor(bgAudioEnabled ? 0xFFFB7299 : ThemeHelper.textPrimary(this));
+        btnBgAudio.setTextColor(bgAudioEnabled ? ThemeHelper.accentColor(this) : ThemeHelper.textPrimary(this));
     }
 
     private void ensureNotificationPermissionIfNeeded() {
@@ -786,8 +788,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     isLiked = nextLike;
                     btnLike.setText(isLiked ? "已点赞" : "点赞");
                     btnLike.setBackgroundResource(isLiked ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-                    btnLike.setTextColor(isLiked ? 0xFFFB7299 : ThemeHelper.textPrimary(PhonePlayerActivity.this));
-                    btnLike.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(isLiked ? 0xFFFB7299 : ThemeHelper.textSecondary(PhonePlayerActivity.this)));
+                    btnLike.setTextColor(isLiked ? ThemeHelper.accentColor(PhonePlayerActivity.this) : ThemeHelper.textPrimary(PhonePlayerActivity.this));
+                    btnLike.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(isLiked ? ThemeHelper.accentColor(PhonePlayerActivity.this) : ThemeHelper.textSecondary(PhonePlayerActivity.this)));
                     if (isLiked) {
                         org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, "已点赞（长按点赞可一键三连）", Toast.LENGTH_SHORT).show();
                     }
@@ -1149,8 +1151,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             bar.addView(makeOverlaySep(d));
             bar.addView(btnNext);
 
+            bar.setMinimumHeight((int) (34 * d));
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (34 * d),
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                     android.view.Gravity.BOTTOM | android.view.Gravity.END);
             lp.setMarginEnd((int) (12 * d));
             lp.bottomMargin = (int) (66 * d);
@@ -1167,7 +1171,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             card.setGravity(android.view.Gravity.CENTER_VERTICAL);
             boolean night = org.bili.rust.ui.ThemeHelper.isNightActive(this);
             android.graphics.drawable.GradientDrawable cBg = new android.graphics.drawable.GradientDrawable();
-            cBg.setColor(night ? 0xFF1E2026 : 0xFFF4F5F7);
+            cBg.setColor(androidx.core.content.ContextCompat.getColor(
+                    this, org.bili.rust.ui.R.color.cinema_surface_2));
             cBg.setCornerRadius(10 * d);
             card.setBackground(cBg);
             card.setPadding((int) (12 * d), (int) (9 * d), (int) (10 * d), (int) (9 * d));
@@ -1543,9 +1548,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             upSwipeHint.setTextSize(15f);
             upSwipeHint.setTypeface(null, android.graphics.Typeface.BOLD);
             upSwipeHint.setGravity(android.view.Gravity.CENTER);
+            upSwipeHint.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.45f));
             android.widget.FrameLayout.LayoutParams lp =
                     new android.widget.FrameLayout.LayoutParams(
-                            (int) (132 * d), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
+                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
             lp.gravity = android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL;
             lp.rightMargin = (int) (12 * d);
             upSwipeHint.setLayoutParams(lp);
@@ -1678,7 +1685,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     modeViews[j].setBackgroundResource(j == idx
                             ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
                             : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-                    modeViews[j].setTextColor(j == idx ? 0xFFFB7299 : ThemeHelper.textPrimary(this));
+                    modeViews[j].setTextColor(j == idx ? ThemeHelper.accentColor(this) : ThemeHelper.textPrimary(this));
                 }
             });
             modeViews[i] = tv;
@@ -1709,7 +1716,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     colorViews[j].setBackgroundResource(j == idx
                             ? org.bili.rust.ui.R.drawable.bg_ghost_pill_active
                             : org.bili.rust.ui.R.drawable.bg_ghost_pill);
-                    colorViews[j].setTextColor(j == idx ? 0xFFFB7299 : ThemeHelper.textPrimary(this));
+                    colorViews[j].setTextColor(j == idx ? ThemeHelper.accentColor(this) : ThemeHelper.textPrimary(this));
                 }
             });
             colorViews[i] = tv;

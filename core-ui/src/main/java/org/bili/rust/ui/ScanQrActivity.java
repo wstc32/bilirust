@@ -79,7 +79,8 @@ public final class ScanQrActivity extends AppCompatActivity
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(6), dp(36), dp(16), dp(10));
+        top.setPadding(dp(6), dp(10), dp(16), dp(10));
+        DisplaySafeAreaHelper.applySafePadding(top, true, true, true, false);
         ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, 0xFFFFFFFF, 24, 10, "返回");
         back.setClickable(true);
         back.setOnClickListener(v -> finish());
@@ -93,7 +94,7 @@ public final class ScanQrActivity extends AppCompatActivity
         android.graphics.drawable.GradientDrawable frameBg =
                 new android.graphics.drawable.GradientDrawable();
         frameBg.setColor(0x00000000);
-        frameBg.setStroke(dp(2.5f), 0xFFFB7299);
+        frameBg.setStroke(dp(2.5f), ThemeHelper.brandPink(this));
         frameBg.setCornerRadius(dp(18));
         scanFrame.setBackground(frameBg);
         int frameSize = Math.min(getResources().getDisplayMetrics().widthPixels,
@@ -105,11 +106,12 @@ public final class ScanQrActivity extends AppCompatActivity
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.setGravity(Gravity.CENTER_HORIZONTAL);
-        bottom.setPadding(dp(24), dp(16), dp(24), dp(40));
+        bottom.setPadding(dp(24), dp(16), dp(24), dp(16));
+        DisplaySafeAreaHelper.applySafePadding(bottom, true, false, true, true);
         status = tv("将 HD / TV 上的登录二维码放入框内", 14f, 0xFFFFFFFF, false);
         status.setGravity(Gravity.CENTER);
         bottom.addView(status);
-        TextView manual = tv("手动粘贴登录链接", 13.5f, 0xFFFB7299, true);
+        TextView manual = tv("手动粘贴登录链接", 13.5f, ThemeHelper.brandPink(this), true);
         manual.setPadding(dp(16), dp(14), dp(16), dp(10));
         manual.setClickable(true);
         manual.setOnClickListener(v -> showManualInput());

@@ -23,6 +23,8 @@ public final class BiliModels {
         public final java.util.List<String> labels = new ArrayList<>();
         /** Paid/charge-exclusive (Rust explicit fields); hidden by default. */
         public boolean isPaid;
+        /** Real watch progress in seconds from history cursor (-1 = finished, 0 = unknown). */
+        public long progress;
         /** Comment timestamp jump target (ms); 0 = start. */
         public long startMs;
         /** PGC (bangumi / movie / documentary) identifiers when opened from Bangumi UI. */
@@ -198,6 +200,27 @@ public final class BiliModels {
         public long systemMsgType;
         public long officialType = -1;
         public long liveStatus;
+    }
+
+    public static final class HistoryPage {
+        public final List<VideoCard> items = new ArrayList<>();
+        public long nextMax;
+        public long nextViewAt;
+        public boolean hasMore;
+    }
+
+    public static final class MessageFeedPage {
+        public final List<MessageItem> items = new ArrayList<>();
+        public long cursorId;
+        public long cursorTime;
+        public int nextPage = 1;
+        public boolean isEnd;
+    }
+
+    public static final class MessageSessionPage {
+        public final List<MessageSession> items = new ArrayList<>();
+        public long nextEndTs;
+        public boolean hasMore;
     }
 
     /** One private-message bubble. */

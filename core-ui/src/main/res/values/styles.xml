@@ -7,7 +7,8 @@
     <!-- Full-bleed menu row: 24dp icon + label + chevron, 56dp, no capsule/box. -->
     <style name="Bili.MenuRow">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">@dimen/menu_row_height</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/menu_row_height</item>
         <item name="android:background">?attr/selectableItemBackground</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -53,7 +54,8 @@
 
     <!-- Drawer / sidebar row: same anatomy, slightly denser. -->
     <style name="Bili.DrawerRow" parent="Bili.MenuRow">
-        <item name="android:layout_height">@dimen/drawer_row_height</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/drawer_row_height</item>
         <item name="android:paddingStart">@dimen/space_18</item>
     </style>
 
@@ -66,11 +68,14 @@
     <!-- Small pill action (稍后再看 / 全部收藏夹): one height, one type size. -->
     <style name="Bili.ChipButton">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">@dimen/chip_height</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">@dimen/chip_height</item>
         <item name="android:background">@drawable/bg_ghost_pill</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
         <item name="android:gravity">center</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
         <item name="android:paddingStart">@dimen/space_12</item>
         <item name="android:paddingEnd">@dimen/space_12</item>
         <item name="android:textColor">@color/cinema_text_secondary</item>

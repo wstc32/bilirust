@@ -65,7 +65,7 @@ public final class SplashOverlayHelper {
                     new int[]{p.colorTop, p.colorMid, p.colorBottom}));
             TextView label = new TextView(activity);
             label.setText(p.title);
-            label.setTextColor(0xFFFFFFFF);
+            label.setTextColor(ThemeHelper.contrastOnColor(p.colorMid));
             label.setTextSize(28f);
             label.setGravity(Gravity.CENTER);
             overlay.addView(label, new FrameLayout.LayoutParams(
@@ -84,8 +84,19 @@ public final class SplashOverlayHelper {
         FrameLayout.LayoutParams sLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.END);
-        sLp.setMargins(0, (int) (46 * d), (int) (18 * d), 0);
+        final int baseTop = (int) (12 * d);
+        final int baseEnd = (int) (18 * d);
+        sLp.setMargins(0, baseTop, baseEnd, 0);
         overlay.addView(skip, sLp);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(overlay, (v, insets) -> {
+            androidx.core.graphics.Insets bars = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) skip.getLayoutParams();
+            lp.setMargins(0, bars.top + baseTop, bars.right + baseEnd, 0);
+            skip.setLayoutParams(lp);
+            return insets;
+        });
 
         root.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

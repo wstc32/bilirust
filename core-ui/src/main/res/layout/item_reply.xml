@@ -73,7 +73,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="#71717A"
+                android:textColor="@color/cinema_text_tertiary"
                 android:textSize="11.5sp" />
 
             <TextView

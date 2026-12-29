@@ -56,7 +56,7 @@
             android:max="1000"
             android:progress="0"
             android:progressBackgroundTint="#28FFFFFF"
-            android:progressTint="#AAFB7299" />
+            android:progressTint="@color/bili_pink_brand" />
 
         <org.bili.rust.player.PlayerGestureOverlay
             android:id="@+id/gesture_overlay"
@@ -93,7 +93,10 @@
         <TextView
             android:id="@+id/btn_player_send_danmaku"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="wrap_content"
+            android:minHeight="34dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:layout_gravity="bottom|start"
             android:layout_marginStart="12dp"
             android:layout_marginBottom="66dp"
@@ -196,7 +199,10 @@
                     <TextView
                         android:id="@+id/btn_follow_up"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="32dp"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
                         android:layout_marginStart="10dp"
                         android:background="@drawable/bg_white_cta"
                         android:gravity="center"
@@ -429,7 +435,7 @@
                             android:checkable="true"
                             app:checkedIconVisible="false"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
                             android:minHeight="44dp"
                                                         android:gravity="center"
                             android:paddingStart="18dp"
@@ -444,7 +450,7 @@
                             android:checkable="true"
                             app:checkedIconVisible="false"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
+                            android:layout_height="wrap_content"
                             android:minHeight="44dp"
                                                         android:gravity="center"
                             android:paddingStart="18dp"
@@ -468,7 +474,10 @@
                     <TextView
                         android:id="@+id/btn_load_more_replies"
                         android:layout_width="match_parent"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="40dp"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp"
                         android:layout_marginTop="6dp"
                         android:background="@drawable/bg_ghost_pill"
                         android:ellipsize="end"
@@ -632,7 +641,8 @@
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="0dp"
-                        android:layout_height="42dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="42dp"
                         android:layout_weight="1"
                         style="@style/Widget.Bili.TextInputPill"
                         app:hintEnabled="false">

@@ -8,6 +8,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -199,9 +200,12 @@ public final class ArticleReaderActivity extends AppCompatActivity {
                     if (n.url.isEmpty()) break;
                     final int idx = imageIdx++;
                     ImageView iv = new ImageView(this);
-                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    iv.setAdjustViewBounds(true);
+                    int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.65f);
+                    iv.setMaxHeight(maxH);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(240));
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     lp.topMargin = dp(10);
                     iv.setLayoutParams(lp);
                     ImageLoader.load(iv, n.url);
@@ -260,14 +264,18 @@ public final class ArticleReaderActivity extends AppCompatActivity {
     }
 
     private void addCover(String url) {
+        AspectRatioFrameLayout wrap = new AspectRatioFrameLayout(this);
+        wrap.setAspectRatio(16f / 9f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        wrap.setLayoutParams(lp);
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
-        lp.topMargin = dp(12);
-        iv.setLayoutParams(lp);
+        wrap.addView(iv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ImageLoader.load(iv, url);
-        contentBox.addView(iv, insertIndex());
+        contentBox.addView(wrap, insertIndex());
     }
 
     private void addTitle(String title) {

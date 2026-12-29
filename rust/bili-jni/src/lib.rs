@@ -289,6 +289,17 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetRoamingConf
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetSponsorBlockApi(
+    mut env: JNIEnv,
+    _class: JClass,
+    api_url: JString,
+) -> jstring {
+    let url = jstr_to_string(&mut env, api_url);
+    runtime().block_on(client().set_sponsor_block_api(&url));
+    ok_json(&mut env, &true)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPgcPlayUrl(
     mut env: JNIEnv,
     _class: JClass,
@@ -419,6 +430,20 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHistory(
 ) -> jstring {
     match runtime().block_on(client().get_history(ps)) {
         Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetHistoryPaged(
+    mut env: JNIEnv,
+    _class: JClass,
+    max: jlong,
+    view_at: jlong,
+    ps: jint,
+) -> jstring {
+    match runtime().block_on(client().get_history_paged(max, view_at, ps)) {
+        Ok(page) => ok_json(&mut env, &page),
         Err(e) => err_json(&mut env, e),
     }
 }
@@ -736,6 +761,19 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageSess
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageSessionsPaged(
+    mut env: JNIEnv,
+    _class: JClass,
+    end_ts: jlong,
+    size: jint,
+) -> jstring {
+    match runtime().block_on(client().get_message_sessions_paged(end_ts, size)) {
+        Ok(page) => ok_json(&mut env, &page),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed(
     mut env: JNIEnv,
     _class: JClass,
@@ -744,6 +782,23 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeed
     let k = jstr_to_string(&mut env, kind);
     match runtime().block_on(client().get_message_feed(&k)) {
         Ok(list) => ok_json(&mut env, &list),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetMessageFeedPaged(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind: JString,
+    cursor_id: jlong,
+    cursor_time: jlong,
+    page: jint,
+    ps: jint,
+) -> jstring {
+    let k = jstr_to_string(&mut env, kind);
+    match runtime().block_on(client().get_message_feed_paged(&k, cursor_id, cursor_time, page, ps)) {
+        Ok(res) => ok_json(&mut env, &res),
         Err(e) => err_json(&mut env, e),
     }
 }

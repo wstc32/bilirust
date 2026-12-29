@@ -289,7 +289,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
         dialog.setContentView(box);
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.84f);
+            int w = DisplaySafeAreaHelper.clampDialogWidth(this, 360);
             dialog.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         MotionHelper.applySheetAnimation(dialog);
@@ -339,7 +339,8 @@ public final class QrConfirmActivity extends AppCompatActivity {
                         spinner.setVisibility(View.GONE);
                         confirmBtn.setAlpha(1f);
                         confirmBtn.setText("确认");
-                        statusTv.setTextColor(0xFFE5484D);
+                        statusTv.setTextColor(androidx.core.content.ContextCompat.getColor(
+                                QrConfirmActivity.this, R.color.bili_danger));
                         statusTv.setText("授权失败：" + message + "\n可点「确认」重试，或返回重新扫码");
                     }
                 });
