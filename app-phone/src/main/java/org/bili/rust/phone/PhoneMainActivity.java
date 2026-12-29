@@ -756,9 +756,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private com.google.android.material.tabs.TabLayout homeTabLayout;
     private boolean suppressHomeTabCallback = false;
     private final java.util.Map<String, java.util.List<BiliModels.VideoCard>> homeTabCache = new java.util.HashMap<>();
+    private java.util.List<BiliModels.LiveRoomCard> liveTabCache;
+    private java.util.List<BiliModels.BangumiSection> bangumiSectionsCache;
     private final java.util.Set<String> homePreloading = new java.util.HashSet<>();
     private int homeTabCacheGen = 0;
     private int homeSwipeAnimGen = 0;
+    private android.animation.ValueAnimator homeSwipeAnimator;
+    private float homeSwipeLastIndicatorPos = -1f;
     private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
     private int bangumiSubTab = 0;
 
@@ -769,11 +773,17 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void invalidateHomeTabCache() {
         homeTabCacheGen++;
         homeTabCache.clear();
+        liveTabCache = null;
+        bangumiSectionsCache = null;
         homePreloading.clear();
     }
 
     private void cancelHomeSwipeAnimations() {
         homeSwipeAnimGen++;
+        if (homeSwipeAnimator != null) {
+            homeSwipeAnimator.cancel();
+            homeSwipeAnimator = null;
+        }
         if (swipeRefresh != null) swipeRefresh.animate().cancel();
         if (homePreviewRv != null) homePreviewRv.animate().cancel();
     }
@@ -845,46 +855,170 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void applyHomeTab(HomeTab t) {
+        applyHomeTab(t, false);
+    }
+
+    private void applyHomeTab(HomeTab t, boolean fromSwipe) {
         cancelHomeSwipeAnimations();
         restoreSwipeRefreshAfterHomeSwipe();
         if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
+        if (rvVideos != null) {
+            rvVideos.animate().cancel();
+            rvVideos.setAlpha(1f);
+        }
         hideHomePreview();
         viewingSearch = false;
         homeFilter = t.filter;
         selectedRegionRid = t.rid;
         if (t.filter == 3) regionPage = 1;
-        styleChips();
+        if (fromSwipe) styleChipsImmediate();
+        else styleChips();
         applyResponsiveFeedLayout(cachedVideos);
         updateTabVisibility();
-        if (!isBangumiTab(t) && t.filter != 2) {
+        if (isBangumiTab(t)) {
+            if (fromSwipe && bangumiSubTab == 0 && bangumiSectionsCache != null && !bangumiSectionsCache.isEmpty()) {
+                ensureBangumiAdapterAttached();
+                bangumiAdapter.setSections(bangumiSectionsCache);
+                rvVideos.scrollToPosition(0);
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                feedRequestGen++;
+                preloadAdjacentHomeTabs();
+                return;
+            }
+        } else if (t.filter == 2) {
+            if (fromSwipe && liveTabCache != null && !liveTabCache.isEmpty()) {
+                rvVideos.setAdapter(liveAdapter);
+                liveAdapter.setItems(liveTabCache);
+                rvVideos.scrollToPosition(0);
+                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                feedRequestGen++;
+                preloadAdjacentHomeTabs();
+                return;
+            }
+        } else {
             java.util.List<BiliModels.VideoCard> hit = homeTabCache.get(homeTabKey(t));
             if (hit != null && !hit.isEmpty()) {
                 cachedVideos = hit;
                 rvVideos.setAdapter(videoAdapter);
                 videoAdapter.setItems(hit);
+                if (fromSwipe) {
+                    rvVideos.scrollToPosition(0);
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    feedRequestGen++;
+                    preloadAdjacentHomeTabs();
+                    return;
+                }
             }
         }
-        reloadCurrentTab();
+        reloadCurrentTab(!fromSwipe);
     }
 
     private String homeTabKey(HomeTab t) { return t.filter + ":" + t.rid; }
 
-    /** Preload neighbouring tabs into cache so swiping lands on content. */
+    private void prefetchVideoCovers(List<BiliModels.VideoCard> list, String gridKey) {
+        if (list == null || list.isEmpty()) return;
+        UiPrefs prefs = UiPrefs.get(this);
+        float widthDp = windowWidthDp();
+        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+                prefs.getTabColumns(gridKey), prefs.hasTabColumns(gridKey),
+                1, widthDp - 10f);
+        float density = getResources().getDisplayMetrics().density;
+        float cardDp = (widthDp - 10f) / cols;
+        int coverPx = Math.round(cardDp * density);
+        int coverH = Math.round(coverPx * 9f / 16f);
+        int count = Math.min(list.size(), Math.max(4, cols * 3));
+        for (int i = 0; i < count; i++) {
+            BiliModels.VideoCard c = list.get(i);
+            if (c == null) continue;
+            ImageLoader.prefetch(this, c.pic, coverPx, coverH);
+            if (cols == 1) {
+                ImageLoader.prefetchCircle(this, c.ownerFace);
+            }
+        }
+    }
+
+    private void prefetchLiveCovers(List<BiliModels.LiveRoomCard> list) {
+        if (list == null || list.isEmpty()) return;
+        float density = getResources().getDisplayMetrics().density;
+        int coverPx = Math.round(300f * density);
+        int coverH = Math.round(coverPx * 9f / 16f);
+        int count = Math.min(list.size(), 6);
+        for (int i = 0; i < count; i++) {
+            BiliModels.LiveRoomCard r = list.get(i);
+            if (r == null) continue;
+            ImageLoader.prefetch(this, r.cover, coverPx, coverH);
+            ImageLoader.prefetchCircle(this, r.face);
+        }
+    }
+
+    private void prefetchBangumiCovers(List<BiliModels.BangumiSection> sections) {
+        if (sections == null || sections.isEmpty()) return;
+        int w = org.bili.rust.ui.IconHelper.dp(this, 240);
+        int h = org.bili.rust.ui.IconHelper.dp(this, 320);
+        int prefetched = 0;
+        for (BiliModels.BangumiSection s : sections) {
+            if (s == null || s.items == null) continue;
+            for (BiliModels.BangumiItem item : s.items) {
+                if (item == null || item.cover == null || item.cover.isEmpty()) continue;
+                ImageLoader.prefetch(this, item.cover, w, h);
+                if (++prefetched >= 9) return;
+            }
+        }
+    }
+
+    /** Preload neighbouring tabs (data + covers) so swiping lands on rendered content. */
     private void preloadAdjacentHomeTabs() {
         int idx = currentHomeTabIndex();
         final int cacheGen = homeTabCacheGen;
         for (int i = idx - 1; i <= idx + 1; i += 2) {
             if (i < 0 || i >= homeTabs.size()) continue;
             final HomeTab t = homeTabs.get(i);
-            if (t.filter == 2 || isBangumiTab(t)) continue;
             final String key = homeTabKey(t);
+            if (t.filter == 2) {
+                if (liveTabCache != null || !homePreloading.add(key)) continue;
+                repo.getLiveRooms(1, 24, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                    @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                        if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
+                        if (isFinishing() || isDestroyed() || cacheGen != homeTabCacheGen) return;
+                        if (data != null && !data.isEmpty()) {
+                            liveTabCache = data;
+                            prefetchLiveCovers(data);
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
+                    }
+                });
+                continue;
+            }
+            if (isBangumiTab(t)) {
+                if (bangumiSectionsCache != null || !homePreloading.add(key)) continue;
+                repo.getBangumiSections(1, new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
+                    @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
+                        if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
+                        if (isFinishing() || isDestroyed() || cacheGen != homeTabCacheGen) return;
+                        if (data != null && !data.isEmpty()) {
+                            bangumiSectionsCache = data;
+                            prefetchBangumiCovers(data);
+                        }
+                    }
+                    @Override public void onError(String message) {
+                        if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
+                    }
+                });
+                continue;
+            }
             if (homeTabCache.containsKey(key) || !homePreloading.add(key)) continue;
             BiliRepository.Callback<java.util.List<BiliModels.VideoCard>> cb =
                     new BiliRepository.Callback<java.util.List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(java.util.List<BiliModels.VideoCard> data) {
                     if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
                     if (isFinishing() || isDestroyed() || cacheGen != homeTabCacheGen) return;
-                    if (data != null && !data.isEmpty()) homeTabCache.put(key, filterBlocked(data));
+                    if (data != null && !data.isEmpty()) {
+                        List<BiliModels.VideoCard> filtered = filterBlocked(data);
+                        homeTabCache.put(key, filtered);
+                        prefetchVideoCovers(filtered, t.gridKey);
+                    }
                 }
                 @Override public void onError(String message) {
                     if (cacheGen == homeTabCacheGen) homePreloading.remove(key);
@@ -958,6 +1092,18 @@ public final class PhoneMainActivity extends AppCompatActivity {
         suppressHomeTabCallback = false;
     }
 
+    /** Jump TabLayout text color and underline indicator directly without lag/rebound. */
+    private void styleChipsImmediate() {
+        if (homeTabLayout == null || homeTabs.isEmpty()) return;
+        int idx = currentHomeTabIndex();
+        com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(idx);
+        if (tab == null) return;
+        suppressHomeTabCallback = true;
+        homeTabLayout.setScrollPosition(idx, 0f, true);
+        homeTabLayout.selectTab(tab, false);
+        suppressHomeTabCallback = false;
+    }
+
     private void updateColumnTipUi() {
         if (columnTipBar == null) return;
         boolean show = currentTab == R.id.nav_home && !viewingMineSublist && !UiPrefs.get(this).hasSeenColumnTip();
@@ -971,6 +1117,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private RecyclerView homePreviewRv;
     private VideoCardAdapter homePreviewVideoAdapter;
     private LiveRoomAdapter homePreviewLiveAdapter;
+    private org.bili.rust.ui.BangumiAdapter homePreviewBangumiAdapter;
     private int homePreviewTabIndex = -1;
     private int homeSwipeClaim = 0; // 0 none, 1 horizontal, 2 vertical
     private int homeSwipePointerId = android.view.MotionEvent.INVALID_POINTER_ID;
@@ -1027,6 +1174,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     swipeRefresh.setTranslationX(0f);
                     hideHomePreview();
                 }
+                homeSwipeLastIndicatorPos = -1f;
                 homeSwipeDownX = ev.getX();
                 homeSwipeDownY = ev.getY();
                 homeSwipePointerId = ev.getPointerId(0);
@@ -1117,6 +1265,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                             dx, width, idx, homeTabs.size());
                     int base = (int) Math.floor(pos);
                     homeTabLayout.setScrollPosition(base, pos - base, true);
+                    homeSwipeLastIndicatorPos = pos;
                 }
                 return true;
             }
@@ -1172,62 +1321,90 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void finishHomeSwipe(int target, float dx) {
         cancelHomeSwipeAnimations();
         final int animGen = homeSwipeAnimGen;
-        View feed = swipeRefresh;
-        int width = getWindow().getDecorView().getWidth();
-        if (target < 0 || target >= homeTabs.size()) {
-            // Snap back; preview slides back out with the feed.
-            styleChips();
-            if (feed != null) {
-                feed.animate().translationX(0f).setDuration(220)
-                        .withEndAction(() -> {
-                            if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
-                            restoreSwipeRefreshAfterHomeSwipe();
-                        }).start();
-            } else {
-                restoreSwipeRefreshAfterHomeSwipe();
-            }
-            if (homePreviewRv != null && homePreviewRv.getVisibility() == View.VISIBLE) {
-                float out = homePreviewRv.getTranslationX() >= 0 ? width : -width;
-                homePreviewRv.animate().translationX(out).setDuration(220)
-                        .withEndAction(() -> {
-                            if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
-                            hideHomePreview();
-                        }).start();
-            }
+        final View feed = swipeRefresh;
+        final int width = getWindow().getDecorView().getWidth();
+        final int startIdx = currentHomeTabIndex();
+        final boolean commit = target >= 0 && target < homeTabs.size();
+        final float startFeedX = feed != null ? feed.getTranslationX() : 0f;
+        final float endFeedX = commit ? (dx < 0 ? -width : width) : 0f;
+        final boolean hasPreview = homePreviewRv != null
+                && homePreviewRv.getVisibility() == View.VISIBLE
+                && (!commit || homePreviewTabIndex == target);
+        final float startPreviewX = hasPreview ? homePreviewRv.getTranslationX() : 0f;
+        final float endPreviewX = commit ? 0f : (startPreviewX >= 0f ? width : -width);
+        final float startIndPos = homeSwipeLastIndicatorPos >= 0f
+                ? homeSwipeLastIndicatorPos : startIdx;
+        final float endIndPos = commit ? target : startIdx;
+
+        if (!commit && feed == null && !hasPreview) {
+            homeSwipeLastIndicatorPos = -1f;
+            styleChipsImmediate();
+            restoreSwipeRefreshAfterHomeSwipe();
+            hideHomePreview();
             return;
         }
-        HomeTab t = homeTabs.get(target);
-        float outX = dx < 0 ? -width : width;
-        if (feed == null) {
+        if (commit && feed == null) {
+            homeSwipeLastIndicatorPos = -1f;
             hideHomePreview();
+            HomeTab t = homeTabs.get(target);
             if (t.picker) selectHomeTabForSwipe(target);
-            else applyHomeTab(t);
+            else applyHomeTab(t, true);
             restoreSwipeRefreshAfterHomeSwipe();
             return;
         }
-        // Preview (already showing the target tab beside the feed) lands
-        // at 0 together with the feed leaving; then the real feed takes
-        // over with the same cached content, no blank gap, no jump.
-        boolean previewMatches = homePreviewRv != null
-                && homePreviewRv.getVisibility() == View.VISIBLE
-                && homePreviewTabIndex == target;
-        if (previewMatches) {
-            homePreviewRv.animate().translationX(0f).setDuration(180).start();
-        }
-        feed.animate().translationX(outX).setDuration(180)
-                .withEndAction(() -> {
-                    if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
+
+        final android.animation.ValueAnimator animator =
+                android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(commit ? 180L : 220L);
+        animator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        final boolean[] cancelled = {false};
+        animator.addUpdateListener(va -> {
+            if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
+            float f = (float) va.getAnimatedValue();
+            if (feed != null) feed.setTranslationX(startFeedX + (endFeedX - startFeedX) * f);
+            if (hasPreview && homePreviewRv != null) {
+                homePreviewRv.setTranslationX(startPreviewX + (endPreviewX - startPreviewX) * f);
+            }
+            if (homeTabLayout != null) {
+                float p = startIndPos + (endIndPos - startIndPos) * f;
+                float maxPos = Math.max(0f, homeTabs.size() - 1f);
+                p = Math.max(0f, Math.min(maxPos, p));
+                int base = (int) Math.floor(p);
+                homeTabLayout.setScrollPosition(base, p - base, true);
+            }
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (homeSwipeAnimator == animator) homeSwipeAnimator = null;
+                if (cancelled[0] || isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) {
+                    return;
+                }
+                homeSwipeLastIndicatorPos = -1f;
+                if (commit) {
+                    HomeTab t = homeTabs.get(target);
                     if (t.picker) {
                         HomeTab land = firstRegionTab();
-                        if (land != null) applyHomeTab(land);
-                        else styleChips();
+                        if (land != null) applyHomeTab(land, true);
+                        else styleChipsImmediate();
                     } else {
-                        applyHomeTab(t);
+                        applyHomeTab(t, true);
                     }
                     restoreSwipeRefreshAfterHomeSwipe();
-                    feed.setTranslationX(0f);
+                    if (feed != null) feed.setTranslationX(0f);
                     hideHomePreview();
-                }).start();
+                } else {
+                    styleChipsImmediate();
+                    restoreSwipeRefreshAfterHomeSwipe();
+                    if (feed != null) feed.setTranslationX(0f);
+                    hideHomePreview();
+                }
+            }
+        });
+        homeSwipeAnimator = animator;
+        animator.start();
     }
 
     private void ensureHomePreview() {
@@ -1242,10 +1419,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
         homePreviewRv.setClipToPadding(false);
         homePreviewRv.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
         homePreviewRv.setItemViewCacheSize(8);
-        android.util.TypedValue tv = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(
-                com.google.android.material.R.attr.colorSurface, tv, true)) {
-            homePreviewRv.setBackgroundColor(tv.data);
+        if (swipeRefresh.getBackground() instanceof android.graphics.drawable.ColorDrawable) {
+            homePreviewRv.setBackgroundColor(
+                    ((android.graphics.drawable.ColorDrawable) swipeRefresh.getBackground()).getColor());
+        } else {
+            homePreviewRv.setBackgroundColor(
+                    androidx.core.content.ContextCompat.getColor(
+                            this, org.bili.rust.ui.R.color.yt_surface_root));
         }
         org.bili.rust.ui.SmoothFeedHelper.apply(homePreviewRv);
         ViewGroup.LayoutParams lp;
@@ -1275,7 +1455,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     /** Render the neighbouring tab beside the feed, following the finger. */
     private void updateHomePreview(float offset, int width, int idx) {
-        cancelHomeSwipeAnimations();
         if (offset == 0f || width <= 0) { hideHomePreview(); return; }
         int neighbor = offset < 0 ? idx + 1 : idx - 1;
         if (neighbor < 0 || neighbor >= homeTabs.size()) {
@@ -1283,10 +1462,6 @@ public final class PhoneMainActivity extends AppCompatActivity {
             return;
         }
         HomeTab neighborTab = homeTabs.get(neighbor);
-        if (isBangumiTab(neighborTab)) {
-            hideHomePreview();
-            return;
-        }
         ensureHomePreview();
         if (homePreviewRv == null) return;
         if (neighbor != homePreviewTabIndex) {
@@ -1298,8 +1473,43 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void populateHomePreview(HomeTab t, int neighbor) {
-        if (isBangumiTab(t)) return;
         final int cacheGen = homeTabCacheGen;
+        if (isBangumiTab(t)) {
+            if (homePreviewBangumiAdapter == null) {
+                homePreviewBangumiAdapter = new org.bili.rust.ui.BangumiAdapter(null);
+            }
+            homePreviewBangumiAdapter.setSubTab(bangumiSubTab);
+            androidx.recyclerview.widget.GridLayoutManager glm =
+                    new androidx.recyclerview.widget.GridLayoutManager(this, 3);
+            glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    return homePreviewBangumiAdapter.isFullSpan(position) ? 3 : 1;
+                }
+            });
+            homePreviewRv.setLayoutManager(glm);
+            homePreviewRv.setAdapter(homePreviewBangumiAdapter);
+            homePreviewRv.scrollToPosition(0);
+            if (bangumiSubTab == 0 && bangumiSectionsCache != null && !bangumiSectionsCache.isEmpty()) {
+                homePreviewBangumiAdapter.setSections(bangumiSectionsCache);
+                prefetchBangumiCovers(bangumiSectionsCache);
+                return;
+            }
+            int seasonType = bangumiSubTab == 1 ? 4 : 1;
+            repo.getBangumiSections(seasonType,
+                    new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
+                @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
+                    if (isFinishing() || isDestroyed() || cacheGen != homeTabCacheGen) return;
+                    if (data == null || data.isEmpty()) return;
+                    if (seasonType == 1) bangumiSectionsCache = data;
+                    prefetchBangumiCovers(data);
+                    if (homePreviewTabIndex == neighbor && homePreviewBangumiAdapter != null) {
+                        homePreviewBangumiAdapter.setSections(data);
+                    }
+                }
+                @Override public void onError(String message) {}
+            });
+            return;
+        }
         float widthDp = windowWidthDp();
         UiPrefs prefs = UiPrefs.get(this);
         int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
@@ -1318,10 +1528,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 homePreviewLiveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
             }
             homePreviewRv.setAdapter(homePreviewLiveAdapter);
+            homePreviewRv.scrollToPosition(0);
+            if (liveTabCache != null && !liveTabCache.isEmpty()) {
+                homePreviewLiveAdapter.setItems(liveTabCache);
+                prefetchLiveCovers(liveTabCache);
+                return;
+            }
             repo.getLiveRooms(1, 24, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
                 @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
                     if (isFinishing() || isDestroyed() || cacheGen != homeTabCacheGen) return;
-                    if (homePreviewTabIndex == neighbor && data != null) {
+                    if (data == null || data.isEmpty()) return;
+                    liveTabCache = data;
+                    prefetchLiveCovers(data);
+                    if (homePreviewTabIndex == neighbor && homePreviewLiveAdapter != null) {
                         homePreviewLiveAdapter.setItems(data);
                     }
                 }
@@ -1336,10 +1555,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         homePreviewVideoAdapter.setColumns(cols, widthDp - 10f);
         homePreviewVideoAdapter.setShowAvatar(cols == 1);
         homePreviewRv.setAdapter(homePreviewVideoAdapter);
+        homePreviewRv.scrollToPosition(0);
         String key = homeTabKey(t);
         List<BiliModels.VideoCard> hit = homeTabCache.get(key);
         if (hit != null && !hit.isEmpty()) {
             homePreviewVideoAdapter.setItems(hit);
+            prefetchVideoCovers(hit, t.gridKey);
             return;
         }
         // Cache miss: fetch now and fill the preview when it lands, so a
@@ -1351,6 +1572,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 if (data == null || data.isEmpty()) return;
                 List<BiliModels.VideoCard> filtered = filterBlocked(data);
                 homeTabCache.put(key, filtered);
+                prefetchVideoCovers(filtered, t.gridKey);
                 if (homePreviewTabIndex == neighbor && homePreviewVideoAdapter != null) {
                     homePreviewVideoAdapter.setItems(filtered);
                 }
@@ -1371,8 +1593,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void selectHomeTabForSwipe(int target) {
         HomeTab land = firstRegionTab();
-        if (land != null) applyHomeTab(land);
-        else styleChips();
+        if (land != null) applyHomeTab(land, true);
+        else styleChipsImmediate();
     }
 
     private void setupMinePanel() {
@@ -1818,10 +2040,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void reloadCurrentTab() {
+        reloadCurrentTab(true);
+    }
+
+    private void reloadCurrentTab(boolean animateFade) {
         loadingMore = false;
         consecutiveEmptyAppends = 0;
         loadMoreRetries = 0;
-        org.bili.rust.ui.MotionHelper.fadeIn(rvVideos);
+        if (animateFade) {
+            org.bili.rust.ui.MotionHelper.fadeIn(rvVideos);
+        } else if (rvVideos != null) {
+            rvVideos.animate().cancel();
+            rvVideos.setAlpha(1f);
+        }
         final int gen = ++feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
@@ -1893,8 +2124,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
 
-    /** Official-style bangumi page (real PGC sections, not a video feed). */
-    private void loadBangumiPage(final int gen) {
+    private void ensureBangumiAdapterAttached() {
         if (bangumiAdapter == null) {
             bangumiAdapter = new org.bili.rust.ui.BangumiAdapter(
                     new org.bili.rust.ui.BangumiAdapter.Listener() {
@@ -1937,6 +2167,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
         });
         rvVideos.setLayoutManager(glm);
         rvVideos.setAdapter(bangumiAdapter);
+    }
+
+    /** Official-style bangumi page (real PGC sections, not a video feed). */
+    private void loadBangumiPage(final int gen) {
+        ensureBangumiAdapterAttached();
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
             // UP动画: UGC animation region as poster-less video feed is
             // wrong shape; keep poster grid via region cards mapped in.
@@ -1950,7 +2185,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
             @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                if (bangumiSubTab == 0 && data != null && !data.isEmpty()) {
+                    bangumiSectionsCache = data;
+                }
                 bangumiAdapter.setSections(data);
+                preloadAdjacentHomeTabs();
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
@@ -2135,6 +2374,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                 liveAdapter.setItems(data);
+                if (currentTab == R.id.nav_home && data != null && !data.isEmpty()) {
+                    if (livePage == 1) liveTabCache = data;
+                    preloadAdjacentHomeTabs();
+                }
             }
             @Override public void onError(String message) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
