@@ -37,17 +37,14 @@ import java.util.Locale;
  * the hot list and is labelled with its fetch time (degraded).
  */
 public final class SearchActivity extends AppCompatActivity {
-    public interface OnSearchSubmit { void onSubmit(String keyword, String order); }
-    private static OnSearchSubmit pendingSubmit;
+    public static final String EXTRA_QUERY = "query";
+    public static final String EXTRA_ORDER = "order";
 
-    public static void launch(Context ctx, String initialQuery, String order,
-                              OnSearchSubmit submit) {
-        pendingSubmit = submit;
+    public static Intent createIntent(Context ctx, String initialQuery, String order) {
         Intent i = new Intent(ctx, SearchActivity.class);
-        i.putExtra("query", initialQuery != null ? initialQuery : "");
-        i.putExtra("order", order != null ? order : "totalrank");
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        i.putExtra(EXTRA_QUERY, initialQuery != null ? initialQuery : "");
+        i.putExtra(EXTRA_ORDER, order != null ? order : "totalrank");
+        return i;
     }
 
     private BiliRepository repo;
@@ -350,7 +347,10 @@ public final class SearchActivity extends AppCompatActivity {
         String kw = keyword != null ? keyword.trim() : "";
         if (kw.isEmpty()) return;
         prefs.addSearchHistory(kw);
-        if (pendingSubmit != null) pendingSubmit.onSubmit(kw, order);
+        Intent data = new Intent();
+        data.putExtra(EXTRA_QUERY, kw);
+        data.putExtra(EXTRA_ORDER, order);
+        setResult(RESULT_OK, data);
         finish();
     }
 

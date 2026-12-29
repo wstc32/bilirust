@@ -564,10 +564,17 @@ public final class BiliPlayerController {
      * the actual tier, and manual selection can pick any tier on any GPU.
      */
     private String gpuIdentity() {
-        String id = (QualityFilterStats.glRenderer + " " + QualityFilterStats.glVendor)
-                .toLowerCase(java.util.Locale.US);
+        String renderer = QualityFilterStats.glRenderer != null ? QualityFilterStats.glRenderer : "";
+        String vendor = QualityFilterStats.glVendor != null ? QualityFilterStats.glVendor : "";
+        String id = (renderer + " " + vendor).toLowerCase(java.util.Locale.US);
         if (id.trim().length() < 3) {
-            id = (android.os.Build.SOC_MODEL + " " + android.os.Build.HARDWARE + " "
+            String soc = "";
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                try {
+                    soc = android.os.Build.SOC_MODEL != null ? android.os.Build.SOC_MODEL : "";
+                } catch (Throwable ignored) {}
+            }
+            id = (soc + " " + android.os.Build.HARDWARE + " "
                     + android.os.Build.BOARD + " " + android.os.Build.DEVICE)
                     .toLowerCase(java.util.Locale.US);
         }

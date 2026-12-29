@@ -33,17 +33,37 @@ import java.util.Locale;
  * Names are normal colour and no VIP badge is rendered; 认证闪电 kept.
  */
 public final class MessageCenterActivity extends AppCompatActivity {
-    public interface OnOpenVideo { void onOpenBvid(String bvid, String title); }
-    private static OnOpenVideo pendingOpen;
+    public static final String EXTRA_PLAYER_CLASS = "player_class";
 
-    public static void launch(Context ctx, OnOpenVideo onOpen) {
-        pendingOpen = onOpen;
+    public static void launch(Context ctx, Class<?> playerActivityClass) {
         Intent i = new Intent(ctx, MessageCenterActivity.class);
+        if (playerActivityClass != null) {
+            i.putExtra(EXTRA_PLAYER_CLASS, playerActivityClass.getName());
+        }
         if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(i);
     }
 
+    static boolean openVideo(Context ctx, String playerClassName, String bvid, String title) {
+        if (ctx == null || playerClassName == null || playerClassName.isEmpty()
+                || bvid == null || bvid.isEmpty()) {
+            return false;
+        }
+        Intent i = new Intent();
+        i.setClassName(ctx, playerClassName);
+        i.putExtra("bvid", bvid);
+        i.putExtra("title", title != null ? title : bvid);
+        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            ctx.startActivity(i);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private BiliRepository repo;
+    private String playerClassName;
     private LinearLayout sessionBox;
     private TextView replyDot;
     private TextView likeDot;
@@ -55,6 +75,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
+        playerClassName = getIntent().getStringExtra(EXTRA_PLAYER_CLASS);
         float d = getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(this);
@@ -79,7 +100,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
         more.setClickable(true);
         more.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setItems(new String[]{"系统通知", "刷新"}, (dlg, which) -> {
-                    if (which == 0) MessageListActivity.launch(this, "sys", pendingOpen);
+                    if (which == 0) MessageListActivity.launch(this, "sys", playerClassName);
                     else loadAll();
                 }).show());
         top.addView(more);
@@ -89,16 +110,16 @@ public final class MessageCenterActivity extends AppCompatActivity {
         entries.setOrientation(LinearLayout.HORIZONTAL);
         entries.setPadding(dp(8), dp(6), dp(8), dp(10));
         replyDot = addEntry(entries, R.drawable.ic_line_chat, 0xFF2ECC71, "回复与@",
-                v -> { setDot(replyDot, 0); MessageListActivity.launch(this, "reply_at", pendingOpen); });
+                v -> { setDot(replyDot, 0); MessageListActivity.launch(this, "reply_at", playerClassName); });
         likeDot = addEntry(entries, R.drawable.ic_line_thumb, 0xFFFB7299, "收到喜欢",
-                v -> { setDot(likeDot, 0); MessageListActivity.launch(this, "like", pendingOpen); });
+                v -> { setDot(likeDot, 0); MessageListActivity.launch(this, "like", playerClassName); });
         fansDot = addEntry(entries, R.drawable.ic_line_person, 0xFF00A1D6, "新增粉丝",
                 v -> {
                     getSharedPreferences("msg_center", MODE_PRIVATE).edit()
                             .putLong("fans_seen_sec", System.currentTimeMillis() / 1000)
                             .apply();
                     setDot(fansDot, 0);
-                    MessageListActivity.launch(this, "fans", pendingOpen);
+                    MessageListActivity.launch(this, "fans", playerClassName);
                 });
         root.addView(entries);
 
@@ -354,7 +375,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
 
         row.setOnClickListener(v -> {
             if (s.talkerId > 0) {
-                PrivateChatActivity.launch(this, s, pendingOpen);
+                PrivateChatActivity.launch(this, s, playerClassName);
             }
         });
         return wrap;

@@ -107,6 +107,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private final List<BiliRegions.Region> pendingRegionRows = new ArrayList<>();
     private boolean pendingLiveRow = true;
     private boolean earlyHomeFeedInFlight = false;
+    private boolean earlyHomeFeedFailed = false;
     private List<BiliModels.VideoCard> earlyHomeFeedData;
     private int gridSpan = 4;
     private GridKind gridKind = GridKind.POPULAR;
@@ -167,9 +168,19 @@ public final class TvMainActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {
                 earlyHomeFeedInFlight = false;
+                earlyHomeFeedFailed = true;
+                if (isFinishing() || isDestroyed()) return;
                 if (!homeRows.isEmpty()) {
-                    homeRows.get(0).loading = false;
+                    Row first = homeRows.get(0);
+                    first.loading = false;
+                    if (first.videoAdapter == null || first.videoAdapter.getItemCount() == 0) {
+                        homeLoaded = false;
+                    }
+                } else {
+                    homeLoaded = false;
                 }
+                Toast.makeText(TvMainActivity.this,
+                        "首页推荐加载失败，切回首页或按「换一批」重试", Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -237,14 +248,19 @@ public final class TvMainActivity extends AppCompatActivity {
             tabNavItems.get(i).setTextColor(sel ? tvAccent() : 0xFFD4D4D8);
         }
         showHome();
-        homeLoaded = true;
         if (earlyHomeFeedData != null) {
+            homeLoaded = true;
             List<BiliModels.VideoCard> ready = earlyHomeFeedData;
             earlyHomeFeedData = null;
             rowVideoCallback(homeRows.get(0), false).onSuccess(ready);
         } else if (earlyHomeFeedInFlight) {
+            homeLoaded = true;
             homeRows.get(0).loading = true;
+        } else if (earlyHomeFeedFailed) {
+            homeLoaded = false;
+            loadRecommendRow(homeRows.get(0));
         } else {
+            homeLoaded = true;
             loadRecommendRow(homeRows.get(0));
         }
         // Deterministic initial focus: 首页 in the top nav.
@@ -800,11 +816,18 @@ public final class TvMainActivity extends AppCompatActivity {
                 else {
                     row.videoAdapter.setItems(filtered);
                     if (row.regionRid == 0 && filtered != null && !filtered.isEmpty()) {
+                        homeLoaded = true;
                         updateHeroVideo(filtered.get(0));
                     }
                 }
             }
-            @Override public void onError(String message) { row.loading = false; }
+            @Override public void onError(String message) {
+                row.loading = false;
+                if (!append && row.regionRid == 0 && row.videoAdapter != null
+                        && row.videoAdapter.getItemCount() == 0) {
+                    homeLoaded = false;
+                }
+            }
         };
     }
 
@@ -1350,18 +1373,38 @@ public final class TvMainActivity extends AppCompatActivity {
         });
     }
 
+    private static boolean isDescendantOf(View child, View ancestor) {
+        if (child == null || ancestor == null) return false;
+        View cur = child;
+        while (cur != null) {
+            if (cur == ancestor) return true;
+            android.view.ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
     private boolean contentFocusAtTop() {
         View focus = getCurrentFocus();
         if (focus == btnGridLogin || focus == btnGridHome) return true;
         if (homeScroll.getVisibility() == View.VISIBLE) return contentRow < 0;
+        boolean favHeaderVisible = favRows != null
+                && favRows.getVisibility() == View.VISIBLE
+                && favRows.getChildCount() > 0;
         if (activeTab == Tab.BANGUMI && bangumiAdapter != null) {
-            int first = bangumiAdapter.firstPosterPosition();
-            if (first >= 0 && bangumiFocusedPos >= 0 && bangumiFocusedPos < first + BANGUMI_SPAN) {
-                return false; // DPAD_UP from top poster row lands on sub-tab pills, not top nav
+            if (favHeaderVisible) {
+                return isDescendantOf(focus, favRows);
             }
-            return true;
+            int first = bangumiAdapter.firstPosterPosition();
+            return first >= 0 && bangumiFocusedPos >= first && bangumiFocusedPos < first + BANGUMI_SPAN;
         }
-        return contentPos < gridSpan;
+        if (favHeaderVisible) {
+            if (isDescendantOf(focus, favRows)) {
+                return isDescendantOf(focus, favRows.getChildAt(0));
+            }
+            return false;
+        }
+        return contentPos >= 0 && contentPos < gridSpan;
     }
 
     @Override

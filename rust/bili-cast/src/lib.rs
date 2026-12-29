@@ -584,6 +584,7 @@ pub async fn send_dlna_play(location_or_control_url: &str, media_url: &str, titl
 
     let set_resp = client
         .post(&av_transport_url)
+        .timeout(Duration::from_secs(5))
         .header("Content-Type", "text/xml; charset=\"utf-8\"")
         .header(
             "SOAPACTION",
@@ -610,6 +611,7 @@ pub async fn send_dlna_play(location_or_control_url: &str, media_url: &str, titl
 
     let play_resp = client
         .post(&av_transport_url)
+        .timeout(Duration::from_secs(5))
         .header("Content-Type", "text/xml; charset=\"utf-8\"")
         .header(
             "SOAPACTION",
@@ -629,7 +631,12 @@ pub async fn send_dlna_play(location_or_control_url: &str, media_url: &str, titl
 }
 
 async fn resolve_if_device_description(client: &reqwest::Client, url: &str) -> String {
-    if let Ok(resp) = client.get(url).send().await {
+    if let Ok(resp) = client
+        .get(url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+    {
         if resp.status().is_success() {
             if let Ok(xml) = resp.text().await {
                 if let Some(ctrl) = resolve_dlna_control_url(url, &xml) {

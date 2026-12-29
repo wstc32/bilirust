@@ -313,8 +313,6 @@ public final class ScanQrActivity extends AppCompatActivity
                     decoding = false;
                     if (isFinishing() || isDestroyed()) return;
                     if (result != null && !result.isEmpty() && !handled) {
-                        handled = true;
-                        stopCamera();
                         confirmAuthorize(result);
                     }
                 });
@@ -343,6 +341,9 @@ public final class ScanQrActivity extends AppCompatActivity
 
     /** 扫到码后进完整确认页（官方扫码登录布局），不再只弹个窗。 */
     private void confirmAuthorize(String qrInput) {
+        if (handled || qrInput == null || qrInput.isEmpty()) return;
+        handled = true;
+        stopCamera();
         startActivityForResult(QrConfirmActivity.intent(this, qrInput), REQ_CONFIRM);
     }
 

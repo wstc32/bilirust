@@ -15,6 +15,7 @@ captures/
 
 # Rust build artifacts & prebuilt binaries
 rust/target/
+rust/.cargo/config.toml
 core-bridge/src/main/jniLibs/
 dist/
 

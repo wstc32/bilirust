@@ -418,6 +418,7 @@ public final class ImageLoader {
                                 ThreadPoolExecutor pool, Fetcher fetcher,
                                 java.util.function.Consumer<ImageView> onDelivered) {
         Entry entry;
+        Task taskToRun;
         synchronized (IN_FLIGHT) {
             entry = IN_FLIGHT.get(cacheKey);
             if (entry != null) {
@@ -451,24 +452,34 @@ public final class ImageLoader {
             entry.priority = priority;
             entry.pool = pool;
             if (target != null) entry.waiters.add(new java.lang.ref.WeakReference<>(target));
+            if (prefetch) {
+                entry.prefetchQueued = true;
+                QUEUED_PREFETCH.incrementAndGet();
+            }
+            final Entry taskEntry = entry;
+            taskToRun = new Task(priority, () -> runEntry(taskEntry, fetcher, onDelivered));
+            entry.task = taskToRun;
             IN_FLIGHT.put(cacheKey, entry);
         }
-        if (prefetch) { entry.prefetchQueued = true; QUEUED_PREFETCH.incrementAndGet(); }
-        final Entry taskEntry = entry;
-        entry.task = new Task(priority, () -> runEntry(taskEntry, fetcher, onDelivered));
-        pool.execute(entry.task);
+        pool.execute(taskToRun);
     }
 
     private static void runEntry(Entry entry, Fetcher fetcher,
                                  java.util.function.Consumer<ImageView> onDelivered) {
-        if (entry.prefetchQueued) {
-            entry.prefetchQueued = false;
-            QUEUED_PREFETCH.decrementAndGet();
+        boolean shouldFetch;
+        synchronized (IN_FLIGHT) {
+            if (entry.prefetchQueued) {
+                entry.prefetchQueued = false;
+                QUEUED_PREFETCH.decrementAndGet();
+            }
+            // Fast-scroll skip: nobody on screen wants this any more.
+            shouldFetch = ImageLoadLogic.shouldFetchQueued(entry.liveWaiters(), entry.prefetch);
+            if (!shouldFetch) {
+                IN_FLIGHT.remove(entry.cacheKey, entry);
+            }
         }
-        // Fast-scroll skip: nobody on screen wants this any more.
-        if (!ImageLoadLogic.shouldFetchQueued(entry.liveWaiters(), entry.prefetch)) {
+        if (!shouldFetch) {
             cancelledQueued.incrementAndGet();
-            synchronized (IN_FLIGHT) { IN_FLIGHT.remove(entry.cacheKey, entry); }
             return;
         }
         Bitmap bmp = null;
@@ -488,11 +499,17 @@ public final class ImageLoader {
         }
         final Bitmap finalBmp = bmp;
         MAIN.post(() -> {
-            synchronized (IN_FLIGHT) { IN_FLIGHT.remove(entry.cacheKey, entry); }
+            List<java.lang.ref.WeakReference<ImageView>> waitersSnapshot;
+            String deliverTagSnapshot;
+            synchronized (IN_FLIGHT) {
+                IN_FLIGHT.remove(entry.cacheKey, entry);
+                waitersSnapshot = new ArrayList<>(entry.waiters);
+                deliverTagSnapshot = entry.deliverTag;
+            }
             if (finalBmp == null) return;
-            for (java.lang.ref.WeakReference<ImageView> ref : entry.waiters) {
+            for (java.lang.ref.WeakReference<ImageView> ref : waitersSnapshot) {
                 ImageView t = ref.get();
-                if (t != null && entry.deliverTag.equals(t.getTag())) {
+                if (t != null && deliverTagSnapshot.equals(t.getTag())) {
                     t.setAlpha(1f);
                     t.setImageBitmap(finalBmp);
                     if (onDelivered != null) onDelivered.accept(t);

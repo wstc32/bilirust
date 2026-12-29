@@ -77,6 +77,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
 
     private final List<BiliModels.DynamicItem> items = new ArrayList<>();
     private final List<BiliModels.DynamicUp> upList = new ArrayList<>();
+    private final Set<String> likedBvids = new HashSet<>();
+    private final Set<String> likingBvids = new HashSet<>();
     private boolean upExpanded;
     private String feedTab = "all";
     private long liveUpCount;
@@ -155,10 +157,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     public void removeByMid(long mid) {
-        int before = items.size();
+        int beforeItems = items.size();
+        int beforeUps = upList.size();
         items.removeIf(d -> d.authorMid == mid);
         upList.removeIf(u -> u.mid == mid);
-        if (items.size() != before) notifyDataSetChanged();
+        boolean upsChanged = upList.size() != beforeUps;
+        if (upsChanged) {
+            liveUpCount = upList.stream().filter(u -> u.liveStatus == 1).count();
+        }
+        if (items.size() != beforeItems || upsChanged) notifyDataSetChanged();
     }
 
     @Override
@@ -898,17 +905,25 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         }
         // 点赞: video dynamics like the video; others open detail.
         if (item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()) {
-            boolean[] liked = {tv.getTag() != null};
-            org.bili.rust.bridge.BiliRepository.get(ctx).likeVideo(item.video.bvid, !liked[0],
+            final String bvid = item.video.bvid;
+            if (!likingBvids.add(bvid)) return;
+            final boolean wasLiked = likedBvids.contains(bvid);
+            org.bili.rust.bridge.BiliRepository.get(ctx).likeVideo(bvid, !wasLiked,
                 new org.bili.rust.bridge.BiliRepository.Callback<Boolean>() {
                     @Override public void onSuccess(Boolean ok) {
-                        tv.setTag(liked[0] ? null : Boolean.TRUE);
-                        long n = Math.max(0, item.likeCount + (liked[0] ? -1 : 1));
+                        likingBvids.remove(bvid);
+                        if (wasLiked) likedBvids.remove(bvid);
+                        else likedBvids.add(bvid);
+                        long n = Math.max(0, item.likeCount + (wasLiked ? -1 : 1));
                         item.likeCount = n;
+                        int color = wasLiked ? secondary(ctx) : ThemeHelper.brandPink(ctx);
+                        int icon = wasLiked ? R.drawable.ic_line_heart : R.drawable.ic_line_heart_fill;
                         tv.setText(DynamicFeedLogic.statLabel("点赞", n));
-                        tv.setTextColor(liked[0] ? secondary(ctx) : ThemeHelper.brandPink(ctx));
+                        tv.setTextColor(color);
+                        IconHelper.compoundStart(tv, icon, color, 16);
                     }
                     @Override public void onError(String m) {
+                        likingBvids.remove(bvid);
                         M3Feedback.snackbar(ctx, "点赞失败: " + m, Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -927,15 +942,18 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         // straight to the player instead of the unplayable detail page.
         row.setClickable(true);
         row.setOnClickListener(v -> openItem(item));
+        boolean isLiked = item.video != null && item.video.bvid != null
+                && !item.video.bvid.isEmpty() && likedBvids.contains(item.video.bvid);
         int[] icons = {R.drawable.ic_line_share, R.drawable.ic_line_chat,
-                R.drawable.ic_line_heart};
+                isLiked ? R.drawable.ic_line_heart_fill : R.drawable.ic_line_heart};
         String[] labels = {
                 DynamicFeedLogic.statLabel("转发", item.forwardCount),
                 DynamicFeedLogic.statLabel("评论", item.commentCount),
                 DynamicFeedLogic.statLabel("点赞", item.likeCount)};
         for (int i = 0; i < labels.length; i++) {
-            TextView tv = text(ctx, labels[i], 12.5f, secondary(ctx), false);
-            IconHelper.compoundStart(tv, icons[i], secondary(ctx), 16);
+            int color = (i == 2 && isLiked) ? ThemeHelper.brandPink(ctx) : secondary(ctx);
+            TextView tv = text(ctx, labels[i], 12.5f, color, false);
+            IconHelper.compoundStart(tv, icons[i], color, 16);
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(0, dp(ctx, 4), 0, dp(ctx, 2));
             tv.setLayoutParams(new LinearLayout.LayoutParams(

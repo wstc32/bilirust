@@ -18,7 +18,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.bili.rust.bridge.BiliModels;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -29,11 +30,27 @@ import java.util.Set;
  */
 public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.Holder> {
     private static final int MAX_MESSAGES = 200;
+    private static final int MAX_SEEN_KEYS = 1000;
     private static final int[] NAME_COLORS = {
             0xFF00A1D6, 0xFFFB7299, 0xFF23C9A8, 0xFFF5A623, 0xFF9B7EDE, 0xFF4C8DFF};
     private final List<BiliModels.LiveDanmakuMsg> items = new ArrayList<>();
-    private final Set<String> seenKeys = new HashSet<>();
+    private final Set<String> seenKeys = new LinkedHashSet<>();
     private boolean overlayMode;
+
+    private static String messageKey(BiliModels.LiveDanmakuMsg m) {
+        return m.kind + "|" + m.uid + "|" + m.timeline + "|" + m.text;
+    }
+
+    private boolean recordSeenKey(String key) {
+        if (!seenKeys.add(key)) return false;
+        while (seenKeys.size() > MAX_SEEN_KEYS) {
+            Iterator<String> it = seenKeys.iterator();
+            if (!it.hasNext()) break;
+            it.next();
+            it.remove();
+        }
+        return true;
+    }
 
     /** Portrait overlay: bubbles translucent dark with white text. */
     public void setOverlayMode(boolean overlay) {
@@ -51,8 +68,7 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
             if (m == null) continue;
             boolean system = m.kind != null && !"danmu".equals(m.kind);
             if (!system && (m.text == null || m.text.isEmpty())) continue;
-            String key = m.kind + "|" + m.uid + "|" + m.timeline + "|" + m.text;
-            if (seenKeys.add(key)) {
+            if (recordSeenKey(messageKey(m))) {
                 items.add(m);
                 added.add(m);
             }
@@ -69,14 +85,22 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
     }
 
     public void addLocalMessage(String uname, String text) {
+        if (text == null || text.isEmpty()) return;
         BiliModels.LiveDanmakuMsg m = new BiliModels.LiveDanmakuMsg();
         m.uid = -1;
         m.uname = (uname != null && !uname.isEmpty()) ? uname : "我";
         m.text = text;
         m.kind = "danmu";
         m.timeline = String.valueOf(System.currentTimeMillis());
+        if (!recordSeenKey(messageKey(m))) return;
         items.add(m);
-        notifyItemInserted(items.size() - 1);
+        if (items.size() > MAX_MESSAGES) {
+            int drop = items.size() - MAX_MESSAGES;
+            items.subList(0, drop).clear();
+            notifyDataSetChanged();
+        } else {
+            notifyItemInserted(items.size() - 1);
+        }
     }
 
     public void clear() {

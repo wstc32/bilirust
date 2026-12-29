@@ -24,18 +24,18 @@ import java.util.List;
 
 /** 关注与粉丝 standalone page: dual tabs, full-bleed rows, follow state. */
 public final class RelationListActivity extends AppCompatActivity {
-    private static MessageCenterActivity.OnOpenVideo pendingOpen;
-
-    public static void launch(Context ctx, boolean followersFirst,
-                              MessageCenterActivity.OnOpenVideo onOpen) {
-        pendingOpen = onOpen;
+    public static void launch(Context ctx, boolean followersFirst, Class<?> playerActivityClass) {
         Intent i = new Intent(ctx, RelationListActivity.class);
         i.putExtra("followers", followersFirst);
+        if (playerActivityClass != null) {
+            i.putExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS, playerActivityClass.getName());
+        }
         if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(i);
     }
 
     private BiliRepository repo;
+    private String playerClassName;
     private LinearLayout listBox;
     private TextView tabFollowing;
     private TextView tabFollowers;
@@ -51,6 +51,7 @@ public final class RelationListActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
+        playerClassName = getIntent().getStringExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS);
         followers = getIntent().getBooleanExtra("followers", false);
 
         LinearLayout root = new LinearLayout(this);
@@ -280,7 +281,12 @@ public final class RelationListActivity extends AppCompatActivity {
         });
         row.addView(followBtn);
         row.setOnClickListener(v -> UpSpaceDialog.show(this, u.mid, u.uname, u.face,
-                card -> { if (pendingOpen != null && card != null) pendingOpen.onOpenBvid(card.bvid, card.title); }));
+                card -> {
+                    if (card == null || !MessageCenterActivity.openVideo(
+                            this, playerClassName, card.bvid, card.title)) {
+                        Toast.makeText(this, "无法打开视频", Toast.LENGTH_SHORT).show();
+                    }
+                }));
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);

@@ -1735,6 +1735,14 @@ impl BiliClient {
         Ok(process_danmaku(reply.elems, filter_cfg))
     }
 
+    fn resolve_dm_grpc_buvid(incognito: bool, buvid3: &str) -> String {
+        if incognito || buvid3.is_empty() {
+            "XYBILI000RUST000CORE".to_string()
+        } else {
+            buvid3.to_string()
+        }
+    }
+
     async fn fetch_dm_grpc(
         &self,
         aid: i64,
@@ -1750,12 +1758,10 @@ impl BiliClient {
         };
         let body = encode_grpc_frame(&req, false)?;
 
+        let incognito = *self.incognito.read().await;
         let session = self.session.read().await;
-        let buvid = if session.buvid3.is_empty() {
-            "XYBILI000RUST000CORE".to_string()
-        } else {
-            session.buvid3.clone()
-        };
+        let buvid = Self::resolve_dm_grpc_buvid(incognito, &session.buvid3);
+        drop(session);
 
         let meta_bin = encode_metadata_header(&BiliMetadata {
             access_key: String::new(),
@@ -8135,6 +8141,26 @@ mod tests {
             .await;
         client.set_incognito(true).await;
         assert!(!client.report_heartbeat(123, 456, 30).await.expect("incognito skip"));
+    }
+
+    #[test]
+    fn resolve_dm_grpc_buvid_masks_in_incognito_and_empty() {
+        assert_eq!(
+            BiliClient::resolve_dm_grpc_buvid(true, "REAL_BUVID3_ABC"),
+            "XYBILI000RUST000CORE"
+        );
+        assert_eq!(
+            BiliClient::resolve_dm_grpc_buvid(true, ""),
+            "XYBILI000RUST000CORE"
+        );
+        assert_eq!(
+            BiliClient::resolve_dm_grpc_buvid(false, ""),
+            "XYBILI000RUST000CORE"
+        );
+        assert_eq!(
+            BiliClient::resolve_dm_grpc_buvid(false, "REAL_BUVID3_ABC"),
+            "REAL_BUVID3_ABC"
+        );
     }
 
     #[test]

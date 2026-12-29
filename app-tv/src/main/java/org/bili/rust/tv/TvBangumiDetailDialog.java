@@ -162,9 +162,10 @@ public final class TvBangumiDetailDialog {
             win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             win.setLayout(Math.round(screenW * 0.86f), Math.round(screenH * 0.82f));
         }
-        btnPlayFirst.setOnClickListener(v -> dialog.dismiss());
+        btnPlayFirst.setAlpha(0.5f);
+        btnPlayFirst.setOnClickListener(v -> {});
         dialog.show();
-        btnClose.post(btnClose::requestFocus);
+        btnPlayFirst.post(btnPlayFirst::requestFocus);
 
         BiliRepository.get(act).getBangumiDetail(item.seasonId, item.epId,
                 new BiliRepository.Callback<BiliModels.BangumiDetail>() {
@@ -189,6 +190,7 @@ public final class TvBangumiDetailDialog {
                             dialog.dismiss();
                             playEpisode(d, item, eps.get(0), onPlay);
                         };
+                        btnPlayFirst.setAlpha(1f);
                         btnPlayFirst.setOnClickListener(v -> playFirst.run());
 
                         EpisodeAdapter adapter = new EpisodeAdapter(eps, accent,
@@ -205,6 +207,9 @@ public final class TvBangumiDetailDialog {
                                 });
                         rvEps.setAdapter(adapter);
                         rvEps.post(() -> {
+                            if (!dialog.isShowing()) return;
+                            View cur = dialog.getCurrentFocus();
+                            if (cur != null && cur != btnPlayFirst) return;
                             RecyclerView.ViewHolder vh = rvEps.findViewHolderForAdapterPosition(0);
                             if (vh != null) vh.itemView.requestFocus();
                             else btnPlayFirst.requestFocus();

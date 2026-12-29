@@ -1413,8 +1413,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 upSwipeDownX = ev.getX();
                 upSwipeDownY = ev.getY();
                 upSwipeClaim = 0;
-                boolean belowPlayer = belowPlayerContainer != null
-                        && ev.getY() >= belowPlayerTop();
+                boolean belowPlayer = isTouchInBelowPlayer(ev);
                 // Action pill row scrolls horizontally itself: touches
                 // starting there never claim the UP-space swipe.
                 boolean inActionBar = false;
@@ -1534,11 +1533,21 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         upSwipeHint.setVisibility(View.VISIBLE);
     }
 
-    private int belowPlayerTop() {
-        if (belowPlayerContainer == null) return Integer.MAX_VALUE;
+    private boolean isTouchInBelowPlayer(android.view.MotionEvent ev) {
+        if (belowPlayerContainer == null || !belowPlayerContainer.isShown()
+                || belowPlayerContainer.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        if (isTabletFullscreen || liveRoomId > 0) return false;
+        if (gestureOverlay != null && gestureOverlay.isLocked()) return false;
+        int w = belowPlayerContainer.getWidth();
+        int h = belowPlayerContainer.getHeight();
+        if (w <= 0 || h <= 0) return false;
         int[] loc = new int[2];
         belowPlayerContainer.getLocationInWindow(loc);
-        return loc[1];
+        float x = ev.getX();
+        float y = ev.getY();
+        return x >= loc[0] && x < loc[0] + w && y >= loc[1] && y < loc[1] + h;
     }
 
     private void openUpSpace() {
@@ -2677,6 +2686,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();
             liveDanmakuClient = null;
+        }
+        if (liveChrome != null) {
+            liveChrome.release();
+            liveChrome = null;
         }
         if (sleepRunnable != null) {
             sleepHandler.removeCallbacks(sleepRunnable);

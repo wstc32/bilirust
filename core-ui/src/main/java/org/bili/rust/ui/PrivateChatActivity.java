@@ -29,22 +29,22 @@ import java.util.List;
  * System sessions are read-only (no composer), like the official client.
  */
 public final class PrivateChatActivity extends AppCompatActivity {
-    private static MessageCenterActivity.OnOpenVideo pendingOpen;
-
-    public static void launch(Context ctx, BiliModels.MessageSession s,
-                              MessageCenterActivity.OnOpenVideo onOpen) {
-        pendingOpen = onOpen;
+    public static void launch(Context ctx, BiliModels.MessageSession s, String playerClassName) {
         Intent i = new Intent(ctx, PrivateChatActivity.class);
         i.putExtra("talker_id", s.talkerId);
         i.putExtra("session_type", s.sessionType);
         i.putExtra("system_msg_type", s.systemMsgType);
         i.putExtra("name", s.name != null ? s.name : "");
         i.putExtra("face", s.face != null ? s.face : "");
+        if (playerClassName != null && !playerClassName.isEmpty()) {
+            i.putExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS, playerClassName);
+        }
         if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(i);
     }
 
     private BiliRepository repo;
+    private String playerClassName;
     private long talkerId;
     private long sessionType;
     private String peerName = "";
@@ -62,6 +62,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
+        playerClassName = getIntent().getStringExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS);
         talkerId = getIntent().getLongExtra("talker_id", 0);
         sessionType = getIntent().getLongExtra("session_type", 1);
         long systemMsgType = getIntent().getLongExtra("system_msg_type", 0);
@@ -309,8 +310,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
             String bvid = m.bvid;
             String title = m.text != null ? m.text : "";
             content.setOnClickListener(v -> {
-                if (pendingOpen != null) {
-                    pendingOpen.onOpenBvid(bvid, title);
+                if (MessageCenterActivity.openVideo(this, playerClassName, bvid, title)) {
                     finish();
                 }
             });

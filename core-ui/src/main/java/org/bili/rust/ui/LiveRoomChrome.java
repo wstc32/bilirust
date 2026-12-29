@@ -58,7 +58,10 @@ public final class LiveRoomChrome {
     private final android.os.Handler coHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable coTick = new Runnable() {
         @Override public void run() {
-            if (coStreamTimer == null) return;
+            if (coStreamTimer == null || activity.isFinishing() || activity.isDestroyed()) {
+                coHandler.removeCallbacks(this);
+                return;
+            }
             long sec = Math.max(0, (System.currentTimeMillis() - coStreamStartMs) / 1000);
             coStreamTimer.setText(String.format(java.util.Locale.US, "连线中 %02d:%02d", sec / 60, sec % 60));
             coHandler.postDelayed(this, 1000);
@@ -594,6 +597,11 @@ public final class LiveRoomChrome {
             playerContainer.removeView(coStreamOverlay);
             coStreamOverlay = null;
         }
+    }
+
+    public void release() {
+        hideCoStream();
+        coHandler.removeCallbacksAndMessages(null);
     }
 
     public void hideVoiceRoom() {

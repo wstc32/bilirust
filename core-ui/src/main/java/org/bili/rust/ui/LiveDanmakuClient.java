@@ -62,9 +62,13 @@ public final class LiveDanmakuClient {
     private static final long STREAM_SILENCE_MS = 45_000L;
     private static final long HISTORY_POLL_MS = 15_000L;
     private static final long MAX_BACKOFF_MS = 30_000L;
+    private static final int MAX_PACKET_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_INFLATED_BYTES = 4 * 1024 * 1024;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SecureRandom random = new SecureRandom();
+    private final java.util.concurrent.atomic.AtomicLong sessionGen =
+            new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean running = false;
     private volatile boolean streamAuthed = false;
     private Thread workerThread;
@@ -78,21 +82,28 @@ public final class LiveDanmakuClient {
     private final Runnable historyPoller = new Runnable() {
         @Override
         public void run() {
-            if (!running) return;
+            final long gen = sessionGen.get();
+            final BiliRepository curRepo = repo;
+            final long curRoomId = roomId;
+            final Listener curListener = listener;
+            if (!running || curRepo == null || curListener == null) return;
             long silentFor = System.currentTimeMillis() - lastStreamMsgAt;
-            if ((!streamAuthed || silentFor > STREAM_SILENCE_MS) && repo != null) {
-                repo.getLiveDanmakuHistory(roomId,
+            if (!streamAuthed || silentFor > STREAM_SILENCE_MS) {
+                curRepo.getLiveDanmakuHistory(curRoomId,
                         new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
                             @Override
                             public void onSuccess(List<BiliModels.LiveDanmakuMsg> data) {
-                                if (running && data != null && !data.isEmpty()) {
-                                    listener.onMessages(data);
+                                if (running && sessionGen.get() == gen
+                                        && data != null && !data.isEmpty()) {
+                                    curListener.onMessages(data);
                                 }
                             }
                             @Override public void onError(String message) {}
                         });
             }
-            mainHandler.postDelayed(this, HISTORY_POLL_MS);
+            if (running && sessionGen.get() == gen) {
+                mainHandler.postDelayed(this, HISTORY_POLL_MS);
+            }
         }
     };
 
@@ -102,6 +113,7 @@ public final class LiveDanmakuClient {
         this.repo = repo;
         this.roomId = roomId;
         this.listener = listener;
+        final long gen = sessionGen.incrementAndGet();
         running = true;
         lastStreamMsgAt = System.currentTimeMillis();
 
@@ -109,7 +121,7 @@ public final class LiveDanmakuClient {
         repo.getLiveDanmakuHistory(roomId, new BiliRepository.Callback<List<BiliModels.LiveDanmakuMsg>>() {
             @Override
             public void onSuccess(List<BiliModels.LiveDanmakuMsg> data) {
-                if (running && data != null && !data.isEmpty()) {
+                if (running && sessionGen.get() == gen && data != null && !data.isEmpty()) {
                     listener.onMessages(data);
                 }
             }
@@ -117,12 +129,14 @@ public final class LiveDanmakuClient {
         });
         mainHandler.postDelayed(historyPoller, HISTORY_POLL_MS);
 
-        workerThread = new Thread(this::connectionLoop, "BiliLiveDm-" + roomId);
+        workerThread = new Thread(() -> connectionLoop(gen, repo, roomId, listener),
+                "BiliLiveDm-" + roomId);
         workerThread.setDaemon(true);
         workerThread.start();
     }
 
     public synchronized void stop() {
+        sessionGen.incrementAndGet();
         running = false;
         streamAuthed = false;
         mainHandler.removeCallbacks(historyPoller);
@@ -139,26 +153,27 @@ public final class LiveDanmakuClient {
 
     // ------------------------------------------------------------------ loop
 
-    private void connectionLoop() {
-        BiliModels.LiveDanmuInfo info = fetchDanmuInfoBlocking();
+    private void connectionLoop(long gen, BiliRepository curRepo, long curRoomId, Listener curListener) {
+        BiliModels.LiveDanmuInfo info = fetchDanmuInfoBlocking(curRepo, curRoomId);
         int attempt = 0;
         long backoffMs = 2_500L;
-        while (running) {
+        while (running && sessionGen.get() == gen) {
             boolean useWss = (attempt % 2 == 0); // WSS main path, TCP fallback, alternate
             long connectedAt = System.currentTimeMillis();
             boolean authed = false;
             try {
-                if (info == null) info = fallbackInfo();
-                authed = useWss ? runWss(info) : runTcp(info);
+                if (info == null) info = fallbackInfo(curRepo, curRoomId);
+                authed = useWss ? runWss(info, gen, curRoomId, curListener)
+                        : runTcp(info, gen, curRoomId, curListener);
             } catch (Throwable t) {
-                if (running) {
-                    Log.w(TAG, (useWss ? "WSS" : "TCP") + " danmaku failed room=" + roomId
+                if (running && sessionGen.get() == gen) {
+                    Log.w(TAG, (useWss ? "WSS" : "TCP") + " danmaku failed room=" + curRoomId
                             + " attempt=" + attempt + ": " + t);
                 }
             } finally {
-                streamAuthed = false;
+                if (sessionGen.get() == gen) streamAuthed = false;
             }
-            if (!running) break;
+            if (!running || sessionGen.get() != gen) break;
             // A connection that authenticated and lived a while resets backoff.
             if (authed && System.currentTimeMillis() - connectedAt > 20_000L) {
                 backoffMs = 2_500L;
@@ -169,7 +184,7 @@ public final class LiveDanmakuClient {
             }
             // Periodically refresh token/host list (tokens expire, hosts rotate).
             if (attempt > 0 && attempt % 4 == 0) {
-                BiliModels.LiveDanmuInfo fresh = fetchDanmuInfoBlocking();
+                BiliModels.LiveDanmuInfo fresh = fetchDanmuInfoBlocking(curRepo, curRoomId);
                 if (fresh != null && fresh.host != null && !fresh.host.isEmpty()) info = fresh;
             }
             try {
@@ -180,10 +195,10 @@ public final class LiveDanmakuClient {
         }
     }
 
-    private BiliModels.LiveDanmuInfo fetchDanmuInfoBlocking() {
+    private BiliModels.LiveDanmuInfo fetchDanmuInfoBlocking(BiliRepository curRepo, long curRoomId) {
         final CountDownLatch latch = new CountDownLatch(1);
         final BiliModels.LiveDanmuInfo[] box = new BiliModels.LiveDanmuInfo[1];
-        repo.getLiveDanmuInfo(roomId, new BiliRepository.Callback<BiliModels.LiveDanmuInfo>() {
+        curRepo.getLiveDanmuInfo(curRoomId, new BiliRepository.Callback<BiliModels.LiveDanmuInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveDanmuInfo info) {
                 box[0] = info;
@@ -204,14 +219,14 @@ public final class LiveDanmakuClient {
         return info;
     }
 
-    private BiliModels.LiveDanmuInfo fallbackInfo() {
+    private BiliModels.LiveDanmuInfo fallbackInfo(BiliRepository curRepo, long curRoomId) {
         BiliModels.LiveDanmuInfo f = new BiliModels.LiveDanmuInfo();
-        f.roomId = roomId;
+        f.roomId = curRoomId;
         f.host = "broadcastlv.chat.bilibili.com";
         f.port = 2243;
         f.wssPort = 443;
-        BiliModels.AccountSession s = repo.getSavedSession();
-        boolean anon = s == null || repo.isIncognito();
+        BiliModels.AccountSession s = curRepo.getSavedSession();
+        boolean anon = s == null || curRepo.isIncognito();
         f.uid = anon ? 0 : s.mid;
         f.buvid3 = (!anon && s.buvid3 != null) ? s.buvid3 : "";
         return f;
@@ -234,12 +249,12 @@ public final class LiveDanmakuClient {
         void send(byte[] biliPacket) throws IOException;
     }
 
-    private Thread startHeartbeat(Socket socket, Sender sender) {
+    private Thread startHeartbeat(Socket socket, Sender sender, long gen, long curRoomId) {
         Thread hb = new Thread(() -> {
-            while (running && !socket.isClosed()) {
+            while (running && sessionGen.get() == gen && !socket.isClosed()) {
                 try {
                     Thread.sleep(28_000L);
-                    if (!running || socket.isClosed()) break;
+                    if (!running || sessionGen.get() != gen || socket.isClosed()) break;
                     sender.send(packPacket(OP_HEARTBEAT, new byte[0]));
                 } catch (InterruptedException ie) {
                     break;
@@ -248,14 +263,15 @@ public final class LiveDanmakuClient {
                     break;
                 }
             }
-        }, "BiliLiveHb-" + roomId);
+        }, "BiliLiveHb-" + curRoomId);
         hb.setDaemon(true);
         hb.start();
         return hb;
     }
 
     /** Dispatch one bili packet; returns true when auth succeeded. */
-    private boolean dispatchPacket(int op, short protoVer, byte[] body) {
+    private boolean dispatchPacket(int op, short protoVer, byte[] body, long gen, Listener curListener) {
+        if (!running || sessionGen.get() != gen) return false;
         if (op == OP_CONNECT_SUCCESS) {
             streamAuthed = true;
             lastStreamMsgAt = System.currentTimeMillis();
@@ -264,9 +280,11 @@ public final class LiveDanmakuClient {
         if (op == OP_MESSAGE) {
             lastStreamMsgAt = System.currentTimeMillis();
             List<BiliModels.LiveDanmakuMsg> parsed = decodeMessageBody(protoVer, body);
-            if (!parsed.isEmpty() && running) {
+            if (!parsed.isEmpty() && running && sessionGen.get() == gen) {
                 mainHandler.post(() -> {
-                    if (running && listener != null) listener.onMessages(parsed);
+                    if (running && sessionGen.get() == gen && curListener != null) {
+                        curListener.onMessages(parsed);
+                    }
                 });
             }
         }
@@ -275,7 +293,7 @@ public final class LiveDanmakuClient {
 
     // ------------------------------------------------------------------- TCP
 
-    private boolean runTcp(BiliModels.LiveDanmuInfo info) throws Exception {
+    private boolean runTcp(BiliModels.LiveDanmuInfo info, long gen, long curRoomId, Listener curListener) throws Exception {
         Socket socket = new Socket();
         activeSocket = socket;
         Thread hb = null;
@@ -295,21 +313,28 @@ public final class LiveDanmakuClient {
             };
             sender.send(authPacket(info));
             sender.send(packPacket(OP_HEARTBEAT, new byte[0]));
-            hb = startHeartbeat(socket, sender);
-            Log.i(TAG, "TCP connected " + info.host + ":" + port + " room=" + roomId);
-            while (running && !socket.isClosed()) {
+            hb = startHeartbeat(socket, sender, gen, curRoomId);
+            Log.i(TAG, "TCP connected " + info.host + ":" + port + " room=" + curRoomId);
+            while (running && sessionGen.get() == gen && !socket.isClosed()) {
                 int packetLen = in.readInt();
                 short headerLen = in.readShort();
                 short protoVer = in.readShort();
                 int op = in.readInt();
                 in.readInt(); // seq
-                if (packetLen < headerLen || packetLen > 4 * 1024 * 1024) {
-                    throw new IOException("bad packet len " + packetLen);
+                if (headerLen < 16 || packetLen < headerLen || packetLen > MAX_PACKET_BYTES) {
+                    throw new IOException("bad packet len " + packetLen + " hdr " + headerLen);
                 }
-                if (headerLen > 16) in.skipBytes(headerLen - 16);
+                if (headerLen > 16) {
+                    int toSkip = headerLen - 16;
+                    while (toSkip > 0) {
+                        int skipped = in.skipBytes(toSkip);
+                        if (skipped <= 0) throw new EOFException("tcp header skip eof");
+                        toSkip -= skipped;
+                    }
+                }
                 byte[] body = new byte[packetLen - headerLen];
                 if (body.length > 0) in.readFully(body);
-                if (dispatchPacket(op, protoVer, body)) authed = true;
+                if (dispatchPacket(op, protoVer, body, gen, curListener)) authed = true;
             }
             return authed;
         } finally {
@@ -321,7 +346,7 @@ public final class LiveDanmakuClient {
 
     // ------------------------------------------------------------------- WSS
 
-    private boolean runWss(BiliModels.LiveDanmuInfo info) throws Exception {
+    private boolean runWss(BiliModels.LiveDanmuInfo info, long gen, long curRoomId, Listener curListener) throws Exception {
         int port = info.wssPort > 0 ? info.wssPort : 443;
         SSLSocket socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
         activeSocket = socket;
@@ -349,11 +374,11 @@ public final class LiveDanmakuClient {
             };
             sender.send(authPacket(info));
             sender.send(packPacket(OP_HEARTBEAT, new byte[0]));
-            hb = startHeartbeat(socket, sender);
-            Log.i(TAG, "WSS connected " + info.host + ":" + port + " room=" + roomId);
+            hb = startHeartbeat(socket, sender, gen, curRoomId);
+            Log.i(TAG, "WSS connected " + info.host + ":" + port + " room=" + curRoomId);
 
             ByteArrayOutputStream fragments = new ByteArrayOutputStream();
-            while (running && !socket.isClosed()) {
+            while (running && sessionGen.get() == gen && !socket.isClosed()) {
                 WsFrame frame = readWsFrame(in);
                 switch (frame.opcode) {
                     case 0x9: // ping -> pong
@@ -369,14 +394,14 @@ public final class LiveDanmakuClient {
                     case 0x0: // continuation
                         fragments.write(frame.payload);
                         if (frame.fin) {
-                            if (dispatchWsPayload(fragments.toByteArray())) authed = true;
+                            if (dispatchWsPayload(fragments.toByteArray(), gen, curListener)) authed = true;
                             fragments.reset();
                         }
                         break;
                     case 0x1:
                     case 0x2:
                         if (frame.fin) {
-                            if (dispatchWsPayload(frame.payload)) authed = true;
+                            if (dispatchWsPayload(frame.payload, gen, curListener)) authed = true;
                         } else {
                             fragments.reset();
                             fragments.write(frame.payload);
@@ -491,7 +516,7 @@ public final class LiveDanmakuClient {
     }
 
     /** A WS payload carries one or more concatenated bili packets. */
-    private boolean dispatchWsPayload(byte[] payload) {
+    private boolean dispatchWsPayload(byte[] payload, long gen, Listener curListener) {
         boolean authed = false;
         int idx = 0;
         while (idx + 16 <= payload.length) {
@@ -501,10 +526,10 @@ public final class LiveDanmakuClient {
             short protoVer = hdr.getShort();
             int op = hdr.getInt();
             hdr.getInt(); // seq
-            if (packetLen < headerLen || idx + packetLen > payload.length) break;
+            if (headerLen < 16 || packetLen < headerLen || idx + packetLen > payload.length) break;
             byte[] body = new byte[packetLen - headerLen];
             System.arraycopy(payload, idx + headerLen, body, 0, body.length);
-            if (dispatchPacket(op, protoVer, body)) authed = true;
+            if (dispatchPacket(op, protoVer, body, gen, curListener)) authed = true;
             idx += packetLen;
         }
         return authed;
@@ -553,7 +578,7 @@ public final class LiveDanmakuClient {
                     hdr.getShort(); // ver
                     int subOp = hdr.getInt();
                     hdr.getInt(); // seq
-                    if (subLen < subHdr || idx + subLen > decompressed.length) break;
+                    if (subHdr < 16 || subLen < subHdr || idx + subLen > decompressed.length) break;
                     if (subOp == OP_MESSAGE && subLen > subHdr) {
                         parseJsonEvent(new String(decompressed, idx + subHdr,
                                 subLen - subHdr, StandardCharsets.UTF_8), out);
@@ -571,14 +596,17 @@ public final class LiveDanmakuClient {
         Inflater inflater = new Inflater();
         try {
             inflater.setInput(data);
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(data.length * 2);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.min(data.length * 2, 65536));
             byte[] buf = new byte[4096];
+            int total = 0;
             while (!inflater.finished()) {
                 int count = inflater.inflate(buf);
                 if (count == 0) {
-                    if (inflater.needsInput() || inflater.needsDictionary()) break;
+                    if (inflater.finished() || inflater.needsInput() || inflater.needsDictionary()) break;
                 } else {
+                    if (total + count > MAX_INFLATED_BYTES) return null;
                     baos.write(buf, 0, count);
+                    total += count;
                 }
             }
             return baos.toByteArray();

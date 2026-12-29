@@ -82,6 +82,21 @@ public final class TabletMainActivity extends AppCompatActivity {
     private boolean viewingSearch = false;
     private int searchPage = 1;
     private Runnable lastMineLoader;
+    private final android.os.Handler badgeHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable badgeRefreshRunnable = this::refreshUnreadBadge;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> searchLauncher =
+            registerForActivityResult(
+                    new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                        if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                            String kw = result.getData().getStringExtra(org.bili.rust.ui.SearchActivity.EXTRA_QUERY);
+                            String ord = result.getData().getStringExtra(org.bili.rust.ui.SearchActivity.EXTRA_ORDER);
+                            if (kw != null && !kw.isEmpty()) {
+                                performSearchOrdered(kw, ord != null ? ord : "totalrank");
+                            }
+                        }
+                    });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -125,7 +140,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             btnTabFol.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
+                    org.bili.rust.ui.RelationListActivity.launch(this, false, TabletPlayerActivity.class);
                 }
             });
         }
@@ -133,7 +148,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             btnTabFan.setOnClickListener(v -> {
                 BiliModels.AccountSession s = repo.getSavedSession();
                 if (s != null && s.mid > 0) {
-                    org.bili.rust.ui.RelationListActivity.launch(this, true, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); });
+                    org.bili.rust.ui.RelationListActivity.launch(this, true, TabletPlayerActivity.class);
                 }
             });
         }
@@ -257,12 +272,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         // HD sidebar rows + top bell.
         View sideMessages = findViewById(R.id.side_messages);
         View.OnClickListener openMessages = v ->
-                org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
-                    Intent i = new Intent(this, TabletPlayerActivity.class);
-                    i.putExtra("bvid", bv);
-                    i.putExtra("title", t != null ? t : bv);
-                    startActivity(i);
-                });
+                org.bili.rust.ui.MessageCenterActivity.launch(this, TabletPlayerActivity.class);
         if (sideMessages != null) sideMessages.setOnClickListener(openMessages);
         View tabletBell = findViewById(R.id.btn_tablet_bell);
         if (tabletBell != null) tabletBell.setOnClickListener(openMessages);
@@ -355,14 +365,10 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
         View btnTabletMessages = findViewById(R.id.btn_tablet_messages);
         if (btnTabletMessages != null) {
-            btnTabletMessages.setOnClickListener(v -> org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
-                Intent i = new Intent(this, TabletPlayerActivity.class);
-                i.putExtra("bvid", bv);
-                i.putExtra("title", t != null ? t : bv);
-                startActivity(i);
-            }));
+            btnTabletMessages.setOnClickListener(v ->
+                    org.bili.rust.ui.MessageCenterActivity.launch(this, TabletPlayerActivity.class));
             View btnTabletRelations = findViewById(R.id.btn_tablet_relations);
-            if (btnTabletRelations != null) btnTabletRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> { BiliModels.VideoCard c = new BiliModels.VideoCard(); c.bvid = bv; c.title = t; openPlayer(c); }));
+            if (btnTabletRelations != null) btnTabletRelations.setOnClickListener(v -> org.bili.rust.ui.RelationListActivity.launch(this, false, TabletPlayerActivity.class));
             View btnTabletLogout = findViewById(R.id.btn_tablet_logout);
             if (btnTabletLogout != null) btnTabletLogout.setOnClickListener(v ->
                     new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
@@ -378,7 +384,8 @@ public final class TabletMainActivity extends AppCompatActivity {
 
         etSearch.setFocusable(false);
         etSearch.setOnClickListener(v ->
-                org.bili.rust.ui.SearchActivity.launch(this, lastSearchQuery, lastSearchOrder, this::performSearchOrdered));
+                searchLauncher.launch(org.bili.rust.ui.SearchActivity.createIntent(
+                        this, lastSearchQuery, lastSearchOrder)));
         etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 performSearch();
@@ -497,16 +504,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                     });
                 }
             }
-            @Override public void onError(String message) {
-                // Never leave a stale badge on a failed pull: retry once
-                // (guarded so a persistent failure cannot loop forever).
-                long now = System.currentTimeMillis();
-                if (now - lastBadgeRetryMs > 10000) {
-                    lastBadgeRetryMs = now;
-                    new android.os.Handler(android.os.Looper.getMainLooper())
-                            .postDelayed(() -> refreshUnreadBadge(), 2000);
-                }
-            }
+            @Override public void onError(String message) {}
         });
     }
 
@@ -545,12 +543,13 @@ public final class TabletMainActivity extends AppCompatActivity {
         // Returning from the message center: server-side mark-read can lag
         // a beat, so re-pull once shortly after to sync the bell badge
         // (true count / hidden at 0 / capped 99+) with the message dots.
-        new android.os.Handler(android.os.Looper.getMainLooper())
-                .postDelayed(this::refreshUnreadBadge, 1800);
+        badgeHandler.removeCallbacks(badgeRefreshRunnable);
+        badgeHandler.postDelayed(badgeRefreshRunnable, 1800);
     }
 
     private long lastBadgeRetryMs;
     private void refreshUnreadBadge() {
+        if (isFinishing() || isDestroyed()) return;
         View v = findViewById(R.id.tv_tablet_messages_label);
         BiliModels.AccountSession s = repo.getSavedSession();
         if (s == null || s.mid <= 0) {
@@ -585,7 +584,15 @@ public final class TabletMainActivity extends AppCompatActivity {
                     }
                 }
             }
-            @Override public void onError(String message) {}
+            @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed()) return;
+                long now = System.currentTimeMillis();
+                if (now - lastBadgeRetryMs > 10000) {
+                    lastBadgeRetryMs = now;
+                    badgeHandler.removeCallbacks(badgeRefreshRunnable);
+                    badgeHandler.postDelayed(badgeRefreshRunnable, 2000);
+                }
+            }
         });
     }
 
@@ -1461,5 +1468,11 @@ public final class TabletMainActivity extends AppCompatActivity {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        badgeHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 }

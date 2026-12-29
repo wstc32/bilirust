@@ -149,57 +149,74 @@ public final class TvMineActivity extends AppCompatActivity {
             ivAvatar.setImageDrawable(null);
         }
 
+        String focusedKey = null;
+        int focusedIdx = -1;
+        View curFocus = getCurrentFocus();
+        if (curFocus != null && curFocus.getParent() == menuHost) {
+            Object tag = curFocus.getTag();
+            if (tag instanceof String) focusedKey = (String) tag;
+            focusedIdx = menuHost.indexOfChild(curFocus);
+        }
+
         menuHost.removeAllViews();
         View first = null;
+        View restoreTarget = null;
         if (!loggedIn) {
-            first = addRow("扫码登录", "用手机哔哩哔哩扫一扫", v -> QrLoginDialog.show(this, ns -> {
+            View row = addRow("login", "扫码登录", "用手机哔哩哔哩扫一扫", v -> QrLoginDialog.show(this, ns -> {
                 render();
                 refreshProfile();
             }));
+            first = row;
+            if ("login".equals(focusedKey)) restoreTarget = row;
         } else {
-            first = addRow("消息中心", "回复 / @我 / 点赞 / 私信", v ->
-                    org.bili.rust.ui.MessageCenterActivity.launch(this, (bv, t) -> {
-                        Intent i = new Intent(this, TvPlayerActivity.class);
-                        i.putExtra("bvid", bv);
-                        i.putExtra("title", t != null ? t : bv);
-                        startActivity(i);
-                    }));
-            addRow("我的关注与粉丝", "查看关注的 UP 与粉丝", v ->
-                    org.bili.rust.ui.RelationListActivity.launch(this, false, (bv, t) -> {
-                        Intent i = new Intent(this, TvPlayerActivity.class);
-                        i.putExtra("bvid", bv);
-                        i.putExtra("title", t != null ? t : bv);
-                        startActivity(i);
-                    }));
+            View row = addRow("messages", "消息中心", "回复 / @我 / 点赞 / 私信", v ->
+                    org.bili.rust.ui.MessageCenterActivity.launch(this, TvPlayerActivity.class));
+            first = row;
+            if ("messages".equals(focusedKey)) restoreTarget = row;
+            View relRow = addRow("relations", "我的关注与粉丝", "查看关注的 UP 与粉丝", v ->
+                    org.bili.rust.ui.RelationListActivity.launch(this, false, TvPlayerActivity.class));
+            if ("relations".equals(focusedKey)) restoreTarget = relRow;
         }
         boolean anon = repo.isIncognito();
-        addRow(anon ? "退出无痕浏览" : "开启无痕浏览",
+        View incogRow = addRow("incognito", anon ? "退出无痕浏览" : "开启无痕浏览",
                 anon ? "恢复正常推荐" : "不污染推荐", v -> {
                     repo.setIncognito(!anon);
                     render();
                 });
-        addRow("设置", "画质 / 弹幕 / 外观 / 隐私", v ->
+        if ("incognito".equals(focusedKey)) restoreTarget = incogRow;
+        View settingsRow = addRow("settings", "设置", "画质 / 弹幕 / 外观 / 隐私", v ->
                 SettingsCenterDialog.showForTv(this, this::render));
+        if ("settings".equals(focusedKey)) restoreTarget = settingsRow;
         if (loggedIn) {
-            addRow("切换账号", "重新扫码登录", v -> QrLoginDialog.show(this, ns -> {
+            View switchRow = addRow("switch_account", "切换账号", "重新扫码登录", v -> QrLoginDialog.show(this, ns -> {
                 render();
                 refreshProfile();
             }));
-            addRow("退出登录", "清除本机登录状态", v -> {
+            if ("switch_account".equals(focusedKey)) restoreTarget = switchRow;
+            View logoutRow = addRow("logout", "退出登录", "清除本机登录状态", v -> {
                 repo.clearSession();
                 Toast.makeText(this, "已退出登录", Toast.LENGTH_SHORT).show();
                 render();
             });
+            if ("logout".equals(focusedKey)) restoreTarget = logoutRow;
         }
-        if (first != null && getCurrentFocus() == null) {
-            View target = first;
-            target.post(target::requestFocus);
+        View target = restoreTarget;
+        if (target == null && focusedIdx >= 0 && menuHost.getChildCount() > 0) {
+            target = menuHost.getChildAt(Math.min(focusedIdx, menuHost.getChildCount() - 1));
+        }
+        if (target == null && getCurrentFocus() == null) {
+            target = first;
+        }
+        if (target != null) {
+            View finalTarget = target;
+            finalTarget.post(finalTarget::requestFocus);
         }
     }
 
-    private View addRow(String title, String sub, View.OnClickListener click) {
+    private View addRow(String key, String title, String sub, View.OnClickListener click) {
         float d = getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(this);
+        row.setTag(key);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight((int) (68 * d));

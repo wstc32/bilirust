@@ -25,24 +25,25 @@ import java.util.List;
 
 /** Message sub-list page: 回复与@ / 收到喜欢 / 新增粉丝 / 系统通知. */
 public final class MessageListActivity extends AppCompatActivity {
-    private static MessageCenterActivity.OnOpenVideo pendingOpen;
-
-    public static void launch(Context ctx, String kind,
-                              MessageCenterActivity.OnOpenVideo onOpen) {
-        pendingOpen = onOpen;
+    public static void launch(Context ctx, String kind, String playerClassName) {
         Intent i = new Intent(ctx, MessageListActivity.class);
         i.putExtra("kind", kind);
+        if (playerClassName != null && !playerClassName.isEmpty()) {
+            i.putExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS, playerClassName);
+        }
         if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(i);
     }
 
     private LinearLayout listBox;
+    private String playerClassName;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        playerClassName = getIntent().getStringExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS);
         String kind = getIntent().getStringExtra("kind");
         if (kind == null) kind = "reply_at";
         String titleText = "like".equals(kind) ? "收到喜欢"
@@ -189,8 +190,8 @@ public final class MessageListActivity extends AppCompatActivity {
     }
 
     private void open(BiliModels.MessageItem m) {
-        if (m.bvid != null && !m.bvid.isEmpty() && pendingOpen != null) {
-            pendingOpen.onOpenBvid(m.bvid, m.targetTitle != null ? m.targetTitle : "");
+        if (m.bvid != null && !m.bvid.isEmpty()
+                && MessageCenterActivity.openVideo(this, playerClassName, m.bvid, m.targetTitle)) {
             finish();
         } else if (m.dynamicId != null && !m.dynamicId.isEmpty()) {
             BiliModels.DynamicItem item = new BiliModels.DynamicItem();
@@ -204,7 +205,12 @@ public final class MessageListActivity extends AppCompatActivity {
             }
         } else if (m.senderMid > 0) {
             UpSpaceDialog.show(this, m.senderMid, m.senderName, m.senderAvatar,
-                    card -> { if (pendingOpen != null && card != null) pendingOpen.onOpenBvid(card.bvid, card.title); });
+                    card -> {
+                        if (card != null && MessageCenterActivity.openVideo(
+                                this, playerClassName, card.bvid, card.title)) {
+                            finish();
+                        }
+                    });
         }
     }
 
