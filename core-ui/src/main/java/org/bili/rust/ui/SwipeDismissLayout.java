@@ -31,6 +31,7 @@ public final class SwipeDismissLayout extends FrameLayout {
         float d = getResources().getDisplayMetrics().density;
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                (getChildCount() > 0 ? getChildAt(0) : this).animate().cancel();
                 downX = ev.getX();
                 downY = ev.getY();
                 claim = SwipeNavLogic.startsInEdgeZone(ev.getX(), getWidth(), 24f * d)
@@ -38,6 +39,14 @@ public final class SwipeDismissLayout extends FrameLayout {
                 if (velocity != null) velocity.recycle();
                 velocity = VelocityTracker.obtain();
                 velocity.addMovement(ev);
+                return false;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (velocity != null) {
+                    velocity.recycle();
+                    velocity = null;
+                }
+                claim = 0;
                 return false;
             case MotionEvent.ACTION_MOVE:
                 if (velocity != null) velocity.addMovement(ev);

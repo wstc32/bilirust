@@ -201,7 +201,7 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
                 boolean sel = i == subTab;
                 tv.setTextColor(sel ? ThemeHelper.brandPink(tv.getContext())
                         : ThemeHelper.textPrimary(tv.getContext()));
-                tv.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+                tv.setTypeface(null, Typeface.BOLD);
             }
             return;
         }

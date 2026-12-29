@@ -43,7 +43,9 @@ public final class TabletMainActivity extends AppCompatActivity {
     private SwipeRefreshLayout swipeRefresh;
     private RecyclerView rvVideos;
     private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
+    private androidx.recyclerview.widget.GridLayoutManager bangumiLayoutManager;
     private int bangumiSubTab = 0;
+    private int bangumiPage = 1;
     private View minePanel;
     private TextView tvHeader;
     private TextView tvAccount;
@@ -1165,7 +1167,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         swipeRefresh.setVisibility(View.VISIBLE);
         applyGridColumns();
         ensureMainGridLayoutManager();
-        rvVideos.setAdapter(videoAdapter);
+        if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
         applyTopBarForPage();
         loader.run();
     }
@@ -1269,10 +1271,23 @@ public final class TabletMainActivity extends AppCompatActivity {
             bangumiAdapter = new org.bili.rust.ui.BangumiAdapter(
                     new org.bili.rust.ui.BangumiAdapter.Listener() {
                 @Override public void onSubTab(int index) {
-                    bangumiSubTab = index; bangumiAdapter.setSubTab(index);
+                    bangumiSubTab = index;
+                    bangumiPage = 1;
+                    bangumiAdapter.setSubTab(index);
                     loadBangumiTablet(++feedRequestGen);
                 }
-                @Override public void onEntry(String label) {}
+                @Override public void onEntry(String label) {
+                    String target = null;
+                    if ("热门榜".equals(label)) target = "正在热播";
+                    else if ("本周推荐".equals(label)) target = "大家都说好";
+                    else if ("时间表".equals(label)) target = "更新时间表";
+                    if (target != null) {
+                        int pos = bangumiAdapter.sectionPosition(target);
+                        if (pos >= 0) { rvVideos.smoothScrollToPosition(pos); return; }
+                    }
+                    org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this,
+                            label + "：暂无数据", Toast.LENGTH_SHORT).show();
+                }
                 @Override public void onItem(BiliModels.BangumiItem item) {
                     if (item.epId <= 0 && item.score != null && item.score.startsWith("BV")) {
                         BiliModels.VideoCard c = new BiliModels.VideoCard();
@@ -1285,21 +1300,26 @@ public final class TabletMainActivity extends AppCompatActivity {
             });
         }
         bangumiAdapter.setSubTab(bangumiSubTab);
-        androidx.recyclerview.widget.GridLayoutManager glm =
-                new androidx.recyclerview.widget.GridLayoutManager(this, 5);
-        glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
-            @Override public int getSpanSize(int position) {
-                return bangumiAdapter.isFullSpan(position) ? 5 : 1;
-            }
-        });
-        rvVideos.setLayoutManager(glm);
-        rvVideos.setAdapter(bangumiAdapter);
+        if (bangumiLayoutManager == null) {
+            bangumiLayoutManager = new androidx.recyclerview.widget.GridLayoutManager(this, 5);
+            bangumiLayoutManager.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    return bangumiAdapter.isFullSpan(position) ? 5 : 1;
+                }
+            });
+        }
+        if (rvVideos.getLayoutManager() != bangumiLayoutManager) {
+            rvVideos.setLayoutManager(bangumiLayoutManager);
+        }
+        if (rvVideos.getAdapter() != bangumiAdapter) {
+            rvVideos.setAdapter(bangumiAdapter);
+        }
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
-            if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", bangumiUpCallback(gen));
-            else repo.getRegionFeed(1, 1, 24, bangumiUpCallback(gen));
+            if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", bangumiPage, "totalrank", bangumiUpCallback(gen));
+            else repo.getRegionFeed(1, bangumiPage, 24, bangumiUpCallback(gen));
             return;
         }
-        repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1,
+        repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1, bangumiPage,
                 new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
             @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
@@ -1307,6 +1327,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 bangumiAdapter.setSections(data);
             }
             @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                 org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this,
                         "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
@@ -1329,7 +1350,10 @@ public final class TabletMainActivity extends AppCompatActivity {
                 bangumiAdapter.setSections(java.util.Collections.singletonList(sec));
             }
             @Override public void onError(String message) {
+                if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this,
+                        "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         };
     }
@@ -1337,6 +1361,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private void advanceAndReload() {
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid == -2) popularPage = (popularPage % 15) + 1;
+            else if (selectedRegionRid == 13) bangumiPage = (bangumiPage % 8) + 1;
             else if (selectedRegionRid > 0) regionPage = (regionPage % 15) + 1;
             else freshIdx++;
         }
@@ -1359,7 +1384,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             searchPage = 1;
             currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(videoAdapter);
+            if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
             repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, newVideoCallback(gen));
             return;
         }
@@ -1369,7 +1394,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid == 13) { loadBangumiTablet(gen); return; }
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(videoAdapter);
+            if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
             if (selectedRegionRid == -2) {
                 repo.getPopular(popularPage, 24, newVideoCallback(gen));
             } else if (selectedRegionRid > 0) {
@@ -1379,7 +1404,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
         } else if (currentTab == R.id.rail_popular) {
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(videoAdapter);
+            if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
             repo.getPopular(popularPage, 24, newVideoCallback(gen));
         } else if (currentTab == R.id.rail_dynamic) {
             BiliModels.AccountSession sess = repo.getSavedSession();
@@ -1396,15 +1421,14 @@ public final class TabletMainActivity extends AppCompatActivity {
             dynamicOffset = "";
             dynamicHasMore = true;
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(dynamicAdapter);
+            if (rvVideos.getAdapter() != dynamicAdapter) rvVideos.setAdapter(dynamicAdapter);
             repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
                     if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
-                    dynamicAdapter.setUpList(data.upList, data.liveUpCount);
-                    dynamicAdapter.setItems(data.dynamics);
+                    dynamicAdapter.setData(data.upList, data.liveUpCount, data.dynamics);
                     if (data.dynamics.isEmpty()) {
                         org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
                     }
@@ -1417,11 +1441,11 @@ public final class TabletMainActivity extends AppCompatActivity {
             });
         } else if (currentTab == R.id.rail_live) {
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(liveAdapter);
+            if (rvVideos.getAdapter() != liveAdapter) rvVideos.setAdapter(liveAdapter);
             repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
         } else if (viewingMineSublist && lastMineLoader != null) {
             ensureMainGridLayoutManager();
-            rvVideos.setAdapter(videoAdapter);
+            if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
             lastMineLoader.run();
         }
     }
@@ -1523,7 +1547,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         swipeRefresh.setVisibility(View.VISIBLE);
         applyGridColumns();
         ensureMainGridLayoutManager();
-        rvVideos.setAdapter(videoAdapter);
+        if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
         tvHeader.setText("搜索 · " + kw);
         applyTopBarForPage();
         if (kw.startsWith("BV") && kw.length() >= 10) {

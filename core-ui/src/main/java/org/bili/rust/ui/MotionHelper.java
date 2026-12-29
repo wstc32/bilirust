@@ -93,12 +93,74 @@ public final class MotionHelper {
         }
     }
 
-    /** Apply bottom slide-in/out window animation for sheets/dialogs, respecting motion prefs. */
+    /** Apply bottom slide-in/out window animation for sheets/dialogs, respecting motion prefs.
+     *  BottomSheetDialog already owns its BottomSheetBehavior slide animation; never stack
+     *  a competing window animation on top of it. */
     public static void applySheetAnimation(Dialog dialog) {
         if (dialog == null) return;
         Window win = dialog.getWindow();
         if (win == null) return;
-        win.setWindowAnimations(enabled(dialog.getContext()) ? R.style.BiliSheetAnimation : 0);
+        boolean on = enabled(dialog.getContext());
+        if (dialog instanceof com.google.android.material.bottomsheet.BottomSheetDialog) {
+            if (!on) win.setWindowAnimations(0);
+            return;
+        }
+        win.setWindowAnimations(on ? R.style.BiliSheetAnimation : 0);
+    }
+
+    /** Apply right-edge slide-in/out window animation for Gravity.END drawers. */
+    public static void applyRightDrawerAnimation(Dialog dialog) {
+        if (dialog == null) return;
+        Window win = dialog.getWindow();
+        if (win == null) return;
+        win.setWindowAnimations(enabled(dialog.getContext()) ? R.style.BiliRightDrawerAnimation : 0);
+    }
+
+    /** Single cancellable vertical scroll animator for NestedScrollView (replaces sticky smoothScrollTo). */
+    public static android.animation.ValueAnimator animateVerticalScroll(
+            androidx.core.widget.NestedScrollView nsv,
+            int targetY,
+            long durationMs,
+            android.animation.ValueAnimator existing) {
+        if (existing != null) existing.cancel();
+        if (nsv == null) return null;
+        int startY = nsv.getScrollY();
+        int clamped = Math.max(0, targetY);
+        if (!enabled(nsv.getContext()) || Math.abs(clamped - startY) < 2) {
+            nsv.scrollTo(nsv.getScrollX(), clamped);
+            return null;
+        }
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofInt(startY, clamped);
+        anim.setDuration(Math.max(0L, durationMs));
+        anim.setInterpolator(EMPHASIZED_DECELERATE);
+        anim.addUpdateListener(va -> nsv.scrollTo(nsv.getScrollX(), (int) va.getAnimatedValue()));
+        anim.start();
+        return anim;
+    }
+
+    /** Single cancellable vertical scroll animator for ScrollView (replaces sticky smoothScrollTo). */
+    public static android.animation.ValueAnimator animateVerticalScroll(
+            android.widget.ScrollView sv,
+            int targetY,
+            long durationMs,
+            android.animation.ValueAnimator existing) {
+        if (existing != null) existing.cancel();
+        if (sv == null) return null;
+        android.view.View child = sv.getChildCount() > 0 ? sv.getChildAt(0) : null;
+        int viewportH = Math.max(0, sv.getHeight() - sv.getPaddingTop() - sv.getPaddingBottom());
+        int maxScroll = child != null ? Math.max(0, child.getHeight() - viewportH) : Math.max(0, targetY);
+        int startY = sv.getScrollY();
+        int clamped = Math.max(0, Math.min(maxScroll, targetY));
+        if (!enabled(sv.getContext()) || Math.abs(clamped - startY) < 2) {
+            sv.scrollTo(sv.getScrollX(), clamped);
+            return null;
+        }
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofInt(startY, clamped);
+        anim.setDuration(Math.max(0L, durationMs));
+        anim.setInterpolator(EMPHASIZED_DECELERATE);
+        anim.addUpdateListener(va -> sv.scrollTo(sv.getScrollX(), (int) va.getAnimatedValue()));
+        anim.start();
+        return anim;
     }
 
     /** Cancel any in-flight view property animation and restore neutral transform/alpha. */

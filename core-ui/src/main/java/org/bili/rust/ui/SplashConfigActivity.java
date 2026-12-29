@@ -437,7 +437,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
         for (int i = 0; i < 3; i++) {
             boolean sel = i == activeTab;
             tabViews[i].setTextColor(sel ? accent : ThemeHelper.textSecondary(this));
-            tabViews[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+            tabViews[i].setTypeface(null, Typeface.BOLD);
             tabBars[i].setBackgroundColor(sel ? accent : 0x00000000);
         }
     }

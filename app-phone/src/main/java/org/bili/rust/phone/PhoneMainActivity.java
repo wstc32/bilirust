@@ -859,7 +859,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private android.animation.ValueAnimator homeSwipeAnimator;
     private float homeSwipeLastIndicatorPos = -1f;
     private org.bili.rust.ui.BangumiAdapter bangumiAdapter;
+    private androidx.recyclerview.widget.GridLayoutManager bangumiLayoutManager;
     private int bangumiSubTab = 0;
+    private int bangumiPage = 1;
 
     private static boolean isBangumiTab(HomeTab t) {
         return t != null && t.filter == 3 && t.rid == 13;
@@ -1153,7 +1155,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (t.filter == 3) regionPage = 1;
         if (fromSwipe) styleChipsImmediate();
         else styleChips();
-        applyResponsiveFeedLayout(cachedVideos);
+        if (!isBangumiTab(t)) {
+            applyResponsiveFeedLayout(cachedVideos);
+        }
         if (!(fromSwipe && wasAlreadyHome)) {
             updateTabVisibility();
         } else {
@@ -1372,10 +1376,27 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         suppressHomeTabCallback = false;
         for (int i = 0; i < homeTabs.size(); i++) {
+            final int tabIdx = i;
             com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(i);
             if (tab != null && tab.view != null) {
                 HomeTab t = homeTabs.get(i);
                 bindLongPressColumnPicker(tab.view, t.gridKey, t.gridLabel);
+                // Intercept click directly so Material TabLayout's internal 300ms animateToTab()
+                // never fights our single-clock homeTabClickAnimator.
+                tab.view.setOnClickListener(v -> {
+                    if (tabIdx < 0 || tabIdx >= homeTabs.size()) return;
+                    HomeTab clicked = homeTabs.get(tabIdx);
+                    if (clicked.picker) {
+                        org.bili.rust.ui.BiliRegions.showPickerDialog(
+                                PhoneMainActivity.this, () -> {
+                                    rebuildChips();
+                                    reloadCurrentTab();
+                                });
+                        return;
+                    }
+                    if (tabIdx == currentHomeTabIndex()) return;
+                    applyHomeTab(clicked);
+                });
             }
         }
         styleChips();
@@ -1916,8 +1937,24 @@ public final class PhoneMainActivity extends AppCompatActivity {
             populateHomePreview(neighborTab, neighbor);
         }
         homePreviewRv.setVisibility(View.VISIBLE);
-        if (swipeRefresh != null && homePreviewRv.getHeight() > 0) {
-            homePreviewRv.setTranslationY(swipeRefresh.getTop() - homePreviewRv.getTop());
+        if (swipeRefresh != null) {
+            if (homePreviewRv.getHeight() > 0) {
+                homePreviewRv.setTranslationY(swipeRefresh.getTop() - homePreviewRv.getTop());
+            } else {
+                homePreviewRv.getViewTreeObserver().addOnPreDrawListener(
+                        new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        if (homePreviewRv != null) {
+                            homePreviewRv.getViewTreeObserver().removeOnPreDrawListener(this);
+                            if (swipeRefresh != null) {
+                                homePreviewRv.setTranslationY(
+                                        swipeRefresh.getTop() - homePreviewRv.getTop());
+                            }
+                        }
+                        return true;
+                    }
+                });
+            }
         }
         homePreviewRv.setTranslationX(offset + (offset < 0 ? width : -width));
     }
@@ -2497,6 +2534,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) livePage = (livePage % 10) + 1;
             else if (homeFilter == 1) popularPage = (popularPage % 15) + 1;
+            else if (homeFilter == 3 && selectedRegionRid == 13) {
+                bangumiPage = (bangumiPage % 8) + 1;
+                bangumiSectionsCache = null;
+            }
             else if (homeFilter == 3) regionPage = (regionPage % 15) + 1;
             else freshIdx++;
         } else if (currentTab == R.id.nav_live) {
@@ -2523,7 +2564,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
             currentListMode = VideoActionSheetHelper.ContextMode.FEED;
-            rvVideos.setAdapter(videoAdapter);
+            if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
             repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, newVideoCallback(gen));
             return;
         }
@@ -2532,12 +2573,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         if (currentTab == R.id.nav_home) {
             if (homeFilter == 2) {
-                rvVideos.setAdapter(liveAdapter);
+                if (rvVideos.getAdapter() != liveAdapter) rvVideos.setAdapter(liveAdapter);
                 repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
             } else if (homeFilter == 3 && selectedRegionRid == 13) {
                 loadBangumiPage(gen);
             } else {
-                rvVideos.setAdapter(videoAdapter);
+                if (rvVideos.getAdapter() != videoAdapter) rvVideos.setAdapter(videoAdapter);
                 if (homeFilter == 1) {
                     repo.getPopular(popularPage, 20, newVideoCallback(gen));
                 } else if (homeFilter == 3 && selectedRegionRid > 0) {
@@ -2550,16 +2591,20 @@ public final class PhoneMainActivity extends AppCompatActivity {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
-                rvVideos.setAdapter(dynamicAdapter);
+                if (!(rvVideos.getLayoutManager() instanceof org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager)) {
+                    rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+                }
+                if (rvVideos.getAdapter() != dynamicAdapter) rvVideos.setAdapter(dynamicAdapter);
                 dynamicAdapter.setGuestPrompt(true, this::openAuthHub);
                 return;
             }
             dynamicAdapter.setGuestPrompt(false, null);
             dynamicOffset = "";
             dynamicHasMore = true;
-            rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
-            rvVideos.setAdapter(dynamicAdapter);
+            if (!(rvVideos.getLayoutManager() instanceof org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager)) {
+                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+            }
+            if (rvVideos.getAdapter() != dynamicAdapter) rvVideos.setAdapter(dynamicAdapter);
             repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
                     if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
@@ -2567,8 +2612,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     dynamicOffset = data.offset != null ? data.offset : "";
                     dynamicHasMore = data.hasMore && !dynamicOffset.isEmpty();
                     cachedVideos = data.items;
-                    dynamicAdapter.setUpList(data.upList, data.liveUpCount);
-                    dynamicAdapter.setItems(data.dynamics);
+                    dynamicAdapter.setData(data.upList, data.liveUpCount, data.dynamics);
                     if (data.dynamics.isEmpty()) {
                         org.bili.rust.ui.M3Feedback.snackbar(PhoneMainActivity.this, "暂无关注动态，下拉刷新试试", Toast.LENGTH_SHORT).show();
                     }
@@ -2580,7 +2624,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 }
             });
         } else if (currentTab == R.id.nav_live) {
-            rvVideos.setAdapter(liveAdapter);
+            if (rvVideos.getAdapter() != liveAdapter) rvVideos.setAdapter(liveAdapter);
             repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
         } else if (viewingMineSublist && lastMineLoader != null) {
             lastMineLoader.run();
@@ -2594,6 +2638,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     new org.bili.rust.ui.BangumiAdapter.Listener() {
                 @Override public void onSubTab(int index) {
                     bangumiSubTab = index;
+                    bangumiPage = 1;
                     bangumiAdapter.setSubTab(index);
                     loadBangumiPage(++feedRequestGen);
                 }
@@ -2622,29 +2667,32 @@ public final class PhoneMainActivity extends AppCompatActivity {
             });
         }
         bangumiAdapter.setSubTab(bangumiSubTab);
-        androidx.recyclerview.widget.GridLayoutManager glm =
-                new androidx.recyclerview.widget.GridLayoutManager(this, 3);
-        glm.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
-            @Override public int getSpanSize(int position) {
-                return bangumiAdapter.isFullSpan(position) ? 3 : 1;
-            }
-        });
-        rvVideos.setLayoutManager(glm);
-        rvVideos.setAdapter(bangumiAdapter);
+        if (bangumiLayoutManager == null) {
+            bangumiLayoutManager = new androidx.recyclerview.widget.GridLayoutManager(this, 3);
+            bangumiLayoutManager.setSpanSizeLookup(new androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    return bangumiAdapter.isFullSpan(position) ? 3 : 1;
+                }
+            });
+        }
+        if (rvVideos.getLayoutManager() != bangumiLayoutManager) {
+            rvVideos.setLayoutManager(bangumiLayoutManager);
+        }
+        if (rvVideos.getAdapter() != bangumiAdapter) {
+            rvVideos.setAdapter(bangumiAdapter);
+        }
     }
 
-    /** Official-style bangumi page (real PGC sections, not a video feed). */
+    /** Official-style bangumi page (real PGC sections with pagination on pull-to-refresh). */
     private void loadBangumiPage(final int gen) {
         ensureBangumiAdapterAttached();
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
-            // UP动画: UGC animation region as poster-less video feed is
-            // wrong shape; keep poster grid via region cards mapped in.
-            if (bangumiSubTab == 3) { repo.searchVideosOrdered("少儿动画", 1, "totalrank", upCallback(gen)); return; }
-            repo.getRegionFeed(1, 1, 24, upCallback(gen));
+            if (bangumiSubTab == 3) { repo.searchVideosOrdered("少儿动画", bangumiPage, "totalrank", upCallback(gen)); return; }
+            repo.getRegionFeed(1, bangumiPage, 24, upCallback(gen));
             return;
         }
         int seasonType = bangumiSubTab == 1 ? 4 : 1;
-        repo.getBangumiSections(seasonType,
+        repo.getBangumiSections(seasonType, bangumiPage,
                 new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
             @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;

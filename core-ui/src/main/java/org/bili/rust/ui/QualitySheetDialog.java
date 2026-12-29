@@ -122,49 +122,74 @@ public final class QualitySheetDialog {
 
         final int[] selQn = {currentQn};
         final int[] selAudio = {currentAudioId};
-        final Runnable[] renderRef = new Runnable[1];
+        final java.util.List<android.widget.TextView> qnRows = new java.util.ArrayList<>();
+        final java.util.List<Integer> qnIds = new java.util.ArrayList<>();
+        final java.util.List<String> qnLabels = new java.util.ArrayList<>();
+        final java.util.List<android.widget.TextView> audioRows = new java.util.ArrayList<>();
+        final java.util.List<Integer> audioIds = new java.util.ArrayList<>();
 
-        renderRef[0] = () -> {
-            list.removeAllViews();
-            addSectionHeader(list, ctx, "清晰度", d);
-            if (stream != null && !stream.acceptQualities.isEmpty()) {
-                for (BiliModels.QualityOption opt : stream.acceptQualities) {
-                    String label = (opt.desc != null && !opt.desc.isEmpty()) ? opt.desc : defaultQnDesc(opt.qn);
-                    boolean active = (opt.qn == selQn[0]) || (stream.quality == opt.qn && selQn[0] <= 0);
-                    addOptionRow(ctx, list, label, active, accent, d, () -> {
-                        selQn[0] = opt.qn;
-                        renderRef[0].run();
-                        if (listener != null) listener.onQualitySelected(opt.qn, label);
-                    });
-                }
-            } else {
-                int[] fallbackQns = {126, 125, 120, 116, 112, 80, 64, 32};
-                for (int q : fallbackQns) {
-                    String label = defaultQnDesc(q);
-                    addOptionRow(ctx, list, label, q == selQn[0], accent, d, () -> {
-                        selQn[0] = q;
-                        renderRef[0].run();
-                        if (listener != null) listener.onQualitySelected(q, label);
-                    });
-                }
+        final Runnable updateStates = () -> {
+            for (int i = 0; i < qnRows.size(); i++) {
+                int q = qnIds.get(i);
+                boolean active = (q == selQn[0]) || (stream != null && stream.quality == q && selQn[0] <= 0);
+                applyOptionRowState(qnRows.get(i), qnLabels.get(i), active, accent, d);
             }
-
-            if (stream != null && !stream.dashAudios.isEmpty()) {
-                addSectionHeader(list, ctx, "音质", d);
-                List<BiliModels.DashTrack> audios = stream.dashAudios;
-                for (int i = 0; i < audios.size(); i++) {
-                    BiliModels.DashTrack tr = audios.get(i);
-                    String aLabel = audioLabel(tr.id, tr.codecs);
-                    boolean active = (selAudio[0] > 0 && tr.id == selAudio[0]) || (selAudio[0] <= 0 && i == 0);
-                    addOptionRow(ctx, list, aLabel, active, accent, d, () -> {
-                        selAudio[0] = tr.id;
-                        renderRef[0].run();
-                        if (listener != null) listener.onAudioSelected(tr.id, aLabel);
-                    });
-                }
+            for (int i = 0; i < audioRows.size(); i++) {
+                int aId = audioIds.get(i);
+                boolean active = (selAudio[0] > 0 && aId == selAudio[0]) || (selAudio[0] <= 0 && i == 0);
+                applyOptionRowState(audioRows.get(i), (String) audioRows.get(i).getTag(), active, accent, d);
             }
         };
-        renderRef[0].run();
+
+        addSectionHeader(list, ctx, "清晰度", d);
+        if (stream != null && !stream.acceptQualities.isEmpty()) {
+            for (BiliModels.QualityOption opt : stream.acceptQualities) {
+                String label = (opt.desc != null && !opt.desc.isEmpty()) ? opt.desc : defaultQnDesc(opt.qn);
+                boolean active = (opt.qn == selQn[0]) || (stream.quality == opt.qn && selQn[0] <= 0);
+                TextView row = addOptionRow(ctx, list, label, active, accent, d, () -> {
+                    if (selQn[0] == opt.qn) return;
+                    selQn[0] = opt.qn;
+                    updateStates.run();
+                    if (listener != null) listener.onQualitySelected(opt.qn, label);
+                });
+                qnRows.add(row);
+                qnIds.add(opt.qn);
+                qnLabels.add(label);
+            }
+        } else {
+            int[] fallbackQns = {126, 125, 120, 116, 112, 80, 64, 32};
+            for (int q : fallbackQns) {
+                String label = defaultQnDesc(q);
+                TextView row = addOptionRow(ctx, list, label, q == selQn[0], accent, d, () -> {
+                    if (selQn[0] == q) return;
+                    selQn[0] = q;
+                    updateStates.run();
+                    if (listener != null) listener.onQualitySelected(q, label);
+                });
+                qnRows.add(row);
+                qnIds.add(q);
+                qnLabels.add(label);
+            }
+        }
+
+        if (stream != null && !stream.dashAudios.isEmpty()) {
+            addSectionHeader(list, ctx, "音质", d);
+            List<BiliModels.DashTrack> audios = stream.dashAudios;
+            for (int i = 0; i < audios.size(); i++) {
+                BiliModels.DashTrack tr = audios.get(i);
+                String aLabel = audioLabel(tr.id, tr.codecs);
+                boolean active = (selAudio[0] > 0 && tr.id == selAudio[0]) || (selAudio[0] <= 0 && i == 0);
+                TextView row = addOptionRow(ctx, list, aLabel, active, accent, d, () -> {
+                    if (selAudio[0] == tr.id) return;
+                    selAudio[0] = tr.id;
+                    updateStates.run();
+                    if (listener != null) listener.onAudioSelected(tr.id, aLabel);
+                });
+                row.setTag(aLabel);
+                audioRows.add(row);
+                audioIds.add(tr.id);
+            }
+        }
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -177,7 +202,7 @@ public final class QualitySheetDialog {
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(0.32f);
         }
-        MotionHelper.applySheetAnimation(dialog);
+        MotionHelper.applyRightDrawerAnimation(dialog);
         dialog.show();
         list.post(() -> {
             for (int i = 0; i < list.getChildCount(); i++) {
@@ -200,33 +225,39 @@ public final class QualitySheetDialog {
         parent.addView(tv);
     }
 
-    private static void addOptionRow(Context ctx, LinearLayout parent, String text, boolean active,
-                                     int accent, float d, Runnable onClick) {
+    private static TextView addOptionRow(Context ctx, LinearLayout parent, String text, boolean active,
+                                         int accent, float d, Runnable onClick) {
         TextView tv = new TextView(ctx);
-        tv.setText(active ? ("✓  " + text) : text);
-        tv.setSelected(active);
-        tv.setTextColor(active ? accent : 0xFFEAECEF);
         tv.setTextSize(13.5f);
         tv.setMinHeight((int) (44 * d));
         tv.setGravity(Gravity.CENTER_VERTICAL);
-        tv.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(10 * d);
-        if (active) {
-            bg.setColor((accent & 0x00FFFFFF) | 0x26000000);
-            bg.setStroke((int) Math.max(1, d * 1.4f), accent);
-        } else {
-            bg.setColor(0x18FFFFFF);
-            bg.setStroke((int) Math.max(1, d * 0.7f), 0x18FFFFFF);
-        }
-        tv.setBackground(bg);
+        tv.setTypeface(null, Typeface.BOLD);
         tv.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
         tv.setFocusable(true);
+        applyOptionRowState(tv, text, active, accent, d);
         tv.setOnClickListener(v -> onClick.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = (int) (8 * d);
         parent.addView(tv, lp);
+        return tv;
+    }
+
+    private static void applyOptionRowState(TextView tv, String text, boolean active, int accent, float d) {
+        tv.setText(active ? ("✓  " + text) : ("     " + text));
+        tv.setSelected(active);
+        tv.setTextColor(active ? accent : 0xFFEAECEF);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(10 * d);
+        int strokeW = (int) Math.max(1, d * 1.2f);
+        if (active) {
+            bg.setColor((accent & 0x00FFFFFF) | 0x26000000);
+            bg.setStroke(strokeW, accent);
+        } else {
+            bg.setColor(0x18FFFFFF);
+            bg.setStroke(strokeW, 0x18FFFFFF);
+        }
+        tv.setBackground(bg);
     }
 
     public static String defaultQnDesc(int qn) {

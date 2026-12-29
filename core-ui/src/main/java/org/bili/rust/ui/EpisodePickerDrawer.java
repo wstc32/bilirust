@@ -177,37 +177,42 @@ public final class EpisodePickerDrawer {
         }
 
         final LinearLayout finalRangeRow = rangeRow;
+        final List<TextView> rangeTabs = new ArrayList<>();
         final Runnable[] bindRange = new Runnable[1];
+        if (finalRangeRow != null) {
+            for (int r = 0; r < rangeCount; r++) {
+                final int ri = r;
+                int rs = r * RANGE_SIZE + 1;
+                int re = Math.min(total, (r + 1) * RANGE_SIZE);
+                TextView tab = new TextView(ctx);
+                tab.setText(rs + "-" + re);
+                tab.setTextSize(12.5f);
+                tab.setTypeface(null, Typeface.BOLD);
+                tab.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tLp.setMarginEnd((int) (8 * d));
+                tab.setOnClickListener(v -> {
+                    if (activeRange[0] == ri) return;
+                    activeRange[0] = ri;
+                    bindRange[0].run();
+                });
+                rangeTabs.add(tab);
+                finalRangeRow.addView(tab, tLp);
+            }
+        }
         bindRange[0] = () -> {
             int start = activeRange[0] * RANGE_SIZE;
             int end = Math.min(total, start + RANGE_SIZE);
-            if (finalRangeRow != null) {
-                finalRangeRow.removeAllViews();
-                for (int r = 0; r < rangeCount; r++) {
-                    final int ri = r;
-                    int rs = r * RANGE_SIZE + 1;
-                    int re = Math.min(total, (r + 1) * RANGE_SIZE);
-                    boolean sel = r == activeRange[0];
-                    TextView tab = new TextView(ctx);
-                    tab.setText(rs + "-" + re);
-                    tab.setTextSize(12.5f);
-                    tab.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
-                    tab.setTextColor(sel ? accent : muted);
-                    GradientDrawable tBg = new GradientDrawable();
-                    tBg.setCornerRadius(14 * d);
-                    tBg.setColor(sel ? ((accent & 0x00FFFFFF) | 0x24000000)
-                            : (dark ? 0x16FFFFFF : 0xFFF2F3F5));
-                    tab.setBackground(tBg);
-                    tab.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
-                    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    tLp.setMarginEnd((int) (8 * d));
-                    tab.setOnClickListener(v -> {
-                        activeRange[0] = ri;
-                        bindRange[0].run();
-                    });
-                    finalRangeRow.addView(tab, tLp);
-                }
+            for (int r = 0; r < rangeTabs.size(); r++) {
+                boolean sel = r == activeRange[0];
+                TextView tab = rangeTabs.get(r);
+                tab.setTextColor(sel ? accent : muted);
+                GradientDrawable tBg = new GradientDrawable();
+                tBg.setCornerRadius(14 * d);
+                tBg.setColor(sel ? ((accent & 0x00FFFFFF) | 0x24000000)
+                        : (dark ? 0x16FFFFFF : 0xFFF2F3F5));
+                tab.setBackground(tBg);
             }
             rv.setAdapter(new EpAdapter(nums, start, end, safeCur, dark, accent, d, idx -> {
                 dialog.dismiss();
@@ -232,7 +237,8 @@ public final class EpisodePickerDrawer {
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(0.32f);
         }
-        MotionHelper.applySheetAnimation(dialog);
+        if (landscape) MotionHelper.applyRightDrawerAnimation(dialog);
+        else MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 

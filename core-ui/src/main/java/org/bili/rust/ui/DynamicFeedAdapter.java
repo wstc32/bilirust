@@ -164,6 +164,18 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         notifyDataSetChanged();
     }
 
+    /** Atomically replace UP strip + dynamic items with a single notifyDataSetChanged(). */
+    public void setData(List<BiliModels.DynamicUp> ups, long liveCount,
+                        List<BiliModels.DynamicItem> list) {
+        upList.clear();
+        if (ups != null) upList.addAll(ups);
+        liveUpCount = liveCount > 0 ? liveCount
+                : upList.stream().filter(u -> u.liveStatus == 1).count();
+        items.clear();
+        items.addAll(visible(lastContext, list));
+        notifyDataSetChanged();
+    }
+
     public int appendItems(List<BiliModels.DynamicItem> list) {
         if (list == null || list.isEmpty()) return 0;
         HashSet<String> seen = new HashSet<>();
@@ -448,8 +460,8 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         int selColor = colored ? ThemeHelper.contrastOnColor(headerBg) : primary(ctx);
         int normColor = colored ? ThemeHelper.secondaryOnColor(headerBg) : secondary(ctx);
         int barColor = colored ? ThemeHelper.contrastOnColor(headerBg) : ThemeHelper.brandPink(ctx);
-        TextView tv = text(ctx, label, (selected ? 16f : 15f) * scale,
-                selected ? selColor : normColor, selected);
+        TextView tv = text(ctx, label, 15.5f * scale,
+                selected ? selColor : normColor, true);
         tv.setSingleLine(true);
         tv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));

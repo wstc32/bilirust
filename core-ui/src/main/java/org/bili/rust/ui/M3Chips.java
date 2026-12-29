@@ -32,7 +32,7 @@ public final class M3Chips {
 
     public static ChipGroup choiceGroup(Context ctx, String[] labels,
                                         int checked, OnPick cb) {
-        return choiceGroupInternal(ctx, labels, checked, true, cb);
+        return choiceGroupInternal(ctx, labels, checked, false, cb);
     }
 
     /** Width-invariant choice chip group (no check icon toggle, constant text weight). */

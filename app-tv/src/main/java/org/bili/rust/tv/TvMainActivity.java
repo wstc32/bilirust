@@ -82,6 +82,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private int lastHomeCol = 0;
 
     private ScrollView homeScroll;
+    private android.animation.ValueAnimator homeScrollAnimator;
     private LinearLayout rowsContainer;
     private View heroContainer;
     private BiliModels.VideoCard heroVideo;
@@ -368,13 +369,21 @@ public final class TvMainActivity extends AppCompatActivity {
     private void scrollTopBarTo(View item) {
         if (topBarScroll == null || item == null) return;
         topBarScroll.post(() -> {
-            int curX = topBarScroll.getScrollX();
+            if (isFinishing() || isDestroyed() || topBarScroll == null) return;
+            View child = topBarScroll.getChildCount() > 0 ? topBarScroll.getChildAt(0) : null;
+            float exactCur = topBarScroll.getScrollX() - (child != null ? child.getTranslationX() : 0f);
+            int curX = Math.round(exactCur);
+            int viewportW = topBarScroll.getWidth()
+                    - topBarScroll.getPaddingLeft() - topBarScroll.getPaddingRight();
             int target = org.bili.rust.ui.SwipeNavLogic.tvNavScrollTarget(
-                    curX, topBarScroll.getWidth(), item.getLeft(), item.getRight(), dp(48));
-            if (target != curX) {
+                    curX, Math.max(0, viewportW), item.getLeft(), item.getRight(), dp(48));
+            if (Math.abs(target - exactCur) >= 0.5f) {
                 tvTopBarScrollAnimator = org.bili.rust.ui.MotionHelper.animateHorizontalScroll(
                         topBarScroll, target, org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS,
                         tvTopBarScrollAnimator);
+            } else if (tvTopBarScrollAnimator != null) {
+                tvTopBarScrollAnimator.cancel();
+                tvTopBarScrollAnimator = null;
             }
         });
     }
@@ -411,7 +420,12 @@ public final class TvMainActivity extends AppCompatActivity {
                 loadGridFirstPage();
                 break;
             case BANGUMI:
-                showBangumiTv();
+                if (activeTab == Tab.BANGUMI) {
+                    bangumiPage = (bangumiPage % 8) + 1;
+                } else {
+                    bangumiPage = 1;
+                }
+                showBangumiTv(activeTab == Tab.BANGUMI);
                 break;
             case HISTORY:
                 if (!requireLogin(GridKind.HISTORY, "观看历史", "登录后才能看观看历史")) break;
@@ -432,67 +446,80 @@ public final class TvMainActivity extends AppCompatActivity {
 
 
     private TvBangumiAdapter bangumiAdapter;
+    private GridLayoutManager bangumiLayoutManager;
     private int bangumiSubTab = 0;
+    private int bangumiPage = 1;
     private int bangumiFocusedPos = -1;
+    private LinearLayout bangumiSubTabRow;
+    private final TextView[] bangumiSubTabPills = new TextView[4];
     private View activeBangumiSubTabView;
     private static final int BANGUMI_SPAN = 5;
 
     private void buildBangumiSubTabs() {
         if (favRows == null) return;
-        favRows.removeAllViews();
         favRows.setVisibility(View.VISIBLE);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(6), 0, dp(6));
-        String[] labels = {"番剧", "国创", "UP动画", "少儿"};
         int accent = tvAccent();
+        if (bangumiSubTabRow == null || bangumiSubTabRow.getParent() != favRows) {
+            favRows.removeAllViews();
+            bangumiSubTabRow = new LinearLayout(this);
+            bangumiSubTabRow.setOrientation(LinearLayout.HORIZONTAL);
+            bangumiSubTabRow.setGravity(Gravity.CENTER_VERTICAL);
+            bangumiSubTabRow.setPadding(0, dp(6), 0, dp(6));
+            String[] labels = {"番剧", "国创", "UP动画", "少儿"};
+            for (int i = 0; i < labels.length; i++) {
+                final int idx = i;
+                TextView pill = new TextView(this);
+                pill.setText(labels[i]);
+                pill.setTextSize(14f);
+                pill.setTypeface(null, android.graphics.Typeface.BOLD);
+                pill.setGravity(Gravity.CENTER);
+                pill.setPadding(dp(20), dp(9), dp(20), dp(9));
+                pill.setFocusable(true);
+                pill.setClickable(true);
+                pill.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
+                pill.setOnFocusChangeListener((v, hasFocus) ->
+                        org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMarginEnd(dp(12));
+                pill.setOnKeyListener((v, keyCode, event) -> {
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                        tabNavItems.get(Tab.BANGUMI.ordinal()).requestFocus();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        if (bangumiAdapter != null) {
+                            int first = bangumiAdapter.firstPosterPosition();
+                            if (first >= 0) focusGridItem(first);
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+                pill.setOnClickListener(v -> {
+                    if (bangumiSubTab == idx) return;
+                    bangumiSubTab = idx;
+                    bangumiPage = 1;
+                    showBangumiTv(false);
+                });
+                bangumiSubTabPills[i] = pill;
+                bangumiSubTabRow.addView(pill, lp);
+            }
+            favRows.addView(bangumiSubTabRow);
+        }
         activeBangumiSubTabView = null;
-        for (int i = 0; i < labels.length; i++) {
-            final int idx = i;
+        for (int i = 0; i < bangumiSubTabPills.length; i++) {
+            TextView pill = bangumiSubTabPills[i];
+            if (pill == null) continue;
             boolean sel = i == bangumiSubTab;
-            TextView pill = new TextView(this);
-            pill.setText(labels[i]);
-            pill.setTextSize(14f);
-            pill.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             pill.setTextColor(sel ? accent : 0xFFE7E9EB);
             pill.setSelected(sel);
-            pill.setGravity(Gravity.CENTER);
-            pill.setPadding(dp(20), dp(9), dp(20), dp(9));
-            pill.setFocusable(true);
-            pill.setClickable(true);
-            pill.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
-            pill.setOnFocusChangeListener((v, hasFocus) ->
-                    org.bili.rust.ui.MotionHelper.animateTvFocus(v, hasFocus, 1.04f));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(dp(12));
-            pill.setOnKeyListener((v, keyCode, event) -> {
-                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    tabNavItems.get(Tab.BANGUMI.ordinal()).requestFocus();
-                    return true;
-                }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (bangumiAdapter != null) {
-                        int first = bangumiAdapter.firstPosterPosition();
-                        if (first >= 0) focusGridItem(first);
-                    }
-                    return true;
-                }
-                return false;
-            });
-            pill.setOnClickListener(v -> {
-                bangumiSubTab = idx;
-                showBangumiTv();
-            });
             if (sel) activeBangumiSubTabView = pill;
-            row.addView(pill, lp);
         }
-        favRows.addView(row);
     }
 
-    private void showBangumiTv() {
+    private void showBangumiTv(boolean keepFocus) {
         ensureGridInflated();
         ++gridLoadGen;
         ++favFoldersGen;
@@ -507,7 +534,7 @@ public final class TvMainActivity extends AppCompatActivity {
         rvGrid.setVisibility(View.VISIBLE);
         contentRow = -1;
         contentPos = 0;
-        bangumiFocusedPos = -1;
+        if (!keepFocus) bangumiFocusedPos = -1;
         buildBangumiSubTabs();
 
         if (bangumiAdapter == null) {
@@ -529,14 +556,20 @@ public final class TvMainActivity extends AppCompatActivity {
                 bangumiFocusedPos = pos;
             });
         }
-        GridLayoutManager glm = new GridLayoutManager(this, BANGUMI_SPAN);
-        glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
-            @Override public int getSpanSize(int position) {
-                return bangumiAdapter.isFullSpan(position) ? BANGUMI_SPAN : 1;
-            }
-        });
-        rvGrid.setLayoutManager(glm);
-        rvGrid.setAdapter(bangumiAdapter);
+        if (bangumiLayoutManager == null) {
+            bangumiLayoutManager = new GridLayoutManager(this, BANGUMI_SPAN);
+            bangumiLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) {
+                    return bangumiAdapter.isFullSpan(position) ? BANGUMI_SPAN : 1;
+                }
+            });
+        }
+        if (rvGrid.getLayoutManager() != bangumiLayoutManager) {
+            rvGrid.setLayoutManager(bangumiLayoutManager);
+        }
+        if (rvGrid.getAdapter() != bangumiAdapter) {
+            rvGrid.setAdapter(bangumiAdapter);
+        }
 
         if (expectedSubTab == 2 || expectedSubTab == 3) {
             BiliRepository.Callback<List<BiliModels.VideoCard>> cb =
@@ -544,6 +577,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                     if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
                             || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    gridEmpty.setVisibility(View.GONE);
                     BiliModels.BangumiSection sec = new BiliModels.BangumiSection();
                     sec.title = expectedSubTab == 3 ? "少儿" : "UP动画";
                     if (data != null) for (BiliModels.VideoCard v : data) {
@@ -556,18 +590,20 @@ public final class TvMainActivity extends AppCompatActivity {
                 @Override public void onError(String message) {
                     if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
                             || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    bangumiAdapter.setSections(java.util.Collections.emptyList());
                     showGridEmpty("加载失败: " + message, false);
                 }
             };
-            if (expectedSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", cb);
-            else repo.getRegionFeed(1, 1, 24, cb);
+            if (expectedSubTab == 3) repo.searchVideosOrdered("少儿动画", bangumiPage, "totalrank", cb);
+            else repo.getRegionFeed(1, bangumiPage, 24, cb);
             return;
         }
-        repo.getBangumiSections(expectedSubTab == 1 ? 4 : 1,
+        repo.getBangumiSections(expectedSubTab == 1 ? 4 : 1, bangumiPage,
                 new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
             @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
                 if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
                         || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                gridEmpty.setVisibility(View.GONE);
                 bangumiAdapter.setSections(data);
             }
             @Override public void onError(String message) {
@@ -575,6 +611,9 @@ public final class TvMainActivity extends AppCompatActivity {
                         || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
                 org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
                         "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
+                if (bangumiAdapter.getItemCount() == 0) {
+                    showGridEmpty("番剧加载失败: " + message, false);
+                }
             }
         });
     }
@@ -789,6 +828,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 this, LinearLayoutManager.HORIZONTAL, false);
         rowLm.setInitialPrefetchItemCount(5);
         rv.setLayoutManager(rowLm);
+        rv.setItemAnimator(null);
         rv.setHasFixedSize(true);
         rv.setItemViewCacheSize(6);
         rv.setRecycledViewPool(regionRid == -1 ? sharedLiveRowPool : sharedVideoRowPool);
@@ -916,6 +956,7 @@ public final class TvMainActivity extends AppCompatActivity {
                 / Math.max(1f, getResources().getDisplayMetrics().density);
         gridSpan = Math.max(3, Math.min(6, Math.round(widthDp / 270f)));
         rvGrid.setLayoutManager(new GridLayoutManager(this, gridSpan));
+        rvGrid.setItemAnimator(null);
         rvGrid.setFocusable(false);
         gridAdapter = new VideoCardAdapter(this::openPlayer, VideoCardAdapter.CardStyle.TV_GRID);
         gridAdapter.setColumns(gridSpan);
@@ -929,6 +970,7 @@ public final class TvMainActivity extends AppCompatActivity {
         rvGrid.setAdapter(gridAdapter);
 
         rvLiveGrid.setLayoutManager(new GridLayoutManager(this, gridSpan));
+        rvLiveGrid.setItemAnimator(null);
         rvLiveGrid.setFocusable(false);
         liveGridAdapter = new LiveRoomAdapter(this::openLivePlayer, true);
         liveGridAdapter.setGridMode(true);
@@ -1026,7 +1068,11 @@ public final class TvMainActivity extends AppCompatActivity {
             LinearLayout rowCustom = favRow("自定义收藏夹");
             HorizontalScrollView scroll = new HorizontalScrollView(this);
             scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setClipChildren(false);
+            scroll.setClipToPadding(false);
             LinearLayout chips = new LinearLayout(this);
+            chips.setClipChildren(false);
+            chips.setClipToPadding(false);
             chips.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 1; i < folders.size(); i++) {
                 chips.addView(favChip(folders.get(i), false));
@@ -1092,9 +1138,7 @@ public final class TvMainActivity extends AppCompatActivity {
         if (view instanceof TextView && view.getTag() instanceof Long) {
             boolean sel = (Long) view.getTag() == folderId;
             ((TextView) view).setTextColor(sel ? tvAccent() : 0xFFE7E9EB);
-            ((TextView) view).setTypeface(null, sel
-                    ? android.graphics.Typeface.BOLD
-                    : android.graphics.Typeface.NORMAL);
+            ((TextView) view).setTypeface(null, android.graphics.Typeface.BOLD);
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
@@ -1282,7 +1326,7 @@ public final class TvMainActivity extends AppCompatActivity {
             if (contentRow <= 0 && heroContainer != null
                     && (heroVideo != null || heroLive != null)) {
                 heroContainer.requestFocus();
-                homeScroll.smoothScrollTo(0, 0);
+                scrollHomeToY(0);
                 return true;
             }
             int startRow = Math.max(0, Math.min(contentRow, homeRows.size() - 1));
@@ -1313,6 +1357,12 @@ public final class TvMainActivity extends AppCompatActivity {
                 : row.liveAdapter.getItemCount();
         if (count == 0) return false;
         int target = Math.max(0, Math.min(pos, count - 1));
+        RecyclerView.ViewHolder existing = row.rv.findViewHolderForAdapterPosition(target);
+        if (existing != null) {
+            existing.itemView.requestFocus();
+            scrollHomeToRow(rowIdx);
+            return true;
+        }
         RecyclerView.LayoutManager lm = row.rv.getLayoutManager();
         boolean closeMove = false;
         if (lm instanceof LinearLayoutManager) {
@@ -1326,10 +1376,15 @@ public final class TvMainActivity extends AppCompatActivity {
         else row.rv.scrollToPosition(target);
         row.rv.post(() -> {
             RecyclerView.ViewHolder holder = row.rv.findViewHolderForAdapterPosition(target);
-            if (holder != null) holder.itemView.requestFocus();
-            else row.rv.post(() -> {
+            if (holder != null) {
+                holder.itemView.requestFocus();
+                scrollHomeToRow(rowIdx);
+            } else row.rv.post(() -> {
                 RecyclerView.ViewHolder h2 = row.rv.findViewHolderForAdapterPosition(target);
-                if (h2 != null) h2.itemView.requestFocus();
+                if (h2 != null) {
+                    h2.itemView.requestFocus();
+                    scrollHomeToRow(rowIdx);
+                }
             });
         });
         return true;
@@ -1346,6 +1401,11 @@ public final class TvMainActivity extends AppCompatActivity {
                 target = first;
             }
             final int finalTarget = target;
+            RecyclerView.ViewHolder existing = rvGrid.findViewHolderForAdapterPosition(finalTarget);
+            if (existing != null) {
+                existing.itemView.requestFocus();
+                return true;
+            }
             scrollGridTarget(rvGrid, finalTarget, BANGUMI_SPAN);
             rvGrid.post(() -> {
                 RecyclerView.ViewHolder holder = rvGrid.findViewHolderForAdapterPosition(finalTarget);
@@ -1362,6 +1422,11 @@ public final class TvMainActivity extends AppCompatActivity {
         int count = live ? liveGridAdapter.getItemCount() : gridAdapter.getItemCount();
         if (count == 0) return false;
         int target = Math.max(0, Math.min(pos, count - 1));
+        RecyclerView.ViewHolder existing = rv.findViewHolderForAdapterPosition(target);
+        if (existing != null) {
+            existing.itemView.requestFocus();
+            return true;
+        }
         scrollGridTarget(rv, target, gridSpan);
         rv.post(() -> {
             RecyclerView.ViewHolder holder = rv.findViewHolderForAdapterPosition(target);
@@ -1406,20 +1471,49 @@ public final class TvMainActivity extends AppCompatActivity {
         scrollHomeToRow(rowIdx);
     }
 
+    private void scrollHomeToY(int targetY) {
+        homeScrollAnimator = org.bili.rust.ui.MotionHelper.animateVerticalScroll(
+                homeScroll, targetY, org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS,
+                homeScrollAnimator);
+    }
+
     private void scrollHomeToRow(int rowIdx) {
         if (rowIdx < 0 || rowIdx >= homeRows.size()) return;
-        View more = homeRows.get(rowIdx).moreView;
+        Row row = homeRows.get(rowIdx);
+        View more = row.moreView;
         if (more == null) return;
         more.post(() -> {
-            int y = 0;
-            View v = more;
-            while (v != null && v != homeScroll) {
-                y += v.getTop();
-                android.view.ViewParent parent = v.getParent();
-                v = parent instanceof View ? (View) parent : null;
+            if (isFinishing() || isDestroyed() || homeScroll == null) return;
+            View header = more.getParent() instanceof View ? (View) more.getParent() : more;
+            int bandTop = relativeTopInHomeScroll(header);
+            int bandBottom = bandTop + header.getHeight();
+            if (row.rv != null && row.rv.getHeight() > 0) {
+                int rvBottom = relativeTopInHomeScroll(row.rv) + row.rv.getHeight();
+                if (rvBottom > bandBottom) bandBottom = rvBottom;
             }
-            homeScroll.smoothScrollTo(0, Math.max(0, y - dp(90)));
+            int viewportH = Math.max(0, homeScroll.getHeight()
+                    - homeScroll.getPaddingTop() - homeScroll.getPaddingBottom());
+            int curY = homeScroll.getScrollY();
+            int targetY = org.bili.rust.ui.SwipeNavLogic.tvNavScrollTarget(
+                    curY, viewportH, bandTop, bandBottom, dp(24));
+            if (Math.abs(targetY - curY) >= 2) {
+                scrollHomeToY(targetY);
+            } else if (homeScrollAnimator != null) {
+                homeScrollAnimator.cancel();
+                homeScrollAnimator = null;
+            }
         });
+    }
+
+    private int relativeTopInHomeScroll(View view) {
+        int y = 0;
+        View v = view;
+        while (v != null && v != homeScroll) {
+            y += v.getTop();
+            android.view.ViewParent parent = v.getParent();
+            v = parent instanceof View ? (View) parent : null;
+        }
+        return y;
     }
 
     private static boolean isDescendantOf(View child, View ancestor) {
@@ -1498,7 +1592,7 @@ public final class TvMainActivity extends AppCompatActivity {
                     } else if (key == KeyEvent.KEYCODE_DPAD_UP) {
                         if (contentRow == 0) {
                             heroContainer.requestFocus();
-                            homeScroll.smoothScrollTo(0, 0);
+                            scrollHomeToY(0);
                         } else if (!focusRowItem(contentRow - 1, Math.max(0, lastHomeCol))) {
                             homeRows.get(contentRow - 1).moreView.requestFocus();
                             scrollHomeToRow(contentRow - 1);
@@ -1669,6 +1763,10 @@ public final class TvMainActivity extends AppCompatActivity {
         if (tvTopBarScrollAnimator != null) {
             tvTopBarScrollAnimator.cancel();
             tvTopBarScrollAnimator = null;
+        }
+        if (homeScrollAnimator != null) {
+            homeScrollAnimator.cancel();
+            homeScrollAnimator = null;
         }
         handler.removeCallbacksAndMessages(null);
         if (castReceiver != null) {

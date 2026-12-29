@@ -486,6 +486,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
                 break;
             }
         }
+        transformTarget.animate().cancel();
         transformTarget.setRotation(snapped);
         applyTransform();
         showCenterHud(String.format("画面缩放 %.2fx · %d°", currentScale, Math.round(snapped)));
@@ -493,6 +494,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
 
     private void applyTransform() {
         if (transformTarget != null) {
+            transformTarget.animate().cancel();
             transformTarget.setScaleX(currentScale);
             transformTarget.setScaleY(currentScale);
         }
@@ -502,6 +504,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
 
     private void showCenterHud(String text) {
         handler.removeCallbacks(hideHudRunnable);
+        tvCenterHud.animate().cancel();
         tvCenterHud.setText(text);
         tvCenterHud.setAlpha(1f);
         tvCenterHud.setVisibility(VISIBLE);

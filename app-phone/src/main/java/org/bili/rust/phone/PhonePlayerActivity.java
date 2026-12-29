@@ -111,6 +111,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private int lastStickyCollapsePx = 0;
     private boolean stickyWasPlaying = false;
     private boolean pendingStickyExpand = false;
+    private android.animation.ValueAnimator verticalScrollAnimator;
+    private int lastUpSwipeHintReady = -1;
     /** Last orientation requested from the system, to avoid redundant requests. */
     private int requestedOrientation = Integer.MIN_VALUE;
     private int currentLiveQn = 10000;
@@ -496,6 +498,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             if (rvLiveChat != null) {
                 LinearLayoutManager lm = new LinearLayoutManager(this);
                 lm.setStackFromEnd(true);
+                rvLiveChat.setItemAnimator(null);
                 rvLiveChat.setLayoutManager(lm);
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
@@ -1418,6 +1421,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         int width = getWindow().getDecorView().getWidth();
         switch (ev.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
+                if (belowPlayerContainer != null) belowPlayerContainer.animate().cancel();
+                if (verticalScrollAnimator != null) {
+                    verticalScrollAnimator.cancel();
+                    verticalScrollAnimator = null;
+                }
+                pendingStickyExpand = false;
                 upSwipeDownX = ev.getX();
                 upSwipeDownY = ev.getY();
                 upSwipeStartX = upSwipeDownX;
@@ -1543,9 +1552,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             ((android.view.ViewGroup) getWindow().getDecorView()).addView(upSwipeHint);
         }
         boolean ready = org.bili.rust.ui.SwipeNavLogic.oneWayCommit(dx, 0f, width, true);
-        upSwipeHint.setText(ready ? "松手进入UP主主页" : "继续左滑\n进入UP主主页");
+        int readyFlag = ready ? 1 : 0;
+        if (lastUpSwipeHintReady != readyFlag) {
+            lastUpSwipeHintReady = readyFlag;
+            upSwipeHint.setText(ready ? "松手进入UP主主页" : "继续左滑\n进入UP主主页");
+        }
         upSwipeHint.setAlpha(Math.min(1f, Math.abs(dx) / (width * 0.35f)));
-        upSwipeHint.setVisibility(View.VISIBLE);
+        if (upSwipeHint.getVisibility() != View.VISIBLE) upSwipeHint.setVisibility(View.VISIBLE);
     }
 
     private boolean isTouchInBelowPlayer(android.view.MotionEvent ev) {
@@ -2517,7 +2530,20 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 startReplyPagerIfNeeded();
             }
             if (cardCommentPreviewView != null) {
-                cardCommentPreviewView.postDelayed(() -> layoutExpandedComments(true), 60L);
+                if (belowPlayerContainer != null && belowPlayerContainer.getHeight() > 0) {
+                    layoutExpandedComments(true);
+                } else {
+                    cardCommentPreviewView.getViewTreeObserver().addOnPreDrawListener(
+                            new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override public boolean onPreDraw() {
+                            if (cardCommentPreviewView != null) {
+                                cardCommentPreviewView.getViewTreeObserver().removeOnPreDrawListener(this);
+                            }
+                            layoutExpandedComments(true);
+                            return true;
+                        }
+                    });
+                }
             }
         } else {
             if (replyPager != null && !replyPager.isDone()) replyPager.pause();
@@ -2559,7 +2585,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             androidx.core.widget.NestedScrollView nsv = (androidx.core.widget.NestedScrollView) watchFeedScroll;
             nsv.post(() -> {
                 if (isFinishing() || isDestroyed() || !commentsExpanded) return;
-                nsv.smoothScrollTo(0, Math.max(0, cardCommentPreviewView.getTop()));
+                verticalScrollAnimator = org.bili.rust.ui.MotionHelper.animateVerticalScroll(
+                        nsv, Math.max(0, cardCommentPreviewView.getTop()),
+                        org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS, verticalScrollAnimator);
             });
         }
     }
@@ -2575,12 +2603,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         if (btnSortHot != null) {
             ((com.google.android.material.chip.Chip) btnSortHot).setChecked(isHot);
             btnSortHot.setTextColor(isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
-            btnSortHot.setTypeface(null, isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            btnSortHot.setTypeface(null, android.graphics.Typeface.BOLD);
         }
         if (btnSortNew != null) {
             ((com.google.android.material.chip.Chip) btnSortNew).setChecked(!isHot);
             btnSortNew.setTextColor(!isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
-            btnSortNew.setTypeface(null, !isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            btnSortNew.setTypeface(null, android.graphics.Typeface.BOLD);
         }
     }
 
@@ -2745,7 +2773,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         nsv.getLocationInWindow(s);
         float d = getResources().getDisplayMetrics().density;
         int overflow = (c[1] + commentComposer.getHeight() + (int) (12 * d)) - (s[1] + nsv.getHeight());
-        if (overflow > 0) nsv.smoothScrollBy(0, overflow);
+        if (overflow > 0) {
+            verticalScrollAnimator = org.bili.rust.ui.MotionHelper.animateVerticalScroll(
+                    nsv, nsv.getScrollY() + overflow,
+                    org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS, verticalScrollAnimator);
+        }
     }
 
     private void setupActionBarSwipeHint() {
@@ -2758,10 +2790,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             }
         });
         actionBarScrollListener = () -> {
-            if (scroll.getScrollX() > 8) hint.setVisibility(View.GONE);
+            if (scroll.getScrollX() > 8) {
+                hint.setVisibility(View.INVISIBLE);
+                if (actionBarScrollListener != null && scroll.getViewTreeObserver().isAlive()) {
+                    scroll.getViewTreeObserver().removeOnScrollChangedListener(actionBarScrollListener);
+                }
+            }
         };
         scroll.getViewTreeObserver().addOnScrollChangedListener(actionBarScrollListener);
-        hint.postDelayed(() -> hint.setVisibility(View.GONE), 8000L);
+        hint.postDelayed(() -> hint.setVisibility(View.INVISIBLE), 8000L);
     }
 
     private boolean isPortraitContent() {
@@ -2878,8 +2915,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         && !org.bili.rust.ui.PortraitStickyLogic
                                 .isContentAtTop(currentFeedScrollY())) {
                     pendingStickyExpand = true;
-                    ((androidx.core.widget.NestedScrollView) watchFeedScroll)
-                            .smoothScrollTo(0, 0);
+                    verticalScrollAnimator = org.bili.rust.ui.MotionHelper.animateVerticalScroll(
+                            (androidx.core.widget.NestedScrollView) watchFeedScroll, 0,
+                            org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS, verticalScrollAnimator);
                 } else if (stickyLayout != null) {
                     stickyLayout.animateCollapseTo(0);
                 }

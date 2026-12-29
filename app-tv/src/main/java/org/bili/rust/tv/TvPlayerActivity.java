@@ -445,7 +445,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     st.live = liveRoomId > 0;
                     repo.tvReceiverUpdateStatus(st);
                 }
-                if (miniProgressBar != null && durationMs > 0) {
+                if (scrubKeyCode == 0 && miniProgressBar != null && durationMs > 0) {
                     miniProgressBar.setProgress((int) Math.max(0, Math.min(1000, (posMs * 1000L) / durationMs)));
                 }
             }
@@ -1673,6 +1673,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         }
         scrubKeyCode = 0;
         if (seekOsd != null) seekOsd.setVisibility(View.GONE);
+        if (miniProgressBar != null && (osdBottomChin == null || osdBottomChin.getVisibility() != View.VISIBLE)) {
+            miniProgressBar.animate().cancel();
+            miniProgressBar.setVisibility(View.GONE);
+        }
     }
 
     @Override
@@ -1719,6 +1723,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 + (duration > 0 ? " / " + FormatUtils.formatDuration(duration / 1000L) : ""));
         seekOsd.setVisibility(View.VISIBLE);
         if (miniProgressBar != null && duration > 0) {
+            miniProgressBar.animate().cancel();
+            miniProgressBar.setAlpha(1f);
             miniProgressBar.setVisibility(View.VISIBLE);
             miniProgressBar.setProgress((int) Math.max(0, Math.min(1000,
                     scrubTargetMs * 1000L / duration)));

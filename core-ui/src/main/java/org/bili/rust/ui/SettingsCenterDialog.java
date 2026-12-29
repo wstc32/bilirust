@@ -1,15 +1,9 @@
 package org.bili.rust.ui;
 
-import android.app.Dialog;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,128 +40,6 @@ public final class SettingsCenterDialog {
             UiPrefs prefs, BiliRepository repo, float d, Runnable onAccountChanged, boolean isTv) {
         tvRows = isTv;
         populateGroup(ctx, host, group, prefs, repo, d, onAccountChanged, isTv);
-    }
-
-    private static void show(Context ctx, Runnable onAccountChanged, boolean isTv) {
-        UiPrefs prefs = UiPrefs.get(ctx);
-        BiliRepository repo = BiliRepository.get(ctx);
-        float d = ctx.getResources().getDisplayMetrics().density;
-        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-        boolean wide = (screenW / d) >= 600f;
-
-        Dialog dialog = new Dialog(ctx);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout root = new LinearLayout(ctx);
-        root.setOrientation(LinearLayout.VERTICAL);
-        if (isTv) {
-            android.graphics.drawable.GradientDrawable darkCard = new android.graphics.drawable.GradientDrawable();
-            darkCard.setColor(0xFF202124);
-            darkCard.setCornerRadius(20 * d);
-            darkCard.setStroke((int) Math.max(1, d), 0xFF33363C);
-            root.setBackground(darkCard);
-        } else {
-            root.setBackgroundResource(R.drawable.bg_dialog_card);
-        }
-
-        // Header
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding((int) (18 * d), (int) (14 * d), (int) (14 * d), (int) (12 * d));
-        TextView title = new TextView(ctx);
-        title.setText("设置");
-        title.setTextColor(isTv ? 0xFFFFFFFF : ThemeHelper.textPrimary(ctx));
-        title.setTextSize(17f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView closeBtn = new TextView(ctx);
-        closeBtn.setText("完成");
-        closeBtn.setTextColor(ThemeHelper.ctaText(ctx));
-        closeBtn.setTextSize(12.5f);
-        closeBtn.setTypeface(null, android.graphics.Typeface.BOLD);
-        closeBtn.setBackgroundResource(R.drawable.bg_white_cta);
-        closeBtn.setPadding((int) (16 * d), (int) (7 * d), (int) (16 * d), (int) (7 * d));
-        closeBtn.setFocusable(true);
-        closeBtn.setOnClickListener(v -> dialog.dismiss());
-        header.addView(closeBtn);
-        root.addView(header);
-
-        View div = new View(ctx);
-        div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
-        root.addView(div, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) Math.max(1, d)));
-
-        final int[] activeGroup = {isTv ? 1 : 0};
-        LinearLayout detailHost = new LinearLayout(ctx);
-        detailHost.setOrientation(LinearLayout.VERTICAL);
-        detailHost.setPadding((int) (16 * d), (int) (12 * d), (int) (16 * d), (int) (18 * d));
-
-        ScrollView detailScroll = new ScrollView(ctx);
-        detailScroll.addView(detailHost);
-
-        LinearLayout navContainer = new LinearLayout(ctx);
-        Runnable[] renderRef = new Runnable[1];
-        renderRef[0] = () -> {
-            navContainer.removeAllViews();
-            for (int i = 0; i < GROUPS.length; i++) {
-                if (isTv && i == 0) continue; // TV does not use touchscreen gesture settings
-                final int idx = i;
-                boolean sel = idx == activeGroup[0];
-                com.google.android.material.chip.Chip tab =
-                        M3Chips.chip(ctx, GROUPS[i], sel);
-                tab.setFocusable(true);
-                LinearLayout.LayoutParams lp = wide
-                        ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                        : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                if (wide) lp.bottomMargin = (int) (6 * d);
-                else lp.setMarginEnd((int) (8 * d));
-                tab.setOnClickListener(v -> {
-                    activeGroup[0] = idx;
-                    renderRef[0].run();
-                });
-                navContainer.addView(tab, lp);
-            }
-            populateGroup(ctx, detailHost, activeGroup[0], prefs, repo, d, onAccountChanged, isTv);
-        };
-
-        if (wide) {
-            LinearLayout split = new LinearLayout(ctx);
-            split.setOrientation(LinearLayout.HORIZONTAL);
-            navContainer.setOrientation(LinearLayout.VERTICAL);
-            navContainer.setPadding((int) (12 * d), (int) (12 * d), (int) (12 * d), (int) (12 * d));
-            ScrollView leftScroll = new ScrollView(ctx);
-            leftScroll.addView(navContainer);
-            int navW = Math.min((int) (190 * d), (int) (screenW * 0.28f));
-            split.addView(leftScroll, new LinearLayout.LayoutParams(navW, LinearLayout.LayoutParams.MATCH_PARENT));
-
-            View vDiv = new View(ctx);
-            vDiv.setBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_divider));
-            split.addView(vDiv, new LinearLayout.LayoutParams((int) Math.max(1, d), LinearLayout.LayoutParams.MATCH_PARENT));
-            split.addView(detailScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-            root.addView(split, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        } else {
-            navContainer.setOrientation(LinearLayout.HORIZONTAL);
-            navContainer.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
-            HorizontalScrollView hScroll = new HorizontalScrollView(ctx);
-            hScroll.setHorizontalScrollBarEnabled(false);
-            hScroll.addView(navContainer);
-            root.addView(hScroll);
-            root.addView(detailScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
-
-        renderRef[0].run();
-
-        dialog.setContentView(root);
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int w = wide ? Math.min((int) (740 * d), (int) (screenW * 0.86f)) : (int) (screenW * 0.94f);
-            int h = Math.min((int) (540 * d), (int) (screenH * 0.82f));
-            dialog.getWindow().setLayout(w, h);
-        }
-        MotionHelper.applySheetAnimation(dialog);
-        dialog.show();
     }
 
     private static void populateGroup(

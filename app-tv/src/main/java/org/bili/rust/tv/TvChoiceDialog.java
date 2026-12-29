@@ -74,7 +74,14 @@ public final class TvChoiceDialog {
         titleView.setTypeface(null, android.graphics.Typeface.BOLD);
         root.addView(titleView);
 
-        ScrollView scroll = new ScrollView(ctx);
+        int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.62f);
+        ScrollView scroll = new ScrollView(ctx) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                super.onMeasure(widthMeasureSpec,
+                        View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
+            }
+        };
         scroll.setFocusable(false);
         scroll.setDescendantFocusability(
                 android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
@@ -82,16 +89,9 @@ public final class TvChoiceDialog {
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(0, (int) (10 * d), 0, 0);
         scroll.addView(list);
-        int maxH = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.62f);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        scroll.post(() -> {
-            if (scroll.getHeight() > maxH) {
-                scroll.getLayoutParams().height = maxH;
-                scroll.requestLayout();
-            }
-        });
 
         final TextView[][] rows = new TextView[labels.length][];
         final View[] initialFocus = new View[1];
@@ -176,8 +176,6 @@ public final class TvChoiceDialog {
     private static void applyRowState(TextView row, boolean active) {
         row.setSelected(active);
         row.setTextColor(active ? 0xFFFB7299 : 0xFFE7E9EB);
-        row.setTypeface(null, active
-                ? android.graphics.Typeface.BOLD
-                : android.graphics.Typeface.NORMAL);
+        row.setTypeface(null, android.graphics.Typeface.BOLD);
     }
 }

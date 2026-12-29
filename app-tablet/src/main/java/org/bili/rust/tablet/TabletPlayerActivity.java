@@ -532,6 +532,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             if (rvLiveChat != null) {
                 LinearLayoutManager lm = new LinearLayoutManager(this);
                 lm.setStackFromEnd(true);
+                rvLiveChat.setItemAnimator(null);
                 rvLiveChat.setLayoutManager(lm);
                 rvLiveChat.setAdapter(liveChatAdapter);
             }
@@ -1021,10 +1022,15 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             }
         });
         actionBarScrollListener = () -> {
-            if (scroll.getScrollX() > 8) hint.setVisibility(View.GONE);
+            if (scroll.getScrollX() > 8) {
+                hint.setVisibility(View.INVISIBLE);
+                if (actionBarScrollListener != null && scroll.getViewTreeObserver().isAlive()) {
+                    scroll.getViewTreeObserver().removeOnScrollChangedListener(actionBarScrollListener);
+                }
+            }
         };
         scroll.getViewTreeObserver().addOnScrollChangedListener(actionBarScrollListener);
-        hint.postDelayed(() -> hint.setVisibility(View.GONE), 8000L);
+        hint.postDelayed(() -> hint.setVisibility(View.INVISIBLE), 8000L);
     }
 
     private void showMoreMenu() {
@@ -1407,13 +1413,17 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private int upSwipeClaim = 0; // 0 none, 1 horizontal, 2 released
     private android.view.VelocityTracker upSwipeVelocity;
     private android.widget.TextView upSwipeHint;
+    private int lastUpSwipeHintReady = -1;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         float d = getResources().getDisplayMetrics().density;
-        int width = getWindow().getDecorView().getWidth();
+        int decorW = getWindow().getDecorView().getWidth();
+        int width = (belowPlayerContainer != null && belowPlayerContainer.getWidth() > 0)
+                ? belowPlayerContainer.getWidth() : decorW;
         switch (ev.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN: {
+                if (belowPlayerContainer != null) belowPlayerContainer.animate().cancel();
                 upSwipeDownX = ev.getX();
                 upSwipeDownY = ev.getY();
                 upSwipeStartX = upSwipeDownX;
@@ -1433,7 +1443,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 }
                 if (!belowPlayer || inActionBar || currentOwnerMid <= 0
                         || org.bili.rust.ui.SwipeNavLogic.startsInEdgeZone(
-                                ev.getX(), width, 24f * d)) {
+                                ev.getX(), decorW, 24f * d)) {
                     upSwipeClaim = 2;
                 }
                 if (upSwipeVelocity != null) upSwipeVelocity.recycle();
@@ -1539,9 +1549,13 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             ((android.view.ViewGroup) getWindow().getDecorView()).addView(upSwipeHint);
         }
         boolean ready = org.bili.rust.ui.SwipeNavLogic.oneWayCommit(dx, 0f, width, true);
-        upSwipeHint.setText(ready ? "松手进入UP主主页" : "继续左滑\n进入UP主主页");
+        int readyFlag = ready ? 1 : 0;
+        if (lastUpSwipeHintReady != readyFlag) {
+            lastUpSwipeHintReady = readyFlag;
+            upSwipeHint.setText(ready ? "松手进入UP主主页" : "继续左滑\n进入UP主主页");
+        }
         upSwipeHint.setAlpha(Math.min(1f, Math.abs(dx) / (width * 0.35f)));
-        upSwipeHint.setVisibility(View.VISIBLE);
+        if (upSwipeHint.getVisibility() != View.VISIBLE) upSwipeHint.setVisibility(View.VISIBLE);
     }
 
     private boolean isTouchInBelowPlayer(android.view.MotionEvent ev) {
@@ -2279,12 +2293,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         if (btnSortHot != null) {
             ((com.google.android.material.chip.Chip) btnSortHot).setChecked(isHot);
             btnSortHot.setTextColor(isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
-            btnSortHot.setTypeface(null, isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            btnSortHot.setTypeface(null, android.graphics.Typeface.BOLD);
         }
         if (btnSortNew != null) {
             ((com.google.android.material.chip.Chip) btnSortNew).setChecked(!isHot);
             btnSortNew.setTextColor(!isHot ? ThemeHelper.brandPink(this) : ThemeHelper.textPrimary(this));
-            btnSortNew.setTypeface(null, !isHot ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            btnSortNew.setTypeface(null, android.graphics.Typeface.BOLD);
         }
     }
 

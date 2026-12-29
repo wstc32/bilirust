@@ -159,6 +159,21 @@ public final class TvMineActivity extends AppCompatActivity {
             focusedIdx = menuHost.indexOfChild(curFocus);
         }
 
+        boolean anon = repo.isIncognito();
+        View existingIncog = menuHost.findViewWithTag("incognito");
+        Boolean builtLoggedIn = menuHost.getTag() instanceof Boolean ? (Boolean) menuHost.getTag() : null;
+        if (builtLoggedIn != null && builtLoggedIn == loggedIn && existingIncog instanceof LinearLayout) {
+            LinearLayout incogRow = (LinearLayout) existingIncog;
+            if (incogRow.getChildCount() >= 2
+                    && incogRow.getChildAt(0) instanceof TextView
+                    && incogRow.getChildAt(1) instanceof TextView) {
+                ((TextView) incogRow.getChildAt(0)).setText(anon ? "退出无痕浏览" : "开启无痕浏览");
+                ((TextView) incogRow.getChildAt(1)).setText(anon ? "恢复正常推荐" : "不污染推荐");
+            }
+            return;
+        }
+        menuHost.setTag(loggedIn);
+
         menuHost.removeAllViews();
         View first = null;
         View restoreTarget = null;
@@ -178,10 +193,9 @@ public final class TvMineActivity extends AppCompatActivity {
                     org.bili.rust.ui.RelationListActivity.launch(this, false, TvPlayerActivity.class));
             if ("relations".equals(focusedKey)) restoreTarget = relRow;
         }
-        boolean anon = repo.isIncognito();
         View incogRow = addRow("incognito", anon ? "退出无痕浏览" : "开启无痕浏览",
                 anon ? "恢复正常推荐" : "不污染推荐", v -> {
-                    repo.setIncognito(!anon);
+                    repo.setIncognito(!repo.isIncognito());
                     render();
                 });
         if ("incognito".equals(focusedKey)) restoreTarget = incogRow;

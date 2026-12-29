@@ -224,7 +224,15 @@ public final class BiliRepository {
     }
 
     public void getBangumiSections(int seasonType, Callback<List<BiliModels.BangumiSection>> cb) {
-        runAsync(() -> parseBangumiSections((JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(seasonType))), cb);
+        getBangumiSections(seasonType, 1, cb);
+    }
+
+    public void getBangumiSections(int seasonType, int page,
+                                   Callback<List<BiliModels.BangumiSection>> cb) {
+        final int st = seasonType == 4 ? 4 : 1;
+        final int p = Math.max(1, page);
+        runAsync(() -> parseBangumiSections(
+                (JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(st, p))), cb);
     }
 
     public void getBangumiDetail(long seasonId, long epId, Callback<BiliModels.BangumiDetail> cb) {

@@ -157,9 +157,9 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRegionFeed(
 
 #[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiSections(
-    mut env: JNIEnv, _class: JClass, season_type: jint,
+    mut env: JNIEnv, _class: JClass, season_type: jint, page: jint,
 ) -> jstring {
-    match runtime().block_on(client().get_bangumi_sections(season_type)) {
+    match runtime().block_on(client().get_bangumi_sections(season_type, page)) {
         Ok(sections) => ok_json(&mut env, &sections),
         Err(e) => err_json(&mut env, e),
     }

@@ -37,6 +37,7 @@ public final class StickyCollapseLayout extends FrameLayout
     private OnCollapseChangedListener listener;
     private ValueAnimator snapAnimator;
     private int lastDeltaPx;
+    private boolean flingSnapStarted;
 
     public StickyCollapseLayout(@NonNull Context context) {
         super(context);
@@ -130,6 +131,7 @@ public final class StickyCollapseLayout extends FrameLayout
     public void onNestedScrollAccepted(@NonNull View child, @NonNull View target,
                                        int axes, int type) {
         parentHelper.onNestedScrollAccepted(child, target, axes, type);
+        flingSnapStarted = false;
         cancelSnap();
     }
 
@@ -148,7 +150,11 @@ public final class StickyCollapseLayout extends FrameLayout
     public void onStopNestedScroll(@NonNull View target, int type) {
         parentHelper.onStopNestedScroll(target, type);
         if (type == ViewCompat.TYPE_TOUCH) {
-            snapIfNeeded(contentScrollY(target));
+            boolean skip = flingSnapStarted || (snapAnimator != null && snapAnimator.isRunning());
+            flingSnapStarted = false;
+            if (!skip) {
+                snapIfNeeded(contentScrollY(target));
+            }
         }
     }
 
@@ -187,10 +193,12 @@ public final class StickyCollapseLayout extends FrameLayout
         // downward, jitter). Consume the fling into the collapse instead;
         // once mini (or fully expanded at top) content flings normally.
         if (velocityY > 0 && collapsePx < collapseRangePx) {
+            flingSnapStarted = true;
             animateCollapseTo(collapseRangePx);
             return true;
         }
         if (velocityY < 0 && collapsePx > 0 && contentScrollY(target) <= 1) {
+            flingSnapStarted = true;
             animateCollapseTo(0);
             return true;
         }

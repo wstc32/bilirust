@@ -1101,33 +1101,46 @@ impl BiliClient {
 
     /// Official bangumi page sections from real PGC endpoints.
     /// season_type: 1=番剧 4=国创. Sections degrade independently.
-    pub async fn get_bangumi_sections(&self, season_type: i32) -> Result<Vec<BangumiSection>, NetError> {
+    pub async fn get_bangumi_sections(&self, season_type: i32, page: i32) -> Result<Vec<BangumiSection>, NetError> {
         let st = if season_type == 4 { 4 } else { 1 };
+        let p = page.max(1);
         let mut sections = Vec::new();
-        // 正在热播: PGC rank list
+        // 正在热播: PGC rank list (windowed by page on refresh)
         if let Some(json) = self.pgc_json(&format!(
             "https://api.bilibili.com/pgc/web/rank/list?season_type={}&day=3", st)).await {
-            let items: Vec<BangumiItem> = json["result"]["list"].as_array()
-                .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+            let all: Vec<BangumiItem> = json["result"]["list"].as_array()
+                .map(|a| a.iter().filter_map(parse_bangumi_item).collect())
                 .unwrap_or_default();
+            let items = slice_bangumi_window(&all, p, 12);
             if !items.is_empty() { sections.push(BangumiSection { title: "正在热播".into(), items }); }
         }
-        // Index sections: order 4=评分 3=追番 2=播放 0=更新
+        // Index sections: order 4=评分 3=追番 2=播放 0=更新 (real server-side pagination)
         for (order, title) in [(4, "大家都说好"), (3, "精选片单"), (2, "热播经典"), (0, "近期上线")] {
-            let url = format!("https://api.bilibili.com/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area=-1&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page=1&season_type={}&pagesize=12&type=1", st, order, st);
-            if let Some(json) = self.pgc_json(&url).await {
-                let items: Vec<BangumiItem> = json["data"]["list"].as_array()
+            let url = format!("https://api.bilibili.com/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area=-1&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page={}&season_type={}&pagesize=12&type=1", st, order, p, st);
+            let mut items: Vec<BangumiItem> = match self.pgc_json(&url).await {
+                Some(json) => json["data"]["list"].as_array()
                     .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
-                    .unwrap_or_default();
-                if !items.is_empty() { sections.push(BangumiSection { title: title.into(), items }); }
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            if items.is_empty() && p > 1 {
+                let fallback_url = format!("https://api.bilibili.com/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area=-1&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page=1&season_type={}&pagesize=12&type=1", st, order, st);
+                items = match self.pgc_json(&fallback_url).await {
+                    Some(json) => json["data"]["list"].as_array()
+                        .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
             }
+            if !items.is_empty() { sections.push(BangumiSection { title: title.into(), items }); }
         }
-        // 时间表: timeline latest updates
+        // 时间表: timeline latest updates (windowed by page on refresh)
         if let Some(json) = self.pgc_json(&format!(
             "https://api.bilibili.com/pgc/web/timeline/v2?season_type={}&day_before=6&day_after=6", st)).await {
-            let items: Vec<BangumiItem> = json["result"]["latest"].as_array()
-                .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+            let all: Vec<BangumiItem> = json["result"]["latest"].as_array()
+                .map(|a| a.iter().filter_map(parse_bangumi_item).collect())
                 .unwrap_or_default();
+            let items = slice_bangumi_window(&all, p, 12);
             if !items.is_empty() { sections.push(BangumiSection { title: "更新时间表".into(), items }); }
         }
         if sections.is_empty() {
@@ -4424,6 +4437,20 @@ fn parse_rcmd_card(v: &Value) -> Option<VideoCard> {
 }
 
 
+fn slice_bangumi_window(all: &[BangumiItem], page: i32, page_size: usize) -> Vec<BangumiItem> {
+    if all.is_empty() || page_size == 0 {
+        return Vec::new();
+    }
+    if all.len() <= page_size {
+        return all.to_vec();
+    }
+    let p = page.max(1) as usize;
+    let start = ((p - 1).saturating_mul(page_size)) % all.len();
+    (0..page_size)
+        .map(|i| all[(start + i) % all.len()].clone())
+        .collect()
+}
+
 fn parse_bangumi_item(v: &Value) -> Option<BangumiItem> {
     let title = v["title"].as_str().filter(|s| !s.is_empty())?.to_string();
     let badge_raw = v["badge"].as_str().unwrap_or("");
@@ -6863,6 +6890,49 @@ fn parse_unread_count(json: &Value) -> UnreadCount {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn make_bangumi_items(count: usize) -> Vec<BangumiItem> {
+        (1..=count)
+            .map(|i| BangumiItem {
+                season_id: i as i64,
+                ep_id: 0,
+                title: format!("S{}", i),
+                cover: String::new(),
+                index_show: String::new(),
+                score: String::new(),
+                stat: String::new(),
+                badge: String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn slice_bangumi_window_paginates_wraps_and_handles_edge_cases() {
+        let all = make_bangumi_items(30);
+        let p1 = slice_bangumi_window(&all, 1, 12);
+        let p2 = slice_bangumi_window(&all, 2, 12);
+        let p3 = slice_bangumi_window(&all, 3, 12);
+        let p0 = slice_bangumi_window(&all, 0, 12);
+        let p_neg = slice_bangumi_window(&all, -3, 12);
+
+        assert_eq!(p1.iter().map(|it| it.season_id).collect::<Vec<_>>(), (1..=12).collect::<Vec<_>>());
+        assert_eq!(p2.iter().map(|it| it.season_id).collect::<Vec<_>>(), (13..=24).collect::<Vec<_>>());
+        assert_eq!(
+            p3.iter().map(|it| it.season_id).collect::<Vec<_>>(),
+            vec![25, 26, 27, 28, 29, 30, 1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(p0.iter().map(|it| it.season_id).collect::<Vec<_>>(), (1..=12).collect::<Vec<_>>());
+        assert_eq!(p_neg.iter().map(|it| it.season_id).collect::<Vec<_>>(), (1..=12).collect::<Vec<_>>());
+
+        let small = make_bangumi_items(5);
+        let small_p1 = slice_bangumi_window(&small, 1, 12);
+        let small_p2 = slice_bangumi_window(&small, 2, 12);
+        assert_eq!(small_p1.iter().map(|it| it.season_id).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
+        assert_eq!(small_p2.iter().map(|it| it.season_id).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
+
+        assert!(slice_bangumi_window(&[], 1, 12).is_empty());
+        assert!(slice_bangumi_window(&all, 1, 0).is_empty());
+    }
 
     #[test]
     fn check_api_code_rejects_missing_or_non_integer_code() {

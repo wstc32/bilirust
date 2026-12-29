@@ -29,6 +29,8 @@ import java.util.Set;
  * Paid SC/gift events are dropped in Rust and never reach here.
  */
 public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.Holder> {
+    private static final int TYPE_DANMU = 0;
+    private static final int TYPE_SYSTEM = 1;
     private static final int MAX_MESSAGES = 200;
     private static final int MAX_SEEN_KEYS = 1000;
     private static final int[] NAME_COLORS = {
@@ -109,15 +111,38 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
         notifyDataSetChanged();
     }
 
+    @Override
+    public int getItemViewType(int position) {
+        BiliModels.LiveDanmakuMsg m = items.get(position);
+        return (m.kind != null && !"danmu".equals(m.kind)) ? TYPE_SYSTEM : TYPE_DANMU;
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        FrameLayout wrap = new FrameLayout(parent.getContext());
+        android.content.Context ctx = parent.getContext();
+        float d = ctx.getResources().getDisplayMetrics().density;
+        FrameLayout wrap = new FrameLayout(ctx);
         wrap.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView tv = new TextView(parent.getContext());
-        tv.setTextSize(13f);
+        TextView tv = new TextView(ctx);
         tv.setLineSpacing(0f, 1.25f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (viewType == TYPE_SYSTEM) {
+            tv.setTextSize(11.5f);
+            tv.setPadding((int) (12 * d), (int) (3 * d), (int) (12 * d), (int) (3 * d));
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+        } else {
+            tv.setTextSize(13f);
+            tv.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
+            lp.gravity = Gravity.START;
+            lp.setMarginStart((int) (10 * d));
+            lp.setMarginEnd((int) (40 * d));
+            lp.topMargin = (int) (3 * d);
+            lp.bottomMargin = (int) (3 * d);
+        }
+        tv.setLayoutParams(lp);
         wrap.addView(tv);
         return new Holder(wrap, tv);
     }
@@ -127,35 +152,20 @@ public final class LiveChatAdapter extends RecyclerView.Adapter<LiveChatAdapter.
         BiliModels.LiveDanmakuMsg m = items.get(position);
         android.content.Context ctx = h.tv.getContext();
         float d = ctx.getResources().getDisplayMetrics().density;
-        boolean system = m.kind != null && !"danmu".equals(m.kind);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (system) {
+        if (getItemViewType(position) == TYPE_SYSTEM) {
             String verb = "enter".equals(m.kind) ? "进入直播间"
                     : "follow".equals(m.kind) ? "关注了主播" : "分享了直播间";
             h.tv.setText((m.uname != null ? m.uname : "观众") + " " + verb);
             h.tv.setTextColor(overlayMode ? 0xCCFFFFFF : ThemeHelper.textSecondary(ctx));
-            h.tv.setTextSize(11.5f);
             h.tv.setBackground(null);
-            h.tv.setPadding((int) (12 * d), (int) (3 * d), (int) (12 * d), (int) (3 * d));
-            lp.gravity = Gravity.CENTER_HORIZONTAL;
-            h.tv.setLayoutParams(lp);
             return;
         }
-        h.tv.setTextSize(13f);
         GradientDrawable bubble = new GradientDrawable();
         bubble.setShape(GradientDrawable.RECTANGLE);
         bubble.setCornerRadius(14 * d);
         bubble.setColor(overlayMode ? 0x4D000000
                 : androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_surface_2));
         h.tv.setBackground(bubble);
-        h.tv.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
-        lp.gravity = Gravity.START;
-        lp.setMarginStart((int) (10 * d));
-        lp.setMarginEnd((int) (40 * d));
-        lp.topMargin = (int) (3 * d);
-        lp.bottomMargin = (int) (3 * d);
-        h.tv.setLayoutParams(lp);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         if (m.userLevel > 0) {

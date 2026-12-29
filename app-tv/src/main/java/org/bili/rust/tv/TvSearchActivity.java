@@ -178,6 +178,7 @@ public final class TvSearchActivity extends AppCompatActivity {
                 / Math.max(1f, getResources().getDisplayMetrics().density);
         int span = Math.max(2, Math.min(4, Math.round((widthDp - 470f) / 270f)));
         rv.setLayoutManager(new GridLayoutManager(this, span));
+        rv.setItemAnimator(null);
         rv.setFocusable(false);
         adapter = new VideoCardAdapter(card -> {
             Intent i = new Intent(this, TvPlayerActivity.class);

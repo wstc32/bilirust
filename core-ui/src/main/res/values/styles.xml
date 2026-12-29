@@ -105,6 +105,10 @@
         <item name="android:windowEnterAnimation">@anim/sheet_slide_up</item>
         <item name="android:windowExitAnimation">@anim/sheet_slide_down</item>
     </style>
+    <style name="BiliRightDrawerAnimation">
+        <item name="android:windowEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:windowExitAnimation">@anim/slide_out_right</item>
+    </style>
     <style name="BiliActivityAnimation" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
         <item name="android:activityOpenExitAnimation">@anim/slide_out_left</item>

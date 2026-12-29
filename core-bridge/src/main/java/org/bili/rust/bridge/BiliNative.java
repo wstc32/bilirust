@@ -18,7 +18,7 @@ public final class BiliNative {
     public static native String nativeGetHomeFeed(int freshIdx, int pageSize);
     public static native String nativeGetPopular(int pn, int ps);
     public static native String nativeGetRegionFeed(int rid, int pn, int ps);
-    public static native String nativeGetBangumiSections(int seasonType);
+    public static native String nativeGetBangumiSections(int seasonType, int page);
     public static native String nativeResolveBangumiEp(long epId);
     public static native String nativeGetBangumiDetail(long seasonId, long epId);
     public static native String nativeSearchSuggest(String term);

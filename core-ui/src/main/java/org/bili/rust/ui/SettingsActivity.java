@@ -1110,7 +1110,7 @@ public final class SettingsActivity extends AppCompatActivity {
                 boolean sel = idx == activeGroup[0];
                 item.setSelected(sel);
                 item.setTextColor(sel ? 0xFFFF9EBB : 0xFFE7E9EB);
-                item.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+                item.setTypeface(null, Typeface.BOLD);
             }
             SettingsCenterDialog.populateGroupInto(this, detailCard, activeGroup[0], prefs, repo, d, notifyChanged, true);
         };

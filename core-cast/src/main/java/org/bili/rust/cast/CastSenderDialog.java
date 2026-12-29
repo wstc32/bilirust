@@ -539,6 +539,9 @@ public final class CastSenderDialog {
         final boolean[] live = {false};
         final boolean[] seeking = {false};
         final boolean[] volumeDragging = {false};
+        final long[] seekCommitUntilMs = {0};
+        final long[] volumeCommitUntilMs = {0};
+        final int[] lastDanmakuState = {-1};
         final long[] durationMs = {0};
         final float[] speed = {1.0f};
         final int[] qn = {80};
@@ -656,6 +659,7 @@ public final class CastSenderDialog {
             @Override public void onStartTrackingTouch(Slider slider) { seeking[0] = true; }
             @Override public void onStopTrackingTouch(Slider slider) {
                 seeking[0] = false;
+                seekCommitUntilMs[0] = android.os.SystemClock.uptimeMillis() + 1500L;
                 if (live[0] || durationMs[0] <= 0) return;
                 BiliModels.CastCommand c = new BiliModels.CastCommand();
                 c.cmd = "seek";
@@ -670,6 +674,7 @@ public final class CastSenderDialog {
             @Override public void onStartTrackingTouch(Slider slider) { volumeDragging[0] = true; }
             @Override public void onStopTrackingTouch(Slider slider) {
                 volumeDragging[0] = false;
+                volumeCommitUntilMs[0] = android.os.SystemClock.uptimeMillis() + 1500L;
                 BiliModels.CastCommand c = new BiliModels.CastCommand();
                 c.cmd = "volume";
                 c.volume = (int) slider.getValue();
@@ -700,12 +705,17 @@ public final class CastSenderDialog {
                         tvStatus.setText(String.format(Locale.CHINA, "%s · %s · %s%s",
                                 state, dm, qualityLabel(st.qn, st.live),
                                 st.live ? "" : " · " + formatSpeed(speed[0])));
-                        btnDanmaku.setTextColor(st.danmakuEnabled ? PINK : TEXT_DIM);
-                        btnDanmaku.setBackground(rounded(st.danmakuEnabled ? 0xFF3A2530 : CARD, 999, ctx));
+                        int dmFlag = st.danmakuEnabled ? 1 : 0;
+                        if (lastDanmakuState[0] != dmFlag) {
+                            lastDanmakuState[0] = dmFlag;
+                            btnDanmaku.setTextColor(st.danmakuEnabled ? PINK : TEXT_DIM);
+                            btnDanmaku.setBackground(rounded(st.danmakuEnabled ? 0xFF3A2530 : CARD, 999, ctx));
+                        }
                         btnSpeed.setText("倍速 " + formatSpeed(speed[0]));
                         btnQuality.setText(qualityLabel(st.qn, st.live));
+                        long nowUptime = android.os.SystemClock.uptimeMillis();
                         seekBar.setEnabled(!st.live && st.durationMs > 0);
-                        if (!seeking[0] && st.durationMs > 0) {
+                        if (!seeking[0] && nowUptime >= seekCommitUntilMs[0] && st.durationMs > 0) {
                             seekBar.setValue((float) Math.max(0, Math.min(1000,
                                     st.posMs * 1000L / st.durationMs)));
                             tvPos.setText(formatMs(st.posMs));
@@ -713,7 +723,7 @@ public final class CastSenderDialog {
                         tvDur.setText(st.live ? "直播" : formatMs(st.durationMs));
                         if (st.volume >= 0) {
                             volumeBar.setEnabled(true);
-                            if (!volumeDragging[0]) {
+                            if (!volumeDragging[0] && nowUptime >= volumeCommitUntilMs[0]) {
                                 volumeBar.setValue(Math.min(100, st.volume));
                                 tvVolume.setText("音量 " + st.volume + "%");
                             }

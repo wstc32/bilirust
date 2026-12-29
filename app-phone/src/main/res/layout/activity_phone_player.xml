@@ -232,12 +232,14 @@
                         <TextView
                             style="@style/Bili.ActionPill"
                             android:id="@+id/btn_like"
+                            android:minWidth="88dp"
                             android:drawableStart="@drawable/ic_action_like"
                             android:text="点赞" />
 
                         <TextView
                             style="@style/Bili.ActionPill"
                             android:id="@+id/btn_coin"
+                            android:minWidth="88dp"
                             android:layout_marginStart="8dp"
                             android:drawableStart="@drawable/ic_action_coin"
                             android:text="投币" />
@@ -245,6 +247,7 @@
                         <TextView
                             style="@style/Bili.ActionPill"
                             android:id="@+id/btn_fav"
+                            android:minWidth="88dp"
                             android:layout_marginStart="8dp"
                             android:drawableStart="@drawable/ic_action_fav"
                             android:text="收藏" />
@@ -267,6 +270,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
+                            android:minWidth="88dp"
                             android:minHeight="40dp"
                             android:background="@drawable/bg_ghost_pill_active"
                             android:drawableStart="@drawable/ic_action_danmaku"
@@ -302,6 +306,7 @@
                         <TextView
                             style="@style/Bili.ActionPill"
                             android:id="@+id/btn_bg_audio"
+                            android:minWidth="104dp"
                             android:layout_marginStart="8dp"
                             android:drawableStart="@drawable/ic_action_audio"
                             android:text="听视频" />
@@ -422,6 +427,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/btn_sort_hot"
                             android:checkable="true"
+                            app:checkedIconVisible="false"
                             android:layout_width="wrap_content"
                             android:layout_height="44dp"
                             android:minHeight="44dp"
@@ -436,16 +442,17 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/btn_sort_new"
                             android:checkable="true"
+                            app:checkedIconVisible="false"
                             android:layout_width="wrap_content"
                             android:layout_height="44dp"
                             android:minHeight="44dp"
-                            android:layout_marginStart="8dp"
                                                         android:gravity="center"
                             android:paddingStart="18dp"
                             android:paddingEnd="18dp"
                             android:text="最新"
                             android:textColor="@color/cinema_text_primary"
-                            android:textSize="15sp" />
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <androidx.recyclerview.widget.RecyclerView
