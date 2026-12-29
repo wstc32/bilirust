@@ -229,6 +229,56 @@ public final class MotionHelper {
         fadeIn(view);
     }
 
+    /**
+     * Single cancellable horizontal scroll animator with subpixel float precision:
+     * pairs integer scrollTo(int, 0) with -frac translationX on child 0 to eliminate
+     * +/-1px stepping during scroll.
+     */
+    public static android.animation.ValueAnimator animateHorizontalScroll(
+            android.widget.HorizontalScrollView hsv,
+            float targetScrollX,
+            long durationMs,
+            android.animation.ValueAnimator existing) {
+        if (existing != null) existing.cancel();
+        if (hsv == null) return null;
+        final View child = hsv.getChildCount() > 0 ? hsv.getChildAt(0) : null;
+        int contentW = child != null ? child.getWidth() : 0;
+        int viewportW = hsv.getWidth() - hsv.getPaddingLeft() - hsv.getPaddingRight();
+        float maxScroll = Math.max(0f, contentW - Math.max(0, viewportW));
+        final float clampedTarget = Math.max(0f, Math.min(maxScroll, targetScrollX));
+        final float startExact = Math.max(0f, Math.min(maxScroll,
+                hsv.getScrollX() - (child != null ? child.getTranslationX() : 0f)));
+        if (!enabled(hsv.getContext()) || Math.abs(clampedTarget - startExact) < 0.5f) {
+            hsv.scrollTo(Math.round(clampedTarget), 0);
+            if (child != null) child.setTranslationX(0f);
+            return null;
+        }
+        final android.animation.ValueAnimator anim =
+                android.animation.ValueAnimator.ofFloat(startExact, clampedTarget);
+        anim.setDuration(Math.max(0L, durationMs));
+        anim.setInterpolator(EMPHASIZED_DECELERATE);
+        final boolean[] cancelled = {false};
+        anim.addUpdateListener(va -> {
+            float val = (float) va.getAnimatedValue();
+            int intPart = SwipeNavLogic.splitScrollInt(val);
+            float fracPart = SwipeNavLogic.splitScrollFrac(val);
+            hsv.scrollTo(intPart, 0);
+            if (child != null) child.setTranslationX(-fracPart);
+        });
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled[0] = true;
+            }
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (cancelled[0]) return;
+                hsv.scrollTo(Math.round(clampedTarget), 0);
+                if (child != null) child.setTranslationX(0f);
+            }
+        });
+        anim.start();
+        return anim;
+    }
+
     /** Bounded ripple foreground for programmatic buttons whose background is a
      *  custom drawable (keeps the shape, adds press feedback without overflowing). */
     public static void addRipple(View view) {

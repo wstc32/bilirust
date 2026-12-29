@@ -102,10 +102,92 @@ public final class SwipeNavLogic {
      * clamped cleanly to [0, maxScroll].
      */
     public static int tabStripTargetScrollX(int tabLeft, int tabWidth, int stripWidth, int contentWidth) {
-        int maxScroll = Math.max(0, contentWidth - stripWidth);
-        if (maxScroll == 0) return 0;
-        int target = tabLeft + (tabWidth - stripWidth) / 2;
-        return Math.max(0, Math.min(maxScroll, target));
+        return Math.round(tabStripExactScrollX(tabLeft, tabWidth, stripWidth, contentWidth));
+    }
+
+    /**
+     * Exact float horizontal scrollX that centers a tab inside a scrollable strip,
+     * clamped cleanly to [0, maxScroll].
+     */
+    public static float tabStripExactScrollX(float tabLeft, float tabWidth,
+                                             float stripWidth, float contentWidth) {
+        float maxScroll = Math.max(0f, contentWidth - stripWidth);
+        if (maxScroll == 0f) return 0f;
+        float target = tabLeft + (tabWidth - stripWidth) * 0.5f;
+        return Math.max(0f, Math.min(maxScroll, target));
+    }
+
+    /**
+     * Exact float horizontal scrollX interpolated across fractional tab position
+     * from a single continuous clock/value with zero integer rounding.
+     */
+    public static float interpolateStripScrollX(float pos, int[] tabLefts, int[] tabWidths,
+                                                int stripWidth, int contentWidth) {
+        int count = Math.min(tabLefts != null ? tabLefts.length : 0,
+                tabWidths != null ? tabWidths.length : 0);
+        if (count == 0 || stripWidth <= 0) return 0f;
+        float clamped = Math.max(0f, Math.min(count - 1f, pos));
+        int base = (int) Math.floor(clamped);
+        float frac = clamped - base;
+        float start = tabStripExactScrollX(tabLefts[base], tabWidths[base], stripWidth, contentWidth);
+        if (base + 1 < count && frac > 0f) {
+            float end = tabStripExactScrollX(
+                    tabLefts[base + 1], tabWidths[base + 1], stripWidth, contentWidth);
+            return start + (end - start) * frac;
+        }
+        return start;
+    }
+
+    /**
+     * Exact float indicator [left, width] in strip-content coordinates interpolated
+     * linearly between adjacent tabs. Writes outLeftWidth[0] = left, outLeftWidth[1] = width.
+     */
+    public static void interpolateIndicatorBounds(float pos, int[] tabLefts, int[] tabWidths,
+                                                  float widthRatio, float minWidth, float maxWidth,
+                                                  float[] outLeftWidth) {
+        if (outLeftWidth == null || outLeftWidth.length < 2) return;
+        int count = Math.min(tabLefts != null ? tabLefts.length : 0,
+                tabWidths != null ? tabWidths.length : 0);
+        if (count == 0) {
+            outLeftWidth[0] = 0f;
+            outLeftWidth[1] = 0f;
+            return;
+        }
+        float clamped = Math.max(0f, Math.min(count - 1f, pos));
+        int base = (int) Math.floor(clamped);
+        float frac = clamped - base;
+        float startW = Math.max(minWidth, Math.min(maxWidth, tabWidths[base] * widthRatio));
+        float startL = tabLefts[base] + (tabWidths[base] - startW) * 0.5f;
+        if (base + 1 < count && frac > 0f) {
+            float endW = Math.max(minWidth, Math.min(maxWidth, tabWidths[base + 1] * widthRatio));
+            float endL = tabLefts[base + 1] + (tabWidths[base + 1] - endW) * 0.5f;
+            outLeftWidth[0] = startL + (endL - startL) * frac;
+            outLeftWidth[1] = startW + (endW - startW) * frac;
+        } else {
+            outLeftWidth[0] = startL;
+            outLeftWidth[1] = startW;
+        }
+    }
+
+    /** Integer portion for scrollTo(int, 0) paired with splitScrollFrac translationX. */
+    public static int splitScrollInt(float exactScrollX) {
+        return Math.max(0, (int) Math.floor(Math.max(0f, exactScrollX)));
+    }
+
+    /** Subpixel remainder in [0, 1) to apply as -frac child translationX. */
+    public static float splitScrollFrac(float exactScrollX) {
+        float clamped = Math.max(0f, exactScrollX);
+        return clamped - splitScrollInt(clamped);
+    }
+
+    /** TranslationX for the outgoing/current feed derived from unified pagePos. */
+    public static float feedTranslationXForPosition(float pagePos, int startIdx, float pageWidth) {
+        return (startIdx - pagePos) * pageWidth;
+    }
+
+    /** TranslationX for the incoming/neighbor preview derived from unified pagePos. */
+    public static float previewTranslationXForPosition(float pagePos, int neighborIdx, float pageWidth) {
+        return (neighborIdx - pagePos) * pageWidth;
     }
 
     /**

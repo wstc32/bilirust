@@ -520,9 +520,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
             View v = findViewById(id);
             if (v == null) continue;
             android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
-            lp.width = touch;
-            lp.height = touch;
-            v.setLayoutParams(lp);
+            if (lp.width != touch || lp.height != touch) {
+                lp.width = touch;
+                lp.height = touch;
+                v.setLayoutParams(lp);
+            }
         }
         android.widget.TextView hint = findViewById(R.id.tv_search_hint);
         if (hint != null) hint.setTextSize(13.5f * scale);
@@ -640,6 +642,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
         super.onConfigurationChanged(newConfig);
         updateDrawerWidth(findViewById(R.id.drawer_panel));
         applyResponsiveFeedLayout(cachedVideos);
+        if (homeTabLayout != null && !homeTabs.isEmpty()) {
+            homeTabLayout.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    syncHomeTabStripForPosition(currentHomeTabIndex());
+                }
+            });
+        }
     }
 
     private void autoRefreshProfile() {
@@ -835,6 +844,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
     private final java.util.List<HomeTab> homeTabs = new java.util.ArrayList<>();
     private com.google.android.material.tabs.TabLayout homeTabLayout;
+    private View homeTabIndicator;
+    private float homeTabVisualPos = -1f;
+    private android.animation.ValueAnimator homeTabClickAnimator;
+    private final float[] homeIndBoundsScratch = new float[2];
+    private boolean syncingHomeTabStrip = false;
     private boolean suppressHomeTabCallback = false;
     private final java.util.Map<String, java.util.List<BiliModels.VideoCard>> homeTabCache = new java.util.HashMap<>();
     private java.util.List<BiliModels.LiveRoomCard> liveTabCache;
@@ -865,6 +879,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
             homeSwipeAnimator.cancel();
             homeSwipeAnimator = null;
         }
+        if (homeTabClickAnimator != null) {
+            homeTabClickAnimator.cancel();
+            homeTabClickAnimator = null;
+        }
         if (swipeRefresh != null) swipeRefresh.animate().cancel();
         if (homePreviewRv != null) homePreviewRv.animate().cancel();
     }
@@ -884,13 +902,26 @@ public final class PhoneMainActivity extends AppCompatActivity {
         float density = getResources().getDisplayMetrics().density;
         boolean isDynamic = currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist;
         if (isDynamic) {
-            rvVideos.setPadding(0, 0, 0, 0);
+            if (rvVideos.getPaddingLeft() != 0 || rvVideos.getPaddingTop() != 0
+                    || rvVideos.getPaddingRight() != 0 || rvVideos.getPaddingBottom() != 0) {
+                rvVideos.setPadding(0, 0, 0, 0);
+            }
             if (swipeRefresh != null) {
                 swipeRefresh.setProgressViewOffset(false, safeInsetTop, safeInsetTop + Math.round(48 * density));
             }
         } else {
             int gridPad = Math.round(5 * density);
-            rvVideos.setPadding(gridPad + safeInsetLeft, gridPad, gridPad + safeInsetRight, gridPad);
+            int padL = gridPad + safeInsetLeft;
+            int padR = gridPad + safeInsetRight;
+            if (rvVideos.getPaddingLeft() != padL || rvVideos.getPaddingTop() != gridPad
+                    || rvVideos.getPaddingRight() != padR || rvVideos.getPaddingBottom() != gridPad) {
+                rvVideos.setPadding(padL, gridPad, padR, gridPad);
+            }
+            if (homePreviewRv != null
+                    && (homePreviewRv.getPaddingLeft() != padL || homePreviewRv.getPaddingTop() != gridPad
+                    || homePreviewRv.getPaddingRight() != padR || homePreviewRv.getPaddingBottom() != gridPad)) {
+                homePreviewRv.setPadding(padL, gridPad, padR, gridPad);
+            }
             if (swipeRefresh != null) {
                 swipeRefresh.setProgressViewOffset(false, 0, Math.round(48 * density));
             }
@@ -961,12 +992,27 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
                     new int[]{effectiveBg, effectiveBg & 0x00FFFFFF});
             fadeStart.setBackground(fadeS);
-            if (homeTabLayout != null) {
+        }
+        if (homeTabIndicator != null) {
+            float d = getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable indBg = new android.graphics.drawable.GradientDrawable();
+            indBg.setColor(tabSel);
+            indBg.setCornerRadius(1.5f * d);
+            homeTabIndicator.setBackground(indBg);
+        }
+        if (homeTabLayout != null) {
+            if (fadeStart != null) {
                 fadeStart.setVisibility(homeTabLayout.getScrollX() > 0 ? View.VISIBLE : View.GONE);
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    homeTabLayout.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) ->
-                            fadeStart.setVisibility(scrollX > 0 ? View.VISIBLE : View.GONE));
-                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                homeTabLayout.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                    if (fadeStart != null) {
+                        fadeStart.setVisibility(scrollX > 0 ? View.VISIBLE : View.GONE);
+                    }
+                    if (!syncingHomeTabStrip && homeTabVisualPos >= 0f) {
+                        updateHomeTabIndicatorForCurrentScroll(homeTabVisualPos);
+                    }
+                });
             }
         }
         View fadeEnd = findViewById(R.id.home_tabs_fade_end);
@@ -1037,6 +1083,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void setupChips() {
         homeTabLayout = findViewById(R.id.home_tabs);
+        homeTabIndicator = findViewById(R.id.home_tab_indicator);
         if (homeTabLayout != null) {
             homeTabLayout.addOnTabSelectedListener(
                     new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
@@ -1091,12 +1138,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void applyHomeTab(HomeTab t, boolean fromSwipe) {
         cancelHomeSwipeAnimations();
         restoreSwipeRefreshAfterHomeSwipe();
-        if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
+        if (!fromSwipe) {
+            if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
+            hideHomePreview();
+        }
         if (rvVideos != null) {
             rvVideos.animate().cancel();
             rvVideos.setAlpha(1f);
         }
-        hideHomePreview();
+        boolean wasAlreadyHome = currentTab == R.id.nav_home && !viewingSearch && !viewingMineSublist;
         viewingSearch = false;
         homeFilter = t.filter;
         selectedRegionRid = t.rid;
@@ -1104,13 +1154,21 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (fromSwipe) styleChipsImmediate();
         else styleChips();
         applyResponsiveFeedLayout(cachedVideos);
-        updateTabVisibility();
+        if (!(fromSwipe && wasAlreadyHome)) {
+            updateTabVisibility();
+        } else {
+            updateColumnTipUi();
+        }
         if (isBangumiTab(t)) {
             if (fromSwipe && bangumiSubTab == 0 && bangumiSectionsCache != null && !bangumiSectionsCache.isEmpty()) {
                 ensureBangumiAdapterAttached();
                 bangumiAdapter.setSections(bangumiSectionsCache);
                 rvVideos.scrollToPosition(0);
-                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                if (swipeRefresh != null) {
+                    swipeRefresh.setRefreshing(false);
+                    swipeRefresh.setTranslationX(0f);
+                }
+                hideHomePreview();
                 feedRequestGen++;
                 preloadAdjacentHomeTabs();
                 return;
@@ -1120,7 +1178,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 rvVideos.setAdapter(liveAdapter);
                 liveAdapter.setItems(liveTabCache);
                 rvVideos.scrollToPosition(0);
-                if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                if (swipeRefresh != null) {
+                    swipeRefresh.setRefreshing(false);
+                    swipeRefresh.setTranslationX(0f);
+                }
+                hideHomePreview();
                 feedRequestGen++;
                 preloadAdjacentHomeTabs();
                 return;
@@ -1133,12 +1195,20 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 videoAdapter.setItems(hit);
                 if (fromSwipe) {
                     rvVideos.scrollToPosition(0);
-                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    if (swipeRefresh != null) {
+                        swipeRefresh.setRefreshing(false);
+                        swipeRefresh.setTranslationX(0f);
+                    }
+                    hideHomePreview();
                     feedRequestGen++;
                     preloadAdjacentHomeTabs();
                     return;
                 }
             }
+        }
+        if (fromSwipe) {
+            if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
+            hideHomePreview();
         }
         reloadCurrentTab(!fromSwipe);
     }
@@ -1311,25 +1381,97 @@ public final class PhoneMainActivity extends AppCompatActivity {
         styleChips();
     }
 
+    /** Keep TabLayout tab view selected states aligned without triggering animateToTab(). */
+    private void syncHomeTabSelectedViews(int idx) {
+        if (homeTabLayout == null || homeTabs.isEmpty()) return;
+        int tabCount = homeTabLayout.getTabCount();
+        for (int i = 0; i < tabCount; i++) {
+            com.google.android.material.tabs.TabLayout.Tab t = homeTabLayout.getTabAt(i);
+            if (t != null && t.view != null) {
+                t.view.setSelected(i == idx);
+            }
+        }
+        com.google.android.material.tabs.TabLayout.Tab target = homeTabLayout.getTabAt(idx);
+        if (target != null && homeTabLayout.getSelectedTabPosition() != idx) {
+            suppressHomeTabCallback = true;
+            homeTabLayout.selectTab(target, false);
+            suppressHomeTabCallback = false;
+        }
+    }
+
     /** Sync TabLayout selection/indicator to homeFilter without reloading. */
     private void styleChips() {
         if (homeTabLayout == null || homeTabs.isEmpty()) return;
-        int idx = currentHomeTabIndex();
-        com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(idx);
-        if (tab == null) return;
-        suppressHomeTabCallback = true;
-        tab.select();
-        suppressHomeTabCallback = false;
+        final int idx = currentHomeTabIndex();
+        syncHomeTabSelectedViews(idx);
+        if (homeTabClickAnimator != null) {
+            homeTabClickAnimator.cancel();
+            homeTabClickAnimator = null;
+        }
+        if (homeTabVisualPos >= 0f && Math.abs(homeTabVisualPos - idx) > 0.01f
+                && org.bili.rust.ui.MotionHelper.enabled(this)
+                && homeTabLayout.getWidth() > 0) {
+            final float startPos = homeTabVisualPos;
+            final android.animation.ValueAnimator anim =
+                    android.animation.ValueAnimator.ofFloat(startPos, idx);
+            anim.setDuration(org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS);
+            anim.setInterpolator(org.bili.rust.ui.MotionHelper.EMPHASIZED_DECELERATE);
+            anim.addUpdateListener(va -> {
+                if (isFinishing() || isDestroyed()) return;
+                syncHomeTabStripForPosition((float) va.getAnimatedValue());
+            });
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator animation) {
+                    if (homeTabClickAnimator == anim) homeTabClickAnimator = null;
+                }
+            });
+            homeTabClickAnimator = anim;
+            anim.start();
+        } else if (homeTabLayout.getWidth() > 0) {
+            syncHomeTabStripForPosition(idx);
+        } else {
+            homeTabLayout.post(() -> {
+                if (!isFinishing() && !isDestroyed() && homeTabVisualPos < 0f) {
+                    syncHomeTabStripForPosition(currentHomeTabIndex());
+                } else if (!isFinishing() && !isDestroyed()) {
+                    syncHomeTabStripForPosition(idx);
+                }
+            });
+        }
     }
 
-    /** Sync TabLayout indicator and scroll strip to a fractional tab position 1:1. */
+    private void updateHomeTabIndicatorForCurrentScroll(float pos) {
+        if (homeTabLayout == null || homeTabIndicator == null || homeTabs.isEmpty()) return;
+        if (homeTabLayout.getChildCount() == 0) return;
+        View strip = homeTabLayout.getChildAt(0);
+        if (!(strip instanceof ViewGroup)) return;
+        ViewGroup stripGroup = (ViewGroup) strip;
+        int count = stripGroup.getChildCount();
+        if (count == 0) return;
+        int[] lefts = new int[count];
+        int[] widths = new int[count];
+        for (int i = 0; i < count; i++) {
+            View child = stripGroup.getChildAt(i);
+            lefts[i] = child.getLeft();
+            widths[i] = child.getWidth();
+        }
+        if (widths[0] <= 0) return;
+        float d = getResources().getDisplayMetrics().density;
+        org.bili.rust.ui.SwipeNavLogic.interpolateIndicatorBounds(
+                pos, lefts, widths, 0.55f, 18f * d, 28f * d, homeIndBoundsScratch);
+        float exactScroll = homeTabLayout.getScrollX() - stripGroup.getTranslationX();
+        homeTabIndicator.setVisibility(View.VISIBLE);
+        homeTabIndicator.setPivotX(0f);
+        float baseW = homeTabIndicator.getWidth() > 0
+                ? homeTabIndicator.getWidth()
+                : Math.max(1f, 24f * d);
+        homeTabIndicator.setScaleX(homeIndBoundsScratch[1] / baseW);
+        homeTabIndicator.setTranslationX(homeIndBoundsScratch[0] - exactScroll);
+    }
+
+    /** Sync TabLayout strip scroll and custom indicator strictly from a single float position. */
     private void syncHomeTabStripForPosition(float pos) {
         if (homeTabLayout == null || homeTabs.isEmpty()) return;
-        float maxPos = Math.max(0f, homeTabs.size() - 1f);
-        float clamped = Math.max(0f, Math.min(maxPos, pos));
-        int base = (int) Math.floor(clamped);
-        float frac = clamped - base;
-        homeTabLayout.setScrollPosition(base, frac, false);
         int stripW = homeTabLayout.getWidth();
         if (stripW <= 0 || homeTabLayout.getChildCount() == 0) return;
         View strip = homeTabLayout.getChildAt(0);
@@ -1337,34 +1479,55 @@ public final class PhoneMainActivity extends AppCompatActivity {
         ViewGroup stripGroup = (ViewGroup) strip;
         int contentW = stripGroup.getWidth();
         int count = stripGroup.getChildCount();
-        if (base < 0 || base >= count) return;
-        View curTab = stripGroup.getChildAt(base);
-        int startScroll = org.bili.rust.ui.SwipeNavLogic.tabStripTargetScrollX(
-                curTab.getLeft(), curTab.getWidth(), stripW, contentW);
-        int targetScroll = startScroll;
-        if (base + 1 < count && frac > 0f) {
-            View nextTab = stripGroup.getChildAt(base + 1);
-            int endScroll = org.bili.rust.ui.SwipeNavLogic.tabStripTargetScrollX(
-                    nextTab.getLeft(), nextTab.getWidth(), stripW, contentW);
-            targetScroll = Math.round(startScroll + (endScroll - startScroll) * frac);
+        if (count == 0) return;
+        int[] lefts = new int[count];
+        int[] widths = new int[count];
+        for (int i = 0; i < count; i++) {
+            View child = stripGroup.getChildAt(i);
+            lefts[i] = child.getLeft();
+            widths[i] = child.getWidth();
         }
-        homeTabLayout.scrollTo(targetScroll, 0);
+        if (widths[0] <= 0) return;
+        float clamped = Math.max(0f, Math.min(count - 1f, pos));
+        float exactScroll = org.bili.rust.ui.SwipeNavLogic.interpolateStripScrollX(
+                clamped, lefts, widths, stripW, contentW);
+        syncingHomeTabStrip = true;
+        homeTabLayout.scrollTo(org.bili.rust.ui.SwipeNavLogic.splitScrollInt(exactScroll), 0);
+        stripGroup.setTranslationX(-org.bili.rust.ui.SwipeNavLogic.splitScrollFrac(exactScroll));
+        syncingHomeTabStrip = false;
+        if (homeTabIndicator != null) {
+            float d = getResources().getDisplayMetrics().density;
+            org.bili.rust.ui.SwipeNavLogic.interpolateIndicatorBounds(
+                    clamped, lefts, widths, 0.55f, 18f * d, 28f * d, homeIndBoundsScratch);
+            homeTabIndicator.setVisibility(View.VISIBLE);
+            homeTabIndicator.setPivotX(0f);
+            float baseW = homeTabIndicator.getWidth() > 0
+                    ? homeTabIndicator.getWidth()
+                    : Math.max(1f, 24f * d);
+            homeTabIndicator.setScaleX(homeIndBoundsScratch[1] / baseW);
+            homeTabIndicator.setTranslationX(homeIndBoundsScratch[0] - exactScroll);
+        }
         View fadeStart = findViewById(R.id.home_tabs_fade_start);
         if (fadeStart != null) {
-            fadeStart.setVisibility(targetScroll > 0 ? View.VISIBLE : View.GONE);
+            fadeStart.setVisibility(exactScroll > 0.5f ? View.VISIBLE : View.GONE);
         }
+        homeTabVisualPos = clamped;
     }
 
     /** Jump TabLayout text color and underline indicator directly without lag/rebound. */
     private void styleChipsImmediate() {
         if (homeTabLayout == null || homeTabs.isEmpty()) return;
-        int idx = currentHomeTabIndex();
-        com.google.android.material.tabs.TabLayout.Tab tab = homeTabLayout.getTabAt(idx);
-        if (tab == null) return;
-        suppressHomeTabCallback = true;
-        syncHomeTabStripForPosition(idx);
-        homeTabLayout.selectTab(tab, false);
-        suppressHomeTabCallback = false;
+        final int idx = currentHomeTabIndex();
+        syncHomeTabSelectedViews(idx);
+        if (homeTabLayout.getWidth() > 0) {
+            syncHomeTabStripForPosition(idx);
+        } else {
+            homeTabLayout.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    syncHomeTabStripForPosition(idx);
+                }
+            });
+        }
     }
 
     private void updateColumnTipUi() {
@@ -1530,7 +1693,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 updateHomePreview(offset, width, idx);
                 if (homeTabLayout != null) {
                     float pos = org.bili.rust.ui.SwipeNavLogic.indicatorPosition(
-                            dragDx, width, idx, homeTabs.size());
+                            offset, width, idx, homeTabs.size());
                     syncHomeTabStripForPosition(pos);
                     homeSwipeLastIndicatorPos = pos;
                 }
@@ -1593,10 +1756,13 @@ public final class PhoneMainActivity extends AppCompatActivity {
         final int startIdx = currentHomeTabIndex();
         final boolean commit = target >= 0 && target < homeTabs.size();
         final float startFeedX = feed != null ? feed.getTranslationX() : 0f;
-        final float endFeedX = commit ? (dx < 0 ? -width : width) : 0f;
+        final float endFeedX = commit ? (target > startIdx ? -width : width) : 0f;
         final boolean hasPreview = homePreviewRv != null
                 && homePreviewRv.getVisibility() == View.VISIBLE
                 && (!commit || homePreviewTabIndex == target);
+        if (!hasPreview && commit) {
+            hideHomePreview();
+        }
         final float startPreviewX = hasPreview ? homePreviewRv.getTranslationX() : 0f;
         final float endPreviewX = commit ? 0f : (startPreviewX >= 0f ? width : -width);
         final float startIndPos = homeSwipeLastIndicatorPos >= 0f
@@ -1631,12 +1797,26 @@ public final class PhoneMainActivity extends AppCompatActivity {
         animator.addUpdateListener(va -> {
             if (isFinishing() || isDestroyed() || animGen != homeSwipeAnimGen) return;
             float f = (float) va.getAnimatedValue();
-            if (feed != null) feed.setTranslationX(startFeedX + (endFeedX - startFeedX) * f);
-            if (hasPreview && homePreviewRv != null) {
-                homePreviewRv.setTranslationX(startPreviewX + (endPreviewX - startPreviewX) * f);
+            float p = startIndPos + (endIndPos - startIndPos) * f;
+            if (commit) {
+                if (feed != null) {
+                    feed.setTranslationX(org.bili.rust.ui.SwipeNavLogic.feedTranslationXForPosition(
+                            p, startIdx, width));
+                }
+                if (hasPreview && homePreviewRv != null) {
+                    homePreviewRv.setTranslationX(
+                            org.bili.rust.ui.SwipeNavLogic.previewTranslationXForPosition(
+                                    p, target, width));
+                }
+            } else {
+                if (feed != null) {
+                    feed.setTranslationX(startFeedX * (1f - f));
+                }
+                if (hasPreview && homePreviewRv != null) {
+                    homePreviewRv.setTranslationX(startPreviewX + (endPreviewX - startPreviewX) * f);
+                }
             }
             if (homeTabLayout != null) {
-                float p = startIndPos + (endIndPos - startIndPos) * f;
                 syncHomeTabStripForPosition(p);
             }
         });
@@ -1682,7 +1862,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         homePreviewRv = new RecyclerView(this);
         homePreviewRv.setVisibility(View.GONE);
         int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
-        homePreviewRv.setPadding(gridPad, gridPad, gridPad, gridPad);
+        homePreviewRv.setPadding(gridPad + safeInsetLeft, gridPad, gridPad + safeInsetRight, gridPad);
         homePreviewRv.setClipToPadding(false);
         homePreviewRv.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
         homePreviewRv.setItemViewCacheSize(8);
@@ -1736,6 +1916,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             populateHomePreview(neighborTab, neighbor);
         }
         homePreviewRv.setVisibility(View.VISIBLE);
+        if (swipeRefresh != null && homePreviewRv.getHeight() > 0) {
+            homePreviewRv.setTranslationY(swipeRefresh.getTop() - homePreviewRv.getTop());
+        }
         homePreviewRv.setTranslationX(offset + (offset < 0 ? width : -width));
     }
 
@@ -2245,13 +2428,21 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (v == null) continue;
             androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp =
                     (androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) v.getLayoutParams();
+            boolean changed = false;
             if (ownTop) {
-                lp.setBehavior(null);
-                lp.topMargin = 0;
+                if (lp.getBehavior() != null) {
+                    lp.setBehavior(null);
+                    changed = true;
+                }
+                if (lp.topMargin != 0) {
+                    lp.topMargin = 0;
+                    changed = true;
+                }
             } else if (lp.getBehavior() == null) {
                 lp.setBehavior(new com.google.android.material.appbar.AppBarLayout.ScrollingViewBehavior());
+                changed = true;
             }
-            v.setLayoutParams(lp);
+            if (changed) v.setLayoutParams(lp);
         }
         if (ownTop) {
             applyFeedSafeInsets();

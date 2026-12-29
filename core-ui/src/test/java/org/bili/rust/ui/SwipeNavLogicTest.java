@@ -82,4 +82,86 @@ public class SwipeNavLogicTest {
         // Enters left margin -> scroll back just enough
         assertEquals(20, SwipeNavLogic.tvNavScrollTarget(100, 400, 60, 160, 40));
     }
+
+    @Test public void stripScrollIsStrictlyMonotonicAndLandsExact() {
+        int[] lefts = {8, 80, 168, 280, 376, 480, 590};
+        int[] widths = {72, 88, 112, 96, 104, 110, 86};
+        int stripW = 320;
+        int contentW = 684;
+        float prev = -1f;
+        for (int i = 0; i <= 60; i++) {
+            float pos = i / 10f;
+            float s = SwipeNavLogic.interpolateStripScrollX(pos, lefts, widths, stripW, contentW);
+            assertTrue("stripScroll must be non-decreasing at pos=" + pos, s >= prev);
+            prev = s;
+        }
+        assertEquals(0f, SwipeNavLogic.interpolateStripScrollX(0f, lefts, widths, stripW, contentW), 0.001f);
+        assertEquals(contentW - stripW,
+                SwipeNavLogic.interpolateStripScrollX(6f, lefts, widths, stripW, contentW), 0.001f);
+        float backPrev = contentW;
+        for (int i = 60; i >= 0; i--) {
+            float pos = i / 10f;
+            float s = SwipeNavLogic.interpolateStripScrollX(pos, lefts, widths, stripW, contentW);
+            assertTrue("stripScroll backward must be non-increasing at pos=" + pos, s <= backPrev);
+            backPrev = s;
+        }
+    }
+
+    @Test public void indicatorBoundsAreStrictlyMonotonicAndWidthBounded() {
+        int[] lefts = {8, 80, 168, 280};
+        int[] widths = {72, 88, 112, 96};
+        float[] out = new float[2];
+        float minW = 18f, maxW = 28f;
+        float prevCenter = -1f;
+        for (int i = 0; i <= 30; i++) {
+            float pos = i / 10f;
+            SwipeNavLogic.interpolateIndicatorBounds(pos, lefts, widths, 0.55f, minW, maxW, out);
+            assertTrue("indicator width out of bounds: " + out[1], out[1] >= minW - 0.001f && out[1] <= maxW + 0.001f);
+            float center = out[0] + out[1] * 0.5f;
+            assertTrue("indicator center must strictly advance", center > prevCenter);
+            prevCenter = center;
+        }
+        // Empty input safe
+        SwipeNavLogic.interpolateIndicatorBounds(0f, new int[0], new int[0], 0.55f, minW, maxW, out);
+        assertEquals(0f, out[0], 0.001f);
+        assertEquals(0f, out[1], 0.001f);
+    }
+
+    @Test public void subpixelScrollSplitPreservesExactFloat() {
+        float[] samples = {0f, 0.25f, 12.75f, 100.0f, 234.999f};
+        for (float v : samples) {
+            int i = SwipeNavLogic.splitScrollInt(v);
+            float f = SwipeNavLogic.splitScrollFrac(v);
+            assertTrue(f >= 0f && f < 1f);
+            assertEquals(v, i + f, 0.0001f);
+        }
+        assertEquals(0f, SwipeNavLogic.splitScrollFrac(42f), 0.0001f);
+        assertEquals(0, SwipeNavLogic.splitScrollInt(-5f));
+        assertEquals(0f, SwipeNavLogic.splitScrollFrac(-5f), 0.0001f);
+    }
+
+    @Test public void unifiedPagePositionLocksFeedAndPreviewWithZeroSeam() {
+        float width = 1080f;
+        int startIdx = 2;
+        int neighborIdx = 3;
+        float prevFeed = Float.MAX_VALUE;
+        for (int i = 0; i <= 20; i++) {
+            float p = startIdx + (i / 20f);
+            float feedX = SwipeNavLogic.feedTranslationXForPosition(p, startIdx, width);
+            float previewX = SwipeNavLogic.previewTranslationXForPosition(p, neighborIdx, width);
+            assertEquals(width, previewX - feedX, 0.001f);
+            assertTrue("feedX must monotonically decrease moving right", feedX < prevFeed);
+            prevFeed = feedX;
+        }
+        // Reverse swipe (2 -> 1)
+        float prevFeedBack = -Float.MAX_VALUE;
+        for (int i = 0; i <= 20; i++) {
+            float p = startIdx - (i / 20f);
+            float feedX = SwipeNavLogic.feedTranslationXForPosition(p, startIdx, width);
+            float previewX = SwipeNavLogic.previewTranslationXForPosition(p, 1, width);
+            assertEquals(-width, previewX - feedX, 0.001f);
+            assertTrue("feedX must monotonically increase moving left", feedX > prevFeedBack);
+            prevFeedBack = feedX;
+        }
+    }
 }

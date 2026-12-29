@@ -63,6 +63,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private EditText etSearch;
     private View tabletRegionStrip;
     private android.widget.LinearLayout tabletRegionContainer;
+    private android.animation.ValueAnimator tabletRegionScrollAnimator;
     private View tabletColumnTipBar;
     private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
 
@@ -744,7 +745,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             regionLabels[i] = all.get(i).name;
             if (all.get(i).rid == selectedRegionRid) checkedRegion = i;
         }
-        final com.google.android.material.chip.ChipGroup chipGroup = org.bili.rust.ui.M3Chips.choiceGroup(
+        final com.google.android.material.chip.ChipGroup chipGroup = org.bili.rust.ui.M3Chips.choiceGroupStable(
                 this, regionLabels, checkedRegion, idx -> {
                     viewingSearch = false;
                     viewingMineSublist = false;
@@ -793,7 +794,9 @@ public final class TabletMainActivity extends AppCompatActivity {
                     curX, hsv.getWidth(), chip.getLeft() + first.getLeft(),
                     chip.getRight() + first.getLeft(), margin);
             if (targetX != curX) {
-                hsv.smoothScrollTo(targetX, 0);
+                tabletRegionScrollAnimator = org.bili.rust.ui.MotionHelper.animateHorizontalScroll(
+                        hsv, targetX, org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS,
+                        tabletRegionScrollAnimator);
             }
         });
     }
@@ -1692,6 +1695,10 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (tabletRegionScrollAnimator != null) {
+            tabletRegionScrollAnimator.cancel();
+            tabletRegionScrollAnimator = null;
+        }
         badgeHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

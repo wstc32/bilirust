@@ -267,10 +267,20 @@
                             app:tabContentStart="8dp"
                             app:tabGravity="start"
                             app:tabIndicatorFullWidth="false"
+                            app:tabIndicatorHeight="0dp"
                             app:tabMinWidth="0dp"
                             app:tabMode="scrollable"
                             app:tabPaddingEnd="12dp"
                             app:tabPaddingStart="12dp" />
+
+                        <View
+                            android:id="@+id/home_tab_indicator"
+                            android:layout_width="24dp"
+                            android:layout_height="3dp"
+                            android:layout_gravity="bottom|start"
+                            android:clickable="false"
+                            android:focusable="false"
+                            android:visibility="invisible" />
 
                         <View
                             android:id="@+id/home_tabs_fade_start"

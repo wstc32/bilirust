@@ -32,12 +32,23 @@ public final class M3Chips {
 
     public static ChipGroup choiceGroup(Context ctx, String[] labels,
                                         int checked, OnPick cb) {
+        return choiceGroupInternal(ctx, labels, checked, true, cb);
+    }
+
+    /** Width-invariant choice chip group (no check icon toggle, constant text weight). */
+    public static ChipGroup choiceGroupStable(Context ctx, String[] labels,
+                                              int checked, OnPick cb) {
+        return choiceGroupInternal(ctx, labels, checked, false, cb);
+    }
+
+    private static ChipGroup choiceGroupInternal(Context ctx, String[] labels,
+                                                 int checked, boolean showCheckIcon, OnPick cb) {
         ChipGroup group = new ChipGroup(ctx);
         group.setSingleSelection(true);
         group.setSelectionRequired(true);
         group.setChipSpacingHorizontal(IconHelper.dp(ctx, 8));
         for (int i = 0; i < labels.length; i++) {
-            group.addView(chip(ctx, labels[i], i == checked));
+            group.addView(chip(ctx, labels[i], i == checked, showCheckIcon));
         }
         group.setOnCheckedStateChangeListener((g, ids) -> {
             if (ids.isEmpty()) return;
@@ -48,12 +59,21 @@ public final class M3Chips {
     }
 
     public static Chip chip(Context ctx, String label, boolean checked) {
+        return chip(ctx, label, checked, true);
+    }
+
+    public static Chip chip(Context ctx, String label, boolean checked, boolean showCheckIcon) {
         Chip chip = new Chip(ctx);
         chip.setText(label);
         chip.setCheckable(true);
         chip.setChecked(checked);
-        chip.setCheckedIconVisible(true);
-        chip.setCheckedIconResource(R.drawable.ic_line_check);
+        chip.setCheckedIconVisible(showCheckIcon);
+        if (showCheckIcon) {
+            chip.setCheckedIconResource(R.drawable.ic_line_check);
+            chip.setCheckedIconTint(ColorStateList.valueOf(0xFFFFFFFF));
+        } else {
+            chip.setTextAppearance(R.style.TextAppearance_Bili_LabelLarge);
+        }
         chip.setChipIconVisible(false);
         int[][] states = {{android.R.attr.state_checked}, {}};
         chip.setChipBackgroundColor(new ColorStateList(states, new int[]{
@@ -64,7 +84,6 @@ public final class M3Chips {
         chip.setChipStrokeColor(new ColorStateList(states, new int[]{
                 ThemeHelper.brandPink(ctx),
                 androidx.core.content.ContextCompat.getColor(ctx, R.color.cinema_pill_border)}));
-        chip.setCheckedIconTint(ColorStateList.valueOf(0xFFFFFFFF));
         chip.setChipStrokeWidth(IconHelper.dp(ctx, 1));
         chip.setMinHeight(IconHelper.dp(ctx, 40));
         chip.setFocusable(true);

@@ -74,6 +74,7 @@ public final class TvMainActivity extends AppCompatActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private HorizontalScrollView topBarScroll;
+    private android.animation.ValueAnimator tvTopBarScrollAnimator;
     private TextView navSearch, navSettings, navMode, navLogin;
     private final List<TextView> allNavItems = new ArrayList<>();
     private final List<TextView> tabNavItems = new ArrayList<>(); // parallel to Tab.values()
@@ -371,7 +372,9 @@ public final class TvMainActivity extends AppCompatActivity {
             int target = org.bili.rust.ui.SwipeNavLogic.tvNavScrollTarget(
                     curX, topBarScroll.getWidth(), item.getLeft(), item.getRight(), dp(48));
             if (target != curX) {
-                topBarScroll.smoothScrollTo(target, 0);
+                tvTopBarScrollAnimator = org.bili.rust.ui.MotionHelper.animateHorizontalScroll(
+                        topBarScroll, target, org.bili.rust.ui.MotionHelper.DURATION_SHORT_MS,
+                        tvTopBarScrollAnimator);
             }
         });
     }
@@ -1663,6 +1666,10 @@ public final class TvMainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (tvTopBarScrollAnimator != null) {
+            tvTopBarScrollAnimator.cancel();
+            tvTopBarScrollAnimator = null;
+        }
         handler.removeCallbacksAndMessages(null);
         if (castReceiver != null) {
             castReceiver.stopIfCurrent(castListener);
