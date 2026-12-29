@@ -386,6 +386,12 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
+        <View
+            android:id="@+id/tablet_status_bar_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:background="@color/yt_surface_root" />
+
         <!-- Per-page top bar: search only on home/popular -->
         <LinearLayout
             android:id="@+id/tablet_top_bar"
@@ -540,6 +546,7 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/tablet_top_bar_divider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="@color/cinema_divider" />

@@ -30,6 +30,7 @@ import org.bili.rust.ui.ImageLoader;
 import org.bili.rust.ui.LiveRoomAdapter;
 import org.bili.rust.ui.SettingsCenterDialog;
 import org.bili.rust.ui.ThemeHelper;
+import org.bili.rust.ui.TopBarInsetLogic;
 import org.bili.rust.ui.UiPrefs;
 import org.bili.rust.ui.VideoCardAdapter;
 
@@ -74,6 +75,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private android.widget.LinearLayout tabletRegionContainer;
     private android.animation.ValueAnimator tabletRegionScrollAnimator;
     private View tabletColumnTipBar;
+    private View tabletStatusBarScrim;
     private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
 
     private int currentTab = R.id.rail_home;
@@ -132,6 +134,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         applySidebarWidth();
 
         View root = findViewById(R.id.tablet_root);
+        tabletStatusBarScrim = findViewById(R.id.tablet_status_bar_scrim);
         final View sideInset = findViewById(R.id.tablet_sidebar);
         final View topBarInset = findViewById(R.id.tablet_top_bar);
         final View regionStripInset = findViewById(R.id.tablet_region_strip);
@@ -160,13 +163,21 @@ public final class TabletMainActivity extends AppCompatActivity {
             safeInsetTop = t;
             safeInsetRight = r;
             safeInsetBottom = b;
-            if (sideInset != null) sideInset.setPadding(sideL + l, sideT + t, sideR, sideB + b);
-            if (topBarInset != null) topBarInset.setPadding(topL, topT + t, topR + r, topB);
+            if (tabletStatusBarScrim != null) {
+                int h = TopBarInsetLogic.scrimHeightPx(t);
+                android.view.ViewGroup.LayoutParams lp = tabletStatusBarScrim.getLayoutParams();
+                if (lp != null && lp.height != h) {
+                    lp.height = h;
+                    tabletStatusBarScrim.setLayoutParams(lp);
+                }
+            }
+            if (sideInset != null) sideInset.setPadding(sideL + l, TopBarInsetLogic.childTopPaddingPx(sideT, t, false), sideR, sideB + b);
+            if (topBarInset != null) topBarInset.setPadding(topL, TopBarInsetLogic.childTopPaddingPx(topT, t, true), topR + r, topB);
             if (regionStripInset != null) regionStripInset.setPadding(regL, regT, regR + r, regB);
             if (minePanelInset != null) minePanelInset.setPadding(0, 0, 0, mineB + b);
             applyTabletMineSafePadding(cardT, cardB, bodyT, bodyB);
             applyTabletFeedSafeInsets();
-            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(0, t, r);
+            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(0, TopBarInsetLogic.headerInsetTopPx(t, true), r);
         });
 
         repo = BiliRepository.get(this);
@@ -528,7 +539,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         applyTabletMineHeaderTheme();
         syncStatusBarForCurrentTab();
         if (dynamicAdapter != null) {
-            dynamicAdapter.setHeaderSafeInsets(0, safeInsetTop, safeInsetRight);
+            dynamicAdapter.setHeaderSafeInsets(0, TopBarInsetLogic.headerInsetTopPx(safeInsetTop, true), safeInsetRight);
         }
         applyTabletFeedSafeInsets();
         reloadCurrent();
@@ -916,7 +927,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             int cardBot = card != null ? card.getPaddingBottom() : cardPadV;
             int bodyTop = body != null ? body.getPaddingTop() : 0;
             int bodyBot = body != null ? body.getPaddingBottom() : 0;
-            applyTabletMineSafePadding(cardTop - safeInsetTop, cardBot, bodyTop, bodyBot);
+            applyTabletMineSafePadding(cardTop, cardBot, bodyTop, bodyBot);
             minePanel.setPadding(0, 0, 0, Math.round(48 * density) + safeInsetBottom);
         }
         applyTabletFeedSafeInsets();
@@ -933,7 +944,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         int sidePx = Math.round(sideDp * density);
         View card = findViewById(R.id.tablet_card_account);
         if (card != null) {
-            card.setPadding(sidePx, Math.max(0, baseCardTop) + safeInsetTop,
+            card.setPadding(sidePx, TopBarInsetLogic.childTopPaddingPx(baseCardTop, safeInsetTop, true),
                     sidePx + safeInsetRight, Math.max(0, baseCardBot));
         }
         View body = findViewById(R.id.tablet_mine_body);
@@ -950,7 +961,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (dynamic) {
             rvVideos.setPadding(0, 0, 0, Math.round(12 * density) + safeInsetBottom);
             if (swipeRefresh != null) {
-                swipeRefresh.setProgressViewOffset(false, safeInsetTop, safeInsetTop + Math.round(48 * density));
+                swipeRefresh.setProgressViewOffset(false,
+                        TopBarInsetLogic.refreshStartOffsetPx(safeInsetTop, true),
+                        TopBarInsetLogic.refreshEndOffsetPx(safeInsetTop, Math.round(48 * density), true));
             }
         } else {
             rvVideos.setPadding(
@@ -969,6 +982,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         int topBg = showingMineTop
                 ? ThemeHelper.mineCardTopColor(this)
                 : ThemeHelper.effectiveTopBarBg(this);
+        if (tabletStatusBarScrim != null) tabletStatusBarScrim.setBackgroundColor(topBg);
         ThemeHelper.applySystemBars(this, topBg);
     }
 
@@ -1296,7 +1310,9 @@ public final class TabletMainActivity extends AppCompatActivity {
         boolean ownTop = (currentTab == R.id.rail_mine || currentTab == R.id.rail_dynamic)
                 && !viewingSearch && !viewingMineSublist;
         View topBar = findViewById(R.id.tablet_top_bar);
+        View topBarDivider = findViewById(R.id.tablet_top_bar_divider);
         if (topBar != null) topBar.setVisibility(ownTop ? View.GONE : View.VISIBLE);
+        if (topBarDivider != null) topBarDivider.setVisibility(ownTop ? View.GONE : View.VISIBLE);
         if (ownTop) {
             applyTabletFeedSafeInsets();
             syncStatusBarForCurrentTab();

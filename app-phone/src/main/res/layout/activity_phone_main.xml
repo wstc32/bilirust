@@ -13,6 +13,12 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
+        <View
+            android:id="@+id/status_bar_scrim"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:background="@color/yt_surface_root" />
+
         <androidx.coordinatorlayout.widget.CoordinatorLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -39,8 +45,7 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    app:layout_scrollFlags="scroll|enterAlways|snap">
+                    android:paddingEnd="10dp">
 
                     <ImageView
                         android:id="@+id/btn_menu"

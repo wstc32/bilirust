@@ -37,6 +37,7 @@ import org.bili.rust.ui.RelationListDialog;
 import org.bili.rust.ui.SearchHubDialog;
 import org.bili.rust.ui.SettingsCenterDialog;
 import org.bili.rust.ui.ThemeHelper;
+import org.bili.rust.ui.TopBarInsetLogic;
 import org.bili.rust.ui.UiPrefs;
 import org.bili.rust.ui.VideoActionSheetHelper;
 import org.bili.rust.ui.VideoCardAdapter;
@@ -74,6 +75,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView btnQrLogin;
     private TextView btnModeToggle;
     private View columnTipBar;
+    private View statusBarScrim;
     private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
 
     private static final String STATE_CURRENT_TAB = "state_current_tab";
@@ -139,6 +141,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_phone_main);
 
         View root = findViewById(R.id.root_container);
+        statusBarScrim = findViewById(R.id.status_bar_scrim);
         View drawerPanel = findViewById(R.id.drawer_panel);
         DisplaySafeAreaHelper.applySafePadding(drawerPanel, true, true, false, true);
         updateDrawerWidth(drawerPanel);
@@ -177,13 +180,25 @@ public final class PhoneMainActivity extends AppCompatActivity {
             safeInsetTop = t;
             safeInsetRight = r;
             safeInsetBottom = b;
-            if (appBarInset != null) appBarInset.setPadding(0, t, 0, 0);
+            if (statusBarScrim != null) {
+                int h = TopBarInsetLogic.scrimHeightPx(t);
+                ViewGroup.LayoutParams lp = statusBarScrim.getLayoutParams();
+                if (lp != null && lp.height != h) {
+                    lp.height = h;
+                    statusBarScrim.setLayoutParams(lp);
+                }
+            }
+            if (appBarInset != null) appBarInset.setPadding(0, 0, 0, 0);
             if (topBarRowInset != null) topBarRowInset.setPadding(topRowL + l, topRowT, topRowR + r, topRowB);
             if (searchBarInset != null) searchBarInset.setPadding(searchL + l, searchT, searchR + r, searchB);
             if (chipStripInset != null) chipStripInset.setPadding(chipL + l, chipT, chipR + r, chipB);
-            if (cardAccountInset != null) cardAccountInset.setPadding(cardL + l, cardT + t, cardR + r, cardB);
+            if (cardAccountInset != null) {
+                cardAccountInset.setPadding(cardL + l, TopBarInsetLogic.childTopPaddingPx(cardT, t, true), cardR + r, cardB);
+            }
             if (mineBodyInset != null) mineBodyInset.setPadding(mineBodyL + l, mineBodyT, mineBodyR + r, mineBodyB);
-            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(l, t, r);
+            if (dynamicAdapter != null) {
+                dynamicAdapter.setHeaderSafeInsets(l, TopBarInsetLogic.headerInsetTopPx(t, true), r);
+            }
             applyFeedSafeInsets();
         });
 
@@ -385,7 +400,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         applyMineHeaderTheme();
         syncStatusBarForCurrentTab();
         if (dynamicAdapter != null) {
-            dynamicAdapter.setHeaderSafeInsets(safeInsetLeft, safeInsetTop, safeInsetRight);
+            dynamicAdapter.setHeaderSafeInsets(safeInsetLeft, TopBarInsetLogic.headerInsetTopPx(safeInsetTop, true), safeInsetRight);
         }
         applyFeedSafeInsets();
         reloadCurrentTab();
@@ -928,7 +943,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 rvVideos.setPadding(0, 0, 0, 0);
             }
             if (swipeRefresh != null) {
-                swipeRefresh.setProgressViewOffset(false, safeInsetTop, safeInsetTop + Math.round(48 * density));
+                swipeRefresh.setProgressViewOffset(false,
+                        TopBarInsetLogic.refreshStartOffsetPx(safeInsetTop, true),
+                        TopBarInsetLogic.refreshEndOffsetPx(safeInsetTop, Math.round(48 * density), true));
             }
         } else {
             int gridPad = Math.round(5 * density);
@@ -954,6 +971,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         int topBg = showingMineTop
                 ? ThemeHelper.mineCardTopColor(this)
                 : ThemeHelper.effectiveTopBarBg(this);
+        if (statusBarScrim != null) statusBarScrim.setBackgroundColor(topBg);
         ThemeHelper.applySystemBars(this, topBg);
     }
 
