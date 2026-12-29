@@ -448,6 +448,28 @@ public final class BiliModels {
         public String buvid3 = "";
     }
 
+    public static final class SplashItem {
+        public long id;
+        public String title = "";
+        public String thumb = "";
+        public String logoUrl = "";
+        public String mode = "";
+        public String source = "brand";
+        public long beginTime;
+        public long endTime;
+        public int duration = 3;
+        /** Null when API omits probability; 0.0..=1.0 when provided. */
+        public Double probability;
+        public String uri = "";
+        public boolean isEasterEgg;
+    }
+
+    public static final class SplashBundle {
+        public final List<SplashItem> items = new ArrayList<>();
+        public SplashItem selectedEasterEgg;
+        public long pullInterval;
+    }
+
     public static final class AccountSession {
         public long mid;
         public String uname = "";
@@ -470,6 +492,8 @@ public final class BiliModels {
         public String appAccessToken = "";
         public String appRefreshToken = "";
         public String buvid = "";
+        /** Normalized birthday ("MMDD") from real account profile; empty if unknown. */
+        public String birthday = "";
     }
 
     public static final class QrPollResult {

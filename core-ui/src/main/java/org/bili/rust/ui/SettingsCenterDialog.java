@@ -188,18 +188,6 @@ public final class SettingsCenterDialog {
                                     if (onAccountChanged != null) onAccountChanged.run();
                                 });
                             });
-                    String splashSummary = prefs.isSplashEnabled()
-                            ? ("已开启 · " + prefs.getSelectedSplashIds().size() + " 张")
-                            : "已关闭（冷启动秒开）";
-                    addChoiceRow(ctx, host, "开屏画面设置", splashSummary,
-                            "支持官方福利 / 会员专享 / 本地相册多选随机展示", d, tv -> {
-                                SplashConfigActivity.launch(ctx, () -> {
-                                    String next = prefs.isSplashEnabled()
-                                            ? ("已开启 · " + prefs.getSelectedSplashIds().size() + " 张")
-                                            : "已关闭（冷启动秒开）";
-                                    tv.setText(next);
-                                });
-                            });
                 } else {
                     addInfoRow(ctx, host, "客厅影院主题", "电视端默认护眼深色模式，避免夜间白屏刺眼", d);
                     int[] tvPalIds = {1, 3, 4, 5, 6, 7};
@@ -218,6 +206,18 @@ public final class SettingsCenterDialog {
                                 if (onAccountChanged != null) onAccountChanged.run();
                             });
                 }
+                String splashSummary = SplashLogic.formatSettingsSummary(
+                        prefs.isSplashEnabled(),
+                        SplashLogic.sanitizeSelectedIds(prefs.getSelectedSplashIds()).size());
+                addChoiceRow(ctx, host, "开屏画面设置", splashSummary,
+                        "拉取官方开屏与节日/生日彩蛋，并支持本地相册图", d, tv -> {
+                            SplashConfigActivity.launch(ctx, () -> {
+                                String next = SplashLogic.formatSettingsSummary(
+                                        prefs.isSplashEnabled(),
+                                        SplashLogic.sanitizeSelectedIds(prefs.getSelectedSplashIds()).size());
+                                tv.setText(next);
+                            });
+                        });
                 addSwitchRow(ctx, host, "界面动效", "页面转场/弹窗滑入/淡入，200-300ms；关闭后全部直切",
                         prefs.isMotionEnabled(), prefs::setMotionEnabled, d);
                 addSwitchRow(ctx, host, "高能弹幕波形进度条", "进度条上方实时绘制高能密度曲线",

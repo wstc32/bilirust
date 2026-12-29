@@ -129,9 +129,15 @@ public final class UiPrefs {
     public int getThemePalette() { return sp.getInt("theme_palette_id", 0); }
     public void setThemePalette(int paletteId) { sp.edit().putInt("theme_palette_id", paletteId).apply(); }
 
-    // Custom Splash Screen (Go / HD only; default off for instant cold-start)
+    // Official/Custom Splash Screen (Go / HD / TV; default off for instant cold-start)
     public boolean isSplashEnabled() { return sp.getBoolean("splash_enabled_v1", false); }
     public void setSplashEnabled(boolean enabled) { sp.edit().putBoolean("splash_enabled_v1", enabled).apply(); }
+
+    public String getSplashCacheJson() { return sp.getString("splash_cache_json_v1", ""); }
+    public void setSplashCacheJson(String json) { sp.edit().putString("splash_cache_json_v1", json != null ? json : "").apply(); }
+
+    public long getSplashLastFetchMs() { return sp.getLong("splash_last_fetch_ms_v1", 0L); }
+    public void setSplashLastFetchMs(long ms) { sp.edit().putLong("splash_last_fetch_ms_v1", ms).apply(); }
 
     public java.util.Set<String> getSelectedSplashIds() {
         String raw = sp.getString("splash_selected_ids_v1", "");

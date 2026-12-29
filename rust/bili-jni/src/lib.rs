@@ -166,6 +166,16 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetBangumiSect
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetSplashList(
+    mut env: JNIEnv, _class: JClass, width: jint, height: jint,
+) -> jstring {
+    match runtime().block_on(client().get_splash_bundle(width, height)) {
+        Ok(bundle) => ok_json(&mut env, &bundle),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeResolveBangumiEp(
     mut env: JNIEnv, _class: JClass, ep_id: jlong,
 ) -> jstring {

@@ -191,6 +191,7 @@ public final class BiliRepository {
             obj.put("app_access_token", session.appAccessToken);
             obj.put("app_refresh_token", session.appRefreshToken);
             obj.put("buvid", session.buvid);
+            obj.put("birthday", session.birthday != null ? session.birthday : "");
             String json = obj.toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
@@ -243,6 +244,69 @@ public final class BiliRepository {
         final int p = Math.max(1, page);
         runAsync(() -> parseBangumiSections(
                 (JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(st, p))), cb);
+    }
+
+    public void getSplashBundle(int width, int height, Callback<BiliModels.SplashBundle> cb) {
+        final int w = width > 0 ? width : 1080;
+        final int h = height > 0 ? height : 2400;
+        runAsync(() -> {
+            try {
+                Object data = unwrapData(BiliNative.nativeGetSplashList(w, h));
+                if (data instanceof JSONObject) {
+                    return parseSplashBundle((JSONObject) data);
+                }
+                return new BiliModels.SplashBundle();
+            } catch (UnsatisfiedLinkError e) {
+                // Safe degradation when running against an older prebuilt libbili_core.so.
+                return new BiliModels.SplashBundle();
+            }
+        }, cb);
+    }
+
+    static BiliModels.SplashItem parseSplashItem(JSONObject o) {
+        if (o == null) return null;
+        BiliModels.SplashItem it = new BiliModels.SplashItem();
+        it.id = o.optLong("id", 0L);
+        it.title = o.optString("title", "");
+        it.thumb = o.optString("thumb", "");
+        it.logoUrl = o.optString("logo_url", "");
+        it.mode = o.optString("mode", "");
+        it.source = o.optString("source", "brand");
+        it.beginTime = o.optLong("begin_time", 0L);
+        it.endTime = o.optLong("end_time", 0L);
+        it.duration = o.optInt("duration", 3);
+        if (!o.isNull("probability") && o.has("probability")) {
+            double p = o.optDouble("probability", Double.NaN);
+            if (!Double.isNaN(p) && Double.isFinite(p)) {
+                it.probability = p;
+            }
+        }
+        it.uri = o.optString("uri", "");
+        it.isEasterEgg = o.optBoolean("is_easter_egg", false);
+        return it;
+    }
+
+    public static BiliModels.SplashBundle parseSplashBundle(JSONObject obj) {
+        BiliModels.SplashBundle b = new BiliModels.SplashBundle();
+        if (obj == null) return b;
+        b.pullInterval = obj.optLong("pull_interval", 0L);
+        JSONArray arr = obj.optJSONArray("items");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                BiliModels.SplashItem it = parseSplashItem(arr.optJSONObject(i));
+                if (it != null && it.id > 0 && !it.thumb.isEmpty()) {
+                    b.items.add(it);
+                }
+            }
+        }
+        JSONObject egg = obj.optJSONObject("selected_easter_egg");
+        if (egg != null) {
+            BiliModels.SplashItem it = parseSplashItem(egg);
+            if (it != null && it.id > 0 && !it.thumb.isEmpty()) {
+                b.selectedEasterEgg = it;
+            }
+        }
+        return b;
     }
 
     public void getBangumiDetail(long seasonId, long epId, Callback<BiliModels.BangumiDetail> cb) {
@@ -1102,6 +1166,7 @@ public final class BiliRepository {
         s.appAccessToken = o.optString("app_access_token");
         s.appRefreshToken = o.optString("app_refresh_token");
         s.buvid = o.optString("buvid");
+        s.birthday = o.optString("birthday", "");
         return s;
     }
 

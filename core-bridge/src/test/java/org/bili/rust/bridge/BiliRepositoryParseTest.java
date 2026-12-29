@@ -106,4 +106,30 @@ public final class BiliRepositoryParseTest {
         assertEquals(5, info.seats.get(0).heart);
         assertTrue(info.seats.get(0).isAdmin);
     }
+
+    @Test
+    public void parseSplashBundle_mapsItemsAndSelectedEasterEgg() throws Exception {
+        String raw = "{\"pull_interval\":1800,"
+                + "\"items\":["
+                + "{\"id\":10,\"title\":\"BW 2020\",\"thumb\":\"https://i0.hdslb.com/a.png\","
+                + "\"logo_url\":\"https://i0.hdslb.com/l.png\",\"mode\":\"half\",\"source\":\"brand\","
+                + "\"begin_time\":0,\"end_time\":0,\"duration\":3,\"probability\":null,\"uri\":\"\",\"is_easter_egg\":false},"
+                + "{\"id\":34,\"title\":\"元旦\",\"thumb\":\"https://i0.hdslb.com/b.jpg\","
+                + "\"logo_url\":\"\",\"mode\":\"full\",\"source\":\"event\","
+                + "\"begin_time\":100,\"end_time\":999,\"duration\":4,\"probability\":0.35,"
+                + "\"uri\":\"bilibili://video/BV1xx411c7mD\",\"is_easter_egg\":true}"
+                + "],"
+                + "\"selected_easter_egg\":{\"id\":34,\"title\":\"元旦\",\"thumb\":\"https://i0.hdslb.com/b.jpg\","
+                + "\"source\":\"event\",\"begin_time\":100,\"end_time\":999,\"duration\":4,"
+                + "\"probability\":0.35,\"uri\":\"bilibili://video/BV1xx411c7mD\",\"is_easter_egg\":true}}";
+        BiliModels.SplashBundle b = BiliRepository.parseSplashBundle(new org.json.JSONObject(raw));
+        assertEquals(1800L, b.pullInterval);
+        assertEquals(2, b.items.size());
+        assertEquals(null, b.items.get(0).probability);
+        assertEquals(0.35, b.items.get(1).probability, 0.0001);
+        assertEquals("bilibili://video/BV1xx411c7mD", b.items.get(1).uri);
+        assertTrue(b.items.get(1).isEasterEgg);
+        assertEquals(34L, b.selectedEasterEgg.id);
+        assertEquals(4, b.selectedEasterEgg.duration);
+    }
 }

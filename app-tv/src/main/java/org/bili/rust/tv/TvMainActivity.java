@@ -281,6 +281,35 @@ public final class TvMainActivity extends AppCompatActivity {
                 tabNavItems.get(Tab.HOME.ordinal()).requestFocus());
         // Phase 2 after first frame: hydrate remaining rows & non-critical background services.
         getWindow().getDecorView().post(this::scheduleDeferredBoot);
+        org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this, splashLinkHost());
+    }
+
+    private org.bili.rust.ui.LinkRouter.Host splashLinkHost() {
+        return new org.bili.rust.ui.LinkRouter.Host() {
+            @Override public void onVideo(BiliModels.VideoCard card) {
+                if (card != null) openPlayer(card);
+            }
+            @Override public void onLive(long roomId) {
+                BiliModels.LiveRoomCard r = new BiliModels.LiveRoomCard();
+                r.roomId = roomId;
+                openLivePlayer(r);
+            }
+            @Override public void onDynamic(String idStr) {
+                org.bili.rust.ui.LinkRouter.openDynamic(TvMainActivity.this, idStr,
+                        TvMainActivity.this::openPlayer,
+                        (roomId, title, uname) -> {
+                            BiliModels.LiveRoomCard r = new BiliModels.LiveRoomCard();
+                            r.roomId = roomId;
+                            r.title = title;
+                            r.uname = uname;
+                            openLivePlayer(r);
+                        });
+            }
+            @Override public void onSpace(long mid) {
+                org.bili.rust.ui.UpSpaceDialog.show(TvMainActivity.this, mid, "", "",
+                        TvMainActivity.this::openPlayer);
+            }
+        };
     }
 
     private void scheduleDeferredBoot() {

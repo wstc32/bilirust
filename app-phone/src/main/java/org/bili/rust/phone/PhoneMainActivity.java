@@ -405,7 +405,35 @@ public final class PhoneMainActivity extends AppCompatActivity {
         applyFeedSafeInsets();
         reloadCurrentTab();
         autoRefreshProfile();
-        org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
+        org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this, splashLinkHost());
+    }
+
+    private org.bili.rust.ui.LinkRouter.Host splashLinkHost() {
+        return new org.bili.rust.ui.LinkRouter.Host() {
+            @Override public void onVideo(BiliModels.VideoCard card) {
+                if (card != null) openPlayer(card);
+            }
+            @Override public void onLive(long roomId) {
+                BiliModels.LiveRoomCard r = new BiliModels.LiveRoomCard();
+                r.roomId = roomId;
+                openLivePlayer(r);
+            }
+            @Override public void onDynamic(String idStr) {
+                org.bili.rust.ui.LinkRouter.openDynamic(PhoneMainActivity.this, idStr,
+                        PhoneMainActivity.this::openPlayer,
+                        (roomId, title, uname) -> {
+                            BiliModels.LiveRoomCard r = new BiliModels.LiveRoomCard();
+                            r.roomId = roomId;
+                            r.title = title;
+                            r.uname = uname;
+                            openLivePlayer(r);
+                        });
+            }
+            @Override public void onSpace(long mid) {
+                org.bili.rust.ui.UpSpaceDialog.show(PhoneMainActivity.this, mid, "", "",
+                        PhoneMainActivity.this::openPlayer);
+            }
+        };
     }
 
     private boolean isWideFeed = false;

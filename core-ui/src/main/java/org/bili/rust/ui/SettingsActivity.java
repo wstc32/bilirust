@@ -295,8 +295,9 @@ public final class SettingsActivity extends AppCompatActivity {
                     recreate();
                 }));
         addDivider(g2);
-        String splashVal = prefs.isSplashEnabled()
-                ? ("已开启 · " + prefs.getSelectedSplashIds().size() + "张") : "已关闭";
+        String splashVal = SplashLogic.formatSettingsSummary(
+                prefs.isSplashEnabled(),
+                SplashLogic.sanitizeSelectedIds(prefs.getSelectedSplashIds()).size());
         addArrowRow(g2, "开屏画面设置", null, splashVal, false, v ->
                 SplashConfigActivity.launch(this, this::renderCurrent));
         addDivider(g2);

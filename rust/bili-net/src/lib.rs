@@ -75,6 +75,9 @@ pub struct AccountSession {
     /// reused; randomising it per request trips risk control.
     #[serde(default)]
     pub buvid: String,
+    /// Normalized birthday ("MMDD") from real account profile; empty if unknown.
+    #[serde(default)]
+    pub birthday: String,
 }
 
 impl AccountSession {
@@ -105,6 +108,29 @@ struct WbiKeys {
     img_key: String,
     sub_key: String,
     fetched_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SplashItem {
+    pub id: i64,
+    pub title: String,
+    pub thumb: String,
+    pub logo_url: String,
+    pub mode: String,
+    pub source: String,
+    pub begin_time: i64,
+    pub end_time: i64,
+    pub duration: i32,
+    pub probability: Option<f64>,
+    pub uri: String,
+    pub is_easter_egg: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SplashBundle {
+    pub items: Vec<SplashItem>,
+    pub selected_easter_egg: Option<SplashItem>,
+    pub pull_interval: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3871,7 +3897,7 @@ impl BiliClient {
         if let Ok(resp) = self
             .http
             .get("https://api.bilibili.com/x/web-interface/nav/stat")
-            .headers(headers)
+            .headers(headers.clone())
             .send()
             .await
         {
@@ -3884,8 +3910,142 @@ impl BiliClient {
                 }
             }
         }
+        // Best-effort real account birthday for official birthday splash easter eggs.
+        if let Ok(resp) = self
+            .http
+            .get("https://api.bilibili.com/x/member/web/account")
+            .headers(headers)
+            .send()
+            .await
+        {
+            if let Ok(acc) = resp.json::<Value>().await {
+                if acc["code"].as_i64().unwrap_or(-1) == 0 {
+                    let bday = acc["data"]["birthday"].as_str().unwrap_or("");
+                    let norm = normalize_birthday_mmdd(bday);
+                    if !norm.is_empty() {
+                        session.birthday = norm;
+                    }
+                }
+            }
+        }
         self.set_session(session.clone()).await;
         Ok(session)
+    }
+
+    /// Fetch official brand/event/birthday splash screens (anti-ad filtered, expiry-checked).
+    pub async fn get_splash_bundle(&self, width: i32, height: i32) -> Result<SplashBundle, NetError> {
+        let w = if width > 0 { width } else { 1080 };
+        let h = if height > 0 { height } else { 2400 };
+        let session = self.session.read().await.clone();
+        let user_birthday = {
+            let norm = normalize_birthday_mmdd(&session.birthday);
+            if norm.is_empty() { None } else { Some(norm) }
+        };
+        let birth_param = user_birthday.as_deref().unwrap_or("0101").to_string();
+
+        let brand_params = app_sign(
+            vec![
+                ("mobi_app".into(), "android".into()),
+                ("platform".into(), "android".into()),
+                ("build".into(), "7800300".into()),
+                ("screen_width".into(), w.to_string()),
+                ("screen_height".into(), h.to_string()),
+            ],
+            ANDROID_IDENTITY.appkey,
+            ANDROID_IDENTITY.appsec,
+        );
+        let brand_qs = brand_params
+            .iter()
+            .map(|(k, v)| format!("{}={}", form_urlencode(k), form_urlencode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let brand_url = format!("https://app.bilibili.com/x/v2/splash/brand/list?{brand_qs}");
+
+        let splash_params = app_sign(
+            vec![
+                ("mobi_app".into(), "android".into()),
+                ("platform".into(), "android".into()),
+                ("build".into(), "7800300".into()),
+                ("width".into(), w.to_string()),
+                ("height".into(), h.to_string()),
+                ("birth".into(), birth_param),
+            ],
+            ANDROID_IDENTITY.appkey,
+            ANDROID_IDENTITY.appsec,
+        );
+        let splash_qs = splash_params
+            .iter()
+            .map(|(k, v)| format!("{}={}", form_urlencode(k), form_urlencode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let splash_url = format!("https://app.bilibili.com/x/v2/splash/list?{splash_qs}");
+
+        let headers = ANDROID_IDENTITY.headers(&session.buvid, None);
+        let timeout = Duration::from_secs(8);
+
+        let brand_fut = async {
+            let resp = self
+                .http
+                .get(&brand_url)
+                .headers(headers.clone())
+                .timeout(timeout)
+                .send()
+                .await?;
+            let json: Value = resp.json().await?;
+            let code = json["code"].as_i64().unwrap_or(-1);
+            if code != 0 {
+                return Err(NetError::Api {
+                    code,
+                    message: json["message"].as_str().unwrap_or("brand splash error").to_string(),
+                });
+            }
+            Ok(json)
+        };
+
+        let splash_fut = async {
+            let resp = self
+                .http
+                .get(&splash_url)
+                .headers(headers.clone())
+                .timeout(timeout)
+                .send()
+                .await?;
+            let json: Value = resp.json().await?;
+            let code = json["code"].as_i64().unwrap_or(-1);
+            if code != 0 {
+                return Err(NetError::Api {
+                    code,
+                    message: json["message"].as_str().unwrap_or("splash list error").to_string(),
+                });
+            }
+            Ok(json)
+        };
+
+        let (brand_res, splash_res) = tokio::join!(brand_fut, splash_fut);
+        let brand_ok = brand_res.as_ref().ok();
+        let splash_ok = splash_res.as_ref().ok();
+        if brand_ok.is_none() && splash_ok.is_none() {
+            return Err(brand_res
+                .err()
+                .or_else(|| splash_res.err())
+                .unwrap_or_else(|| NetError::Invalid("开屏接口均不可用".into())));
+        }
+
+        let now_dur = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let now_sec = now_dur.as_secs() as i64;
+        let today = beijing_mmdd(now_sec);
+        let roll = next_splash_roll(now_dur.as_nanos() as u64);
+
+        Ok(parse_splash_bundle(
+            brand_ok,
+            splash_ok,
+            now_sec,
+            user_birthday.as_deref(),
+            &today,
+            roll,
+        ))
     }
 
     /// Authorize another device's QR login using current session.
@@ -8777,6 +8937,552 @@ mod tests {
         let nodes = parse_article_nodes(&html);
         assert!(!nodes.is_empty());
         assert!(nodes.iter().any(|n| n.text.contains("深层文本")));
+    }
+
+    #[test]
+    fn normalize_birthday_mmdd_handles_formats() {
+        assert_eq!(normalize_birthday_mmdd("1999-05-07"), "0507");
+        assert_eq!(normalize_birthday_mmdd("05-07"), "0507");
+        assert_eq!(normalize_birthday_mmdd("1230"), "1230");
+        assert_eq!(normalize_birthday_mmdd("1999-5-7"), "0507");
+        assert_eq!(normalize_birthday_mmdd("0000-00-00"), "");
+        assert_eq!(normalize_birthday_mmdd("2020-13-01"), "");
+        assert_eq!(normalize_birthday_mmdd(""), "");
+    }
+
+    #[test]
+    fn beijing_mmdd_formats_utc_plus_8_correctly() {
+        // 2026-12-29T16:30:00Z == 2026-12-30T00:30:00+08:00
+        assert_eq!(beijing_mmdd(1798561800), "1230");
+        // 2026-12-31T16:00:00Z == 2027-01-01T00:00:00+08:00
+        assert_eq!(beijing_mmdd(1798732800), "0101");
+    }
+
+    #[test]
+    fn parse_splash_bundle_brand_and_show_merge_and_expiry() {
+        let now = 1_798_561_800i64;
+        let brand = serde_json::json!({
+            "code": 0,
+            "data": {
+                "pull_interval": 1800,
+                "list": [
+                    {
+                        "id": 10,
+                        "thumb": "https://i0.hdslb.com/bfs/archive/a.png",
+                        "logo_url": "https://i0.hdslb.com/bfs/archive/logo.png",
+                        "mode": "half",
+                        "thumb_name": "BW 2020",
+                        "source": "brand"
+                    },
+                    {
+                        "id": 34,
+                        "thumb": "https://i0.hdslb.com/bfs/feed-admin/b.jpg",
+                        "logo_url": "",
+                        "mode": "full",
+                        "thumb_name": "元旦",
+                        "source": "brand"
+                    },
+                    {
+                        "id": 99,
+                        "thumb": "https://i0.hdslb.com/bfs/feed-admin/expired.jpg",
+                        "thumb_name": "过期活动",
+                        "source": "brand"
+                    }
+                ],
+                "show": [
+                    {
+                        "id": 34,
+                        "begin_time": now - 60,
+                        "end_time": now + 3600,
+                        "probability": 0.4,
+                        "duration": 4
+                    },
+                    {
+                        "id": 99,
+                        "begin_time": now - 7200,
+                        "end_time": now - 3600,
+                        "probability": 1.0,
+                        "duration": 3
+                    }
+                ]
+            }
+        });
+        let bundle = parse_splash_bundle(Some(&brand), None, now, None, "1230", 0.2);
+        assert_eq!(bundle.pull_interval, 1800);
+        // Expired item 99 is dropped, 10 and 34 remain.
+        assert_eq!(bundle.items.len(), 2);
+        let egg = bundle.selected_easter_egg.expect("expected active easter egg");
+        assert_eq!(egg.id, 34);
+        assert_eq!(egg.duration, 4);
+        assert_eq!(egg.probability, Some(0.4));
+        assert!(egg.is_easter_egg);
+
+        // Roll above probability skips easter egg.
+        let skipped = parse_splash_bundle(Some(&brand), None, now, None, "1230", 0.5);
+        assert!(skipped.selected_easter_egg.is_none());
+    }
+
+    #[test]
+    fn parse_splash_bundle_filters_commercial_items_conservatively() {
+        let now = 1_798_561_800i64;
+        let splash = serde_json::json!({
+            "code": 0,
+            "data": {
+                "pull_interval": 900,
+                "list": [
+                    {
+                        "id": 1,
+                        "thumb": "https://i0.hdslb.com/bfs/ad1.jpg",
+                        "is_ad": true,
+                        "cm_mark": 0,
+                        "uri": "bilibili://video/BV1xx411c7mD"
+                    },
+                    {
+                        "id": 2,
+                        "thumb": "https://i0.hdslb.com/bfs/ad2.jpg",
+                        "is_ad": false,
+                        "cm_mark": 1,
+                        "uri": "bilibili://video/BV1xx411c7mD"
+                    },
+                    {
+                        "id": 3,
+                        "thumb": "https://i0.hdslb.com/bfs/ad3.jpg",
+                        "is_ad": false,
+                        "cm_mark": 0,
+                        "uri": "taobao://item.taobao.com/item.htm?id=1"
+                    },
+                    {
+                        "id": 4,
+                        "thumb": "https://i0.hdslb.com/bfs/ad4.jpg",
+                        "uri": "https://mall.bilibili.com/detail.html"
+                    },
+                    {
+                        "id": 5,
+                        "thumb": "https://i0.hdslb.com/bfs/ad5.jpg",
+                        "uri": "bilibili://mall/home"
+                    },
+                    {
+                        "id": 6,
+                        "thumb": "https://i0.hdslb.com/bfs/event_ok.jpg",
+                        "title": "新年彩蛋",
+                        "begin_time": now - 10,
+                        "end_time": now + 600,
+                        "duration": 3,
+                        "uri": "bilibili://video/BV1xx411c7mD"
+                    }
+                ]
+            }
+        });
+        let bundle = parse_splash_bundle(None, Some(&splash), now, None, "1230", 0.99);
+        assert_eq!(bundle.pull_interval, 900);
+        assert_eq!(bundle.items.len(), 1);
+        assert_eq!(bundle.items[0].id, 6);
+        assert_eq!(bundle.items[0].source, "event");
+        assert!(bundle.items[0].probability.is_none());
+        // No probability field => deterministically selected inside validity window.
+        assert_eq!(bundle.selected_easter_egg.as_ref().map(|i| i.id), Some(6));
+    }
+
+    #[test]
+    fn parse_splash_bundle_birthday_requires_matching_real_birthday() {
+        let now = 1_798_561_800i64;
+        let splash = serde_json::json!({
+            "code": 0,
+            "data": {
+                "list": [
+                    {
+                        "id": 77,
+                        "thumb": "https://i0.hdslb.com/bfs/bday.jpg",
+                        "title": "生日快乐",
+                        "is_birthday": true,
+                        "begin_time": now - 10,
+                        "end_time": now + 3600,
+                        "duration": 3
+                    }
+                ]
+            }
+        });
+        // Missing birthday => never triggers
+        let none_bday = parse_splash_bundle(None, Some(&splash), now, None, "1230", 0.0);
+        assert!(none_bday.selected_easter_egg.is_none());
+        // Mismatched birthday => never triggers
+        let wrong_bday = parse_splash_bundle(None, Some(&splash), now, Some("0507"), "1230", 0.0);
+        assert!(wrong_bday.selected_easter_egg.is_none());
+        // Matching real birthday => triggers
+        let match_bday = parse_splash_bundle(None, Some(&splash), now, Some("1230"), "1230", 0.0);
+        assert_eq!(match_bday.selected_easter_egg.as_ref().map(|i| i.id), Some(77));
+        assert_eq!(match_bday.selected_easter_egg.as_ref().map(|i| i.source.as_str()), Some("birthday"));
+    }
+}
+
+static SPLASH_ROLL_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn next_splash_roll(seed_nanos: u64) -> f64 {
+    let seq = SPLASH_ROLL_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut z = seed_nanos ^ seq.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z = z ^ (z >> 31);
+    ((z >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+}
+
+fn normalize_birthday_mmdd(raw: &str) -> String {
+    let s = raw.trim();
+    if s.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<&str> = s.split(|c: char| c == '-' || c == '/' || c == '.').collect();
+    let (m, d) = if parts.len() == 3 {
+        (parts[1].parse::<u32>().ok(), parts[2].parse::<u32>().ok())
+    } else if parts.len() == 2 {
+        (parts[0].parse::<u32>().ok(), parts[1].parse::<u32>().ok())
+    } else if s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()) {
+        (s[0..2].parse::<u32>().ok(), s[2..4].parse::<u32>().ok())
+    } else {
+        (None, None)
+    };
+    match (m, d) {
+        (Some(mv), Some(dv)) if (1..=12).contains(&mv) && (1..=31).contains(&dv) => {
+            format!("{mv:02}{dv:02}")
+        }
+        _ => String::new(),
+    }
+}
+
+/// Pure UTC+8 (CST) calendar date formatted as "MMDD".
+fn beijing_mmdd(now_sec: i64) -> String {
+    let cst = now_sec.saturating_add(8 * 3600);
+    let days = cst.div_euclid(86_400);
+    // Howard Hinnant's civil_from_days algorithm.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{m:02}{d:02}")
+}
+
+fn is_allowed_internal_splash_uri(uri: &str) -> bool {
+    let u = uri.trim().to_ascii_lowercase();
+    if u.is_empty() {
+        return true;
+    }
+    if u.contains("mall.bilibili.com")
+        || u.contains("show.bilibili.com")
+        || u.starts_with("bilibili://mall")
+        || u.starts_with("bilibili://vip")
+    {
+        return false;
+    }
+    const ALLOWED_PREFIXES: &[&str] = &[
+        "bilibili://video/",
+        "bilibili://live/",
+        "bilibili://bangumi/",
+        "bilibili://pgc/",
+        "bilibili://dynamic/",
+        "bilibili://space/",
+        "bilibili://opus/",
+        "https://www.bilibili.com/",
+        "https://m.bilibili.com/",
+        "https://live.bilibili.com/",
+        "https://space.bilibili.com/",
+        "https://t.bilibili.com/",
+        "https://b23.tv/",
+    ];
+    ALLOWED_PREFIXES.iter().any(|p| u.starts_with(p))
+}
+
+fn is_commercial_splash_item(v: &Value) -> bool {
+    if v["is_ad"].as_bool().unwrap_or(false)
+        || v["is_ad"].as_i64().unwrap_or(0) != 0
+        || v["is_ad_loc"].as_bool().unwrap_or(false)
+    {
+        return true;
+    }
+    match &v["cm_mark"] {
+        Value::Bool(true) => return true,
+        Value::Number(n) if n.as_i64().unwrap_or(0) > 0 => return true,
+        Value::String(s) if !s.trim().is_empty() && s.trim() != "0" => return true,
+        _ => {}
+    }
+    if !v["ad_cb"].as_str().unwrap_or("").trim().is_empty() {
+        return true;
+    }
+    let src = v["source"].as_str().unwrap_or("").to_ascii_lowercase();
+    if src == "ad" || src.contains("commercial") || src.starts_with("cm") || src.ends_with("_ad") {
+        return true;
+    }
+    // card_type 1 = ad splash, 2 = ad splash variant in some Bilibili responses.
+    let card_type = v["card_type"].as_i64().unwrap_or(0);
+    if card_type == 1 || card_type == 2 {
+        if src != "brand" && src != "birthday" && !v["is_birthday"].as_bool().unwrap_or(false) {
+            return true;
+        }
+    }
+    let uri = v["uri"].as_str().unwrap_or("").trim();
+    if !uri.is_empty() && !is_allowed_internal_splash_uri(uri) {
+        return true;
+    }
+    false
+}
+
+fn parse_probability(v: &Value) -> Option<f64> {
+    let p = match v {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    if !p.is_finite() {
+        return None;
+    }
+    let norm = if p > 1.0 { p / 100.0 } else { p };
+    Some(norm.clamp(0.0, 1.0))
+}
+
+fn is_within_splash_window(item: &SplashItem, now_sec: i64) -> bool {
+    if item.begin_time > 0 && now_sec < item.begin_time {
+        return false;
+    }
+    if item.end_time > 0 && now_sec > item.end_time {
+        return false;
+    }
+    true
+}
+
+fn select_easter_egg(
+    items: &[SplashItem],
+    now_sec: i64,
+    user_birthday_mmdd: Option<&str>,
+    today_mmdd: &str,
+    roll: f64,
+) -> Option<SplashItem> {
+    let user_bday = user_birthday_mmdd
+        .map(normalize_birthday_mmdd)
+        .filter(|s| !s.is_empty());
+    let is_birthday_today = user_bday.as_deref() == Some(today_mmdd) && !today_mmdd.is_empty();
+
+    let mut birthday_candidates = Vec::new();
+    let mut other_candidates = Vec::new();
+    for item in items {
+        if !item.is_easter_egg || !is_within_splash_window(item, now_sec) {
+            continue;
+        }
+        if item.source == "birthday" {
+            if is_birthday_today {
+                birthday_candidates.push(item);
+            }
+        } else {
+            other_candidates.push(item);
+        }
+    }
+
+    for candidate in birthday_candidates.into_iter().chain(other_candidates) {
+        match candidate.probability {
+            Some(p) => {
+                if roll < p {
+                    return Some(candidate.clone());
+                }
+            }
+            None => return Some(candidate.clone()),
+        }
+    }
+    None
+}
+
+pub fn parse_splash_bundle(
+    brand_json: Option<&Value>,
+    splash_json: Option<&Value>,
+    now_sec: i64,
+    user_birthday_mmdd: Option<&str>,
+    today_mmdd: &str,
+    roll: f64,
+) -> SplashBundle {
+    let mut items: Vec<SplashItem> = Vec::new();
+    let mut expired_brand_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    let mut pull_interval = 0i64;
+
+    if let Some(bj) = brand_json {
+        let data = &bj["data"];
+        let pi = data["pull_interval"].as_i64().unwrap_or(0);
+        if pi > 0 {
+            pull_interval = pi;
+        }
+        if let Some(list) = data["list"].as_array() {
+            for entry in list {
+                if is_commercial_splash_item(entry) {
+                    continue;
+                }
+                let id = entry["id"].as_i64().unwrap_or(0);
+                let thumb = normalize_url(entry["thumb"].as_str().unwrap_or(""));
+                if id <= 0 || thumb.is_empty() {
+                    continue;
+                }
+                let logo_url = normalize_url(entry["logo_url"].as_str().unwrap_or(""));
+                let title = entry["thumb_name"]
+                    .as_str()
+                    .or_else(|| entry["title"].as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let mode = entry["mode"].as_str().unwrap_or("").trim().to_string();
+                let uri_raw = entry["uri"].as_str().unwrap_or("").trim();
+                let uri = if is_allowed_internal_splash_uri(uri_raw) {
+                    uri_raw.to_string()
+                } else {
+                    String::new()
+                };
+                items.push(SplashItem {
+                    id,
+                    title,
+                    thumb,
+                    logo_url,
+                    mode,
+                    source: "brand".into(),
+                    begin_time: entry["begin_time"].as_i64().unwrap_or(0),
+                    end_time: entry["end_time"].as_i64().unwrap_or(0),
+                    duration: entry["duration"].as_i64().unwrap_or(3).clamp(1, 10) as i32,
+                    probability: parse_probability(&entry["probability"]),
+                    uri,
+                    is_easter_egg: false,
+                });
+            }
+        }
+        if let Some(shows) = data["show"].as_array() {
+            for sh in shows {
+                let id = sh["id"].as_i64().unwrap_or(0);
+                if id <= 0 {
+                    continue;
+                }
+                let begin = sh["begin_time"].as_i64().unwrap_or(0);
+                let end = sh["end_time"].as_i64().unwrap_or(0);
+                if end > 0 && now_sec > end {
+                    expired_brand_ids.insert(id);
+                    continue;
+                }
+                let duration = sh["duration"].as_i64().unwrap_or(3).clamp(1, 10) as i32;
+                let probability = parse_probability(&sh["probability"]);
+                if let Some(item) = items.iter_mut().find(|it| it.source == "brand" && it.id == id) {
+                    item.begin_time = begin;
+                    item.end_time = end;
+                    item.duration = duration;
+                    item.probability = probability;
+                    if begin <= 0 || now_sec >= begin {
+                        item.is_easter_egg = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if !expired_brand_ids.is_empty() {
+        items.retain(|it| !(it.source == "brand" && expired_brand_ids.contains(&it.id)));
+    }
+
+    if let Some(sj) = splash_json {
+        let data = &sj["data"];
+        let pi = data["pull_interval"].as_i64().unwrap_or(0);
+        if pull_interval <= 0 && pi > 0 {
+            pull_interval = pi;
+        }
+        let mut show_meta: std::collections::HashMap<i64, (i64, i64, i32, Option<f64>)> =
+            std::collections::HashMap::new();
+        if let Some(shows) = data["show"].as_array() {
+            for sh in shows {
+                let id = sh["id"].as_i64().unwrap_or(0);
+                if id <= 0 {
+                    continue;
+                }
+                let begin = sh["begin_time"].as_i64().unwrap_or(0);
+                let end = sh["end_time"].as_i64().unwrap_or(0);
+                let dur = sh["duration"].as_i64().unwrap_or(3).clamp(1, 10) as i32;
+                let prob = parse_probability(&sh["probability"]);
+                show_meta.insert(id, (begin, end, dur, prob));
+            }
+        }
+        if let Some(list) = data["list"].as_array() {
+            for entry in list {
+                if is_commercial_splash_item(entry) {
+                    continue;
+                }
+                let id = entry["id"].as_i64().unwrap_or(0);
+                let thumb = normalize_url(entry["thumb"].as_str().unwrap_or(""));
+                if id <= 0 || thumb.is_empty() {
+                    continue;
+                }
+                let (sh_begin, sh_end, sh_dur, sh_prob) =
+                    show_meta.get(&id).copied().unwrap_or((0, 0, 0, None));
+                let begin_time = entry["begin_time"].as_i64().filter(|&v| v > 0).unwrap_or(sh_begin);
+                let end_time = entry["end_time"].as_i64().filter(|&v| v > 0).unwrap_or(sh_end);
+                if end_time > 0 && now_sec > end_time {
+                    continue;
+                }
+                let duration_raw = entry["duration"].as_i64().filter(|&v| v > 0).unwrap_or(sh_dur as i64);
+                let duration = if duration_raw > 0 { duration_raw } else { 3 }.clamp(1, 10) as i32;
+                let probability = parse_probability(&entry["probability"]).or(sh_prob);
+                let title = entry["title"]
+                    .as_str()
+                    .or_else(|| entry["thumb_name"].as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let src_raw = entry["source"].as_str().unwrap_or("").to_ascii_lowercase();
+                let is_bday = entry["is_birthday"].as_bool().unwrap_or(false)
+                    || src_raw.contains("birthday")
+                    || title.contains("生日");
+                let source = if is_bday { "birthday" } else { "event" };
+                let uri_raw = entry["uri"].as_str().unwrap_or("").trim();
+                let uri = if is_allowed_internal_splash_uri(uri_raw) {
+                    uri_raw.to_string()
+                } else {
+                    String::new()
+                };
+                let new_item = SplashItem {
+                    id,
+                    title,
+                    thumb,
+                    logo_url: normalize_url(entry["logo_url"].as_str().unwrap_or("")),
+                    mode: entry["mode"].as_str().unwrap_or("full").trim().to_string(),
+                    source: source.into(),
+                    begin_time,
+                    end_time,
+                    duration,
+                    probability,
+                    uri,
+                    is_easter_egg: true,
+                };
+                if let Some(existing) = items
+                    .iter_mut()
+                    .find(|it| it.source == new_item.source && it.id == new_item.id)
+                {
+                    if existing.title.is_empty() && !new_item.title.is_empty() {
+                        existing.title = new_item.title;
+                    }
+                    if existing.logo_url.is_empty() && !new_item.logo_url.is_empty() {
+                        existing.logo_url = new_item.logo_url;
+                    }
+                    if existing.uri.is_empty() && !new_item.uri.is_empty() {
+                        existing.uri = new_item.uri;
+                    }
+                    existing.begin_time = new_item.begin_time;
+                    existing.end_time = new_item.end_time;
+                    existing.duration = new_item.duration;
+                    existing.probability = new_item.probability.or(existing.probability);
+                    existing.is_easter_egg = true;
+                } else {
+                    items.push(new_item);
+                }
+            }
+        }
+    }
+
+    let selected_easter_egg = select_easter_egg(&items, now_sec, user_birthday_mmdd, today_mmdd, roll);
+    SplashBundle {
+        items,
+        selected_easter_egg,
+        pull_interval,
     }
 }
 
