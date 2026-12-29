@@ -74,6 +74,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView btnQrLogin;
     private TextView btnModeToggle;
     private View columnTipBar;
+    private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
 
     private static final String STATE_CURRENT_TAB = "state_current_tab";
     private static final String STATE_HOME_FILTER = "state_home_filter";
@@ -130,11 +131,53 @@ public final class PhoneMainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_phone_main);
 
         View root = findViewById(R.id.root_container);
-        DisplaySafeAreaHelper.applySafePadding(root);
-
         View drawerPanel = findViewById(R.id.drawer_panel);
         DisplaySafeAreaHelper.applySafePadding(drawerPanel, true, true, false, true);
         updateDrawerWidth(drawerPanel);
+
+        BottomNavigationView bottomNavInit = findViewById(R.id.bottom_nav);
+        DisplaySafeAreaHelper.applySafePadding(bottomNavInit, true, false, true, true);
+
+        final View appBarInset = findViewById(R.id.app_bar);
+        final View topBarRowInset = findViewById(R.id.top_bar_row);
+        final View searchBarInset = findViewById(R.id.search_bar);
+        final View chipStripInset = findViewById(R.id.chip_strip);
+        final View cardAccountInset = findViewById(R.id.card_account);
+        final View mineBodyInset = findViewById(R.id.mine_body_container);
+        final int topRowL = topBarRowInset != null ? topBarRowInset.getPaddingLeft() : 0;
+        final int topRowT = topBarRowInset != null ? topBarRowInset.getPaddingTop() : 0;
+        final int topRowR = topBarRowInset != null ? topBarRowInset.getPaddingRight() : 0;
+        final int topRowB = topBarRowInset != null ? topBarRowInset.getPaddingBottom() : 0;
+        final int searchL = searchBarInset != null ? searchBarInset.getPaddingLeft() : 0;
+        final int searchT = searchBarInset != null ? searchBarInset.getPaddingTop() : 0;
+        final int searchR = searchBarInset != null ? searchBarInset.getPaddingRight() : 0;
+        final int searchB = searchBarInset != null ? searchBarInset.getPaddingBottom() : 0;
+        final int chipL = chipStripInset != null ? chipStripInset.getPaddingLeft() : 0;
+        final int chipT = chipStripInset != null ? chipStripInset.getPaddingTop() : 0;
+        final int chipR = chipStripInset != null ? chipStripInset.getPaddingRight() : 0;
+        final int chipB = chipStripInset != null ? chipStripInset.getPaddingBottom() : 0;
+        final int cardL = cardAccountInset != null ? cardAccountInset.getPaddingLeft() : 0;
+        final int cardT = cardAccountInset != null ? cardAccountInset.getPaddingTop() : 0;
+        final int cardR = cardAccountInset != null ? cardAccountInset.getPaddingRight() : 0;
+        final int cardB = cardAccountInset != null ? cardAccountInset.getPaddingBottom() : 0;
+        final int mineBodyL = mineBodyInset != null ? mineBodyInset.getPaddingLeft() : 0;
+        final int mineBodyT = mineBodyInset != null ? mineBodyInset.getPaddingTop() : 0;
+        final int mineBodyR = mineBodyInset != null ? mineBodyInset.getPaddingRight() : 0;
+        final int mineBodyB = mineBodyInset != null ? mineBodyInset.getPaddingBottom() : 0;
+        DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
+            safeInsetLeft = l;
+            safeInsetTop = t;
+            safeInsetRight = r;
+            safeInsetBottom = b;
+            if (appBarInset != null) appBarInset.setPadding(0, t, 0, 0);
+            if (topBarRowInset != null) topBarRowInset.setPadding(topRowL + l, topRowT, topRowR + r, topRowB);
+            if (searchBarInset != null) searchBarInset.setPadding(searchL + l, searchT, searchR + r, searchB);
+            if (chipStripInset != null) chipStripInset.setPadding(chipL + l, chipT, chipR + r, chipB);
+            if (cardAccountInset != null) cardAccountInset.setPadding(cardL + l, cardT + t, cardR + r, cardB);
+            if (mineBodyInset != null) mineBodyInset.setPadding(mineBodyL + l, mineBodyT, mineBodyR + r, mineBodyB);
+            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(l, t, r);
+            applyFeedSafeInsets();
+        });
 
         repo = BiliRepository.get(this);
         drawerLayout = findViewById(R.id.drawer_layout);
@@ -312,7 +355,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
         View appBar = findViewById(R.id.app_bar);
         ThemeHelper.applyActivityChrome(this, appBar, swipeRefresh, nav, null);
         applyHomeHeaderTheme();
-        ThemeHelper.applyMineCardTheme(this, findViewById(R.id.card_account), pbMineExp);
+        applyMineHeaderTheme();
+        syncStatusBarForCurrentTab();
+        if (dynamicAdapter != null) {
+            dynamicAdapter.setHeaderSafeInsets(safeInsetLeft, safeInsetTop, safeInsetRight);
+        }
+        applyFeedSafeInsets();
         reloadCurrentTab();
         autoRefreshProfile();
         org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
@@ -477,7 +525,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         // Dynamic tab is a single-column mixed feed, not a video grid.
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
-            rvVideos.setPadding(0, 0, 0, 0);
+            applyFeedSafeInsets();
             // Reuse manager/adapter on fold/split so scroll survives.
             if (!(rvVideos.getLayoutManager() instanceof LinearLayoutManager)
                     || rvVideos.getLayoutManager()
@@ -500,8 +548,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 1, widthDp - 10f);
         currentColumns = cols;
         boolean wide = cols >= 2;
-        int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
-        rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
+        applyFeedSafeInsets();
         boolean showingLive = (rvVideos.getAdapter() == liveAdapter);
 
         if (videoAdapter == null || wide != isWideFeed) {
@@ -812,24 +859,74 @@ public final class PhoneMainActivity extends AppCompatActivity {
         syncNavFillIcons(nav);
     }
 
+    private void applyFeedSafeInsets() {
+        if (rvVideos == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        boolean isDynamic = currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist;
+        if (isDynamic) {
+            rvVideos.setPadding(0, 0, 0, 0);
+            if (swipeRefresh != null) {
+                swipeRefresh.setProgressViewOffset(false, safeInsetTop, safeInsetTop + Math.round(48 * density));
+            }
+        } else {
+            int gridPad = Math.round(5 * density);
+            rvVideos.setPadding(gridPad + safeInsetLeft, gridPad, gridPad + safeInsetRight, gridPad);
+            if (swipeRefresh != null) {
+                swipeRefresh.setProgressViewOffset(false, 0, Math.round(48 * density));
+            }
+        }
+    }
+
+    private void syncStatusBarForCurrentTab() {
+        boolean showingMineTop = currentTab == R.id.nav_mine && !viewingMineSublist && !viewingSearch;
+        int topBg = showingMineTop
+                ? ThemeHelper.mineCardTopColor(this)
+                : ThemeHelper.effectiveTopBarBg(this);
+        ThemeHelper.applySystemBars(this, topBg);
+    }
+
+    private void applyMineHeaderTheme() {
+        ThemeHelper.applyMineCardTheme(this, findViewById(R.id.card_account), pbMineExp);
+        TextView[] primaryTexts = new TextView[]{
+                tvAccountInfo, tvStatDynamic, tvStatFollowing, tvStatFollower
+        };
+        TextView[] secondaryTexts = new TextView[]{
+                tvCoreVersion, btnQrLogin,
+                findViewById(R.id.tv_stat_dynamic_label),
+                findViewById(R.id.tv_stat_following_label),
+                findViewById(R.id.tv_stat_follower_label)
+        };
+        ImageView ivCast = findViewById(R.id.btn_mine_cast);
+        ImageView ivScan = findViewById(R.id.btn_mine_scan);
+        ImageView ivTheme = findViewById(R.id.btn_mine_theme);
+        ImageView ivNight = findViewById(R.id.btn_mine_night);
+        ImageView ivEdit = findViewById(R.id.btn_mine_edit);
+        ThemeHelper.applyMineCardTint(this, primaryTexts, secondaryTexts,
+                ivCast, ivScan, ivTheme, ivNight, ivEdit);
+    }
+
     /** Ensure top bar, tabs, +分区 button, end fade scrim, icons, and tip banner meet contrast. */
     private void applyHomeHeaderTheme() {
         ThemeHelper.Palette p = ThemeHelper.currentPalette(this);
         boolean colored = !p.isDark && p.id != 0;
-        int effectiveBg = p.isDark ? 0xFF141519
-                : (colored ? p.headerBg
-                : androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
+        int effectiveBg = ThemeHelper.effectiveTopBarBg(this);
+        View appBar = findViewById(R.id.app_bar);
+        if (appBar != null) {
+            appBar.setBackgroundColor(effectiveBg);
+        }
         View topRow = findViewById(R.id.top_bar_row);
         if (topRow != null) {
-            topRow.setBackgroundColor(colored ? p.headerBg : effectiveBg);
+            topRow.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         }
         ImageView ivMenu = findViewById(R.id.btn_menu) instanceof ImageView ? findViewById(R.id.btn_menu) : null;
         ImageView ivBell = findViewById(R.id.iv_top_bell);
         ImageView ivAction = findViewById(R.id.btn_top_action) instanceof ImageView ? findViewById(R.id.btn_top_action) : null;
         ThemeHelper.applyHeaderTint(this, tvBrand, ivMenu, ivBell, ivAction);
 
-        int tabSel = colored ? p.headerFg : p.accentColor;
-        int tabNorm = colored ? ((p.headerFg & 0x00FFFFFF) | 0xCC000000) : ThemeHelper.textSecondary(this);
+        int tabSel = colored ? ThemeHelper.effectiveTopBarFg(this)
+                : (p.isDark ? p.accentColor
+                : androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.bili_pink));
+        int tabNorm = colored ? ThemeHelper.secondaryOnColor(effectiveBg) : ThemeHelper.textSecondary(this);
         if (homeTabLayout != null) {
             homeTabLayout.setTabTextColors(tabNorm, tabSel);
             homeTabLayout.setSelectedTabIndicatorColor(tabSel);
@@ -852,10 +949,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
             int tipTextColor;
             int tipActionColor;
             if (colored) {
-                tipBg.setColor((p.headerFg & 0x00FFFFFF) | 0x22000000);
-                tipBg.setStroke((int) Math.max(1f, d), (p.headerFg & 0x00FFFFFF) | 0x44000000);
-                tipTextColor = p.headerFg;
-                tipActionColor = p.headerFg;
+                int fg = ThemeHelper.effectiveTopBarFg(this);
+                tipBg.setColor((fg & 0x00FFFFFF) | 0x22000000);
+                tipBg.setStroke((int) Math.max(1f, d), (fg & 0x00FFFFFF) | 0x44000000);
+                tipTextColor = fg;
+                tipActionColor = fg;
             } else {
                 tipBg.setColor(androidx.core.content.ContextCompat.getColor(
                         this, org.bili.rust.ui.R.color.cinema_surface_2));
@@ -1847,6 +1945,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        syncStatusBarForCurrentTab();
         refreshUnreadBadge();
         // Returning from the message center: server-side mark-read can lag
         // a beat, so re-pull once shortly after to sync the bell badge
@@ -2002,7 +2101,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (tvStatFollowing != null) tvStatFollowing.setText(String.valueOf(s.following));
             if (tvStatFollower != null) tvStatFollower.setText(String.valueOf(s.follower));
             btnQrLogin.setText("空间");
-            org.bili.rust.ui.IconHelper.compoundEnd(btnQrLogin, org.bili.rust.ui.R.drawable.ic_line_chevron_right, ThemeHelper.textSecondary(this), 16);
+            org.bili.rust.ui.IconHelper.compoundEnd(btnQrLogin, org.bili.rust.ui.R.drawable.ic_line_chevron_right,
+                    ThemeHelper.secondaryOnColor(ThemeHelper.mineCardTopColor(this)), 16);
             if (s.face != null && !s.face.isEmpty()) {
                 ivTopAvatar.setVisibility(View.VISIBLE);
                 tvTopAvatar.setVisibility(View.GONE);
@@ -2082,7 +2182,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
             }
             v.setLayoutParams(lp);
         }
-        if (ownTop) return;
+        if (ownTop) {
+            applyFeedSafeInsets();
+            syncStatusBarForCurrentTab();
+            return;
+        }
         boolean home = currentTab == R.id.nav_home && !viewingSearch && !viewingMineSublist;
         boolean titled = !home;
         if (tvBrand != null) tvBrand.setVisibility(titled ? View.VISIBLE : View.GONE);
@@ -2100,6 +2204,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
             ThemeHelper.applyHeaderTint(this, tvBrand, (ImageView) menu, ivBell, ivAction);
             menu.setContentDescription(back ? "返回" : "打开菜单");
         }
+        applyFeedSafeInsets();
+        syncStatusBarForCurrentTab();
     }
 
     private void updateTabVisibility() {

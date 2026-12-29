@@ -84,6 +84,15 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private long liveUpCount;
     private boolean guestPrompt = false;
     private Runnable onGuestLoginClick;
+    private int headerInsetLeft, headerInsetTop, headerInsetRight;
+
+    public void setHeaderSafeInsets(int left, int top, int right) {
+        if (headerInsetLeft == left && headerInsetTop == top && headerInsetRight == right) return;
+        headerInsetLeft = left;
+        headerInsetTop = top;
+        headerInsetRight = right;
+        notifyItemChanged(0);
+    }
 
     public void setGuestPrompt(boolean enabled, Runnable onLoginClick) {
         boolean changed = (this.guestPrompt != enabled) || (this.onGuestLoginClick != onLoginClick);
@@ -346,29 +355,50 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     // ---- header: tabs + 最常访问 strip ----
 
     private void buildHeader(Context ctx, LinearLayout root) {
-        root.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 2));
-        LinearLayout tabs = new LinearLayout(ctx);
-        tabs.setLayoutParams(new LinearLayout.LayoutParams(
+        root.setPadding(0, 0, 0, 0);
+        ThemeHelper.Palette p = ThemeHelper.currentPalette(ctx);
+        boolean colored = !p.isDark && p.id != 0;
+        int headerBg = ThemeHelper.effectiveTopBarBg(ctx);
+
+        LinearLayout topBar = new LinearLayout(ctx);
+        topBar.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setGravity(Gravity.CENTER_VERTICAL);
-        tabs.addView(buildTab(ctx, "全部", "all"));
-        tabs.addView(buildTab(ctx, "投稿", "video"));
-        tabs.addView(buildTab(ctx, "番剧", "pgc"));
-        tabs.addView(buildTab(ctx, "专栏", "article"));
-        tabs.addView(buildTab(ctx, "UP", "up"));
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(headerBg);
+        topBar.setPadding(
+                dp(ctx, 10) + headerInsetLeft,
+                dp(ctx, 6) + headerInsetTop,
+                dp(ctx, 10) + headerInsetRight,
+                dp(ctx, 6));
+        topBar.addView(buildTab(ctx, "全部", "all", colored, headerBg));
+        topBar.addView(buildTab(ctx, "投稿", "video", colored, headerBg));
+        topBar.addView(buildTab(ctx, "番剧", "pgc", colored, headerBg));
+        topBar.addView(buildTab(ctx, "专栏", "article", colored, headerBg));
+        topBar.addView(buildTab(ctx, "UP", "up", colored, headerBg));
         View spacer = new View(ctx);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(
                 0, 1, 1f));
-        tabs.addView(spacer);
-        tabs.addView(buildPublishButton(ctx));
-        root.addView(tabs);
+        topBar.addView(spacer);
+        topBar.addView(buildPublishButton(ctx, colored, headerBg));
+        root.addView(topBar);
 
-        if (!upList.isEmpty() && "all".equals(feedTab)) buildUpStrip(ctx, root);
+        if (!upList.isEmpty() && "all".equals(feedTab)) {
+            LinearLayout upWrap = new LinearLayout(ctx);
+            upWrap.setOrientation(LinearLayout.VERTICAL);
+            upWrap.setPadding(
+                    dp(ctx, 10) + headerInsetLeft,
+                    0,
+                    dp(ctx, 10) + headerInsetRight,
+                    dp(ctx, 2));
+            buildUpStrip(ctx, upWrap);
+            root.addView(upWrap, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
     }
 
-    /** Circular pink + at the right end of the tab row: publish a dynamic. */
-    private View buildPublishButton(Context ctx) {
+    /** Circular + at the right end of the tab row: publish a dynamic. */
+    private View buildPublishButton(Context ctx, boolean colored, int headerBg) {
         android.widget.ImageView btn = new android.widget.ImageView(ctx);
         int size = dp(ctx, 40); // >=40dp touch target
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
@@ -376,10 +406,19 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         btn.setLayoutParams(lp);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(ThemeHelper.brandPink(ctx));
+        int iconColor;
+        if (colored) {
+            int fg = ThemeHelper.contrastOnColor(headerBg);
+            bg.setColor((fg & 0x00FFFFFF) | 0x26000000);
+            iconColor = fg;
+        } else {
+            int accent = ThemeHelper.brandPink(ctx);
+            bg.setColor(accent);
+            iconColor = ThemeHelper.contrastOnColor(accent);
+        }
         btn.setBackground(bg);
         btn.setImageResource(R.drawable.ic_line_plus);
-        btn.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        btn.setImageTintList(android.content.res.ColorStateList.valueOf(iconColor));
         btn.setPadding(dp(ctx, 11), dp(ctx, 11), dp(ctx, 11), dp(ctx, 11));
         MotionHelper.addRipple(btn);
         btn.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
@@ -390,7 +429,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return btn;
     }
 
-    private View buildTab(Context ctx, String label, String tabKey) {
+    private View buildTab(Context ctx, String label, String tabKey, boolean colored, int headerBg) {
         boolean selected = tabKey.equals(feedTab);
         LinearLayout tab = new LinearLayout(ctx);
         tab.setOrientation(LinearLayout.VERTICAL);
@@ -403,8 +442,11 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         tab.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         tab.setMinimumWidth(dp(ctx, widthDp < 360f ? 44 : 52));
+        int selColor = colored ? ThemeHelper.contrastOnColor(headerBg) : primary(ctx);
+        int normColor = colored ? ThemeHelper.secondaryOnColor(headerBg) : secondary(ctx);
+        int barColor = colored ? ThemeHelper.contrastOnColor(headerBg) : ThemeHelper.brandPink(ctx);
         TextView tv = text(ctx, label, (selected ? 16f : 15f) * scale,
-                selected ? primary(ctx) : secondary(ctx), selected);
+                selected ? selColor : normColor, selected);
         tv.setSingleLine(true);
         tv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -412,7 +454,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         View bar = new View(ctx);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setColor(selected ? ThemeHelper.brandPink(ctx) : Color.TRANSPARENT);
+        bg.setColor(selected ? barColor : Color.TRANSPARENT);
         bg.setCornerRadius(dp(ctx, 999));
         bar.setBackground(bg);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 3));

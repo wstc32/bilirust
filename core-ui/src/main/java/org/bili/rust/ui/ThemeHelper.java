@@ -138,6 +138,27 @@ public final class ThemeHelper {
         return "清爽日间（哔哩粉）";
     }
 
+    public static int mineCardTopColor(Palette p) {
+        return p.isDark
+                ? blendWithAlpha(p.accentColor, 0x38, 0x1A1C22)
+                : (p.id == 0 ? 0xFFFDF2F6 : blendWithAlpha(p.headerBg, 0x36, 0xFFFFFF));
+    }
+
+    public static int mineCardTopColor(Context ctx) {
+        return mineCardTopColor(currentPalette(ctx));
+    }
+
+    public static int effectiveTopBarBg(Context ctx) {
+        Palette p = currentPalette(ctx);
+        if (p.isDark) return 0xFF141519;
+        if (p.id != 0) return p.headerBg;
+        return ContextCompat.getColor(ctx, R.color.yt_surface_root);
+    }
+
+    public static int effectiveTopBarFg(Context ctx) {
+        return contrastOnColor(effectiveTopBarBg(ctx));
+    }
+
     /**
      * Dynamically adapts status bar & navigation bar icon brightness to the actual
      * top bar background luminance and dark mode state — never hardcoded white/black.
@@ -150,8 +171,11 @@ public final class ThemeHelper {
             w.setStatusBarColor(Color.TRANSPARENT);
             w.setNavigationBarColor(Color.TRANSPARENT);
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            w.setStatusBarContrastEnforced(false);
+        }
         boolean night = isNightActive(act);
-        boolean lightStatusIcons = !night && isLightColor(topBarBgColor);
+        boolean lightStatusIcons = isLightBackground(topBarBgColor);
         boolean lightNavIcons = !night;
         WindowInsetsControllerCompat ctrl = new WindowInsetsControllerCompat(w, w.getDecorView());
         ctrl.setAppearanceLightStatusBars(lightStatusIcons);
@@ -190,13 +214,9 @@ public final class ThemeHelper {
             rail.setItemTextColor(navColors);
             rail.setItemActiveIndicatorColor(indicatorColors);
         }
-        int effectiveTopBg = dark ? 0xFF141519 : p.headerBg;
+        int effectiveTopBg = effectiveTopBarBg(act);
         if (topBar != null) {
-            if (!dark && p.id != 0) {
-                topBar.setBackgroundColor(p.headerBg);
-            } else if (dark) {
-                topBar.setBackgroundColor(0xFF141519);
-            }
+            topBar.setBackgroundColor(effectiveTopBg);
         }
         applySystemBars(act, effectiveTopBg);
     }
@@ -204,8 +224,7 @@ public final class ThemeHelper {
     /** Tints header title & action icons so they stay legible on both colored and dark top bars. */
     public static void applyHeaderTint(Context ctx, TextView title, ImageView... icons) {
         if (ctx == null) return;
-        Palette p = currentPalette(ctx);
-        int fg = (!p.isDark && p.id != 0) ? p.headerFg : textPrimary(ctx);
+        int fg = effectiveTopBarFg(ctx);
         if (title != null) title.setTextColor(fg);
         if (icons != null) {
             for (ImageView iv : icons) {
@@ -219,9 +238,7 @@ public final class ThemeHelper {
         if (ctx == null) return;
         Palette p = currentPalette(ctx);
         if (cardAccount != null) {
-            int start = p.isDark
-                    ? blendWithAlpha(p.accentColor, 0x38, 0x1A1C22)
-                    : (p.id == 0 ? 0xFFFDF2F6 : blendWithAlpha(p.headerBg, 0x36, 0xFFFFFF));
+            int start = mineCardTopColor(p);
             int end = p.isDark ? 0xFF18191F : 0xFFFFFFFF;
             GradientDrawable grad = new GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM, new int[]{start, end});
@@ -233,12 +250,36 @@ public final class ThemeHelper {
         }
     }
 
+    /** Adapts Mine header text and icon colors to the Mine banner top background (WCAG AA). */
+    public static void applyMineCardTint(Context ctx, TextView[] primaryTexts,
+                                         TextView[] secondaryTexts, ImageView... icons) {
+        if (ctx == null) return;
+        int start = mineCardTopColor(ctx);
+        int fg = contrastOnColor(start);
+        int fgSub = secondaryOnColor(start);
+        if (primaryTexts != null) {
+            for (TextView tv : primaryTexts) {
+                if (tv != null) tv.setTextColor(fg);
+            }
+        }
+        if (secondaryTexts != null) {
+            for (TextView tv : secondaryTexts) {
+                if (tv != null) tv.setTextColor(fgSub);
+            }
+        }
+        if (icons != null) {
+            for (ImageView iv : icons) {
+                if (iv != null) iv.setColorFilter(fg);
+            }
+        }
+    }
+
     private static int blendWithAlpha(int fg, int alpha, int bg) {
         float a = alpha / 255f;
         int r = Math.round(((fg >> 16) & 0xFF) * a + ((bg >> 16) & 0xFF) * (1f - a));
         int g = Math.round(((fg >> 8) & 0xFF) * a + ((bg >> 8) & 0xFF) * (1f - a));
         int b = Math.round((fg & 0xFF) * a + (bg & 0xFF) * (1f - a));
-        return Color.rgb(r, g, b);
+        return 0xFF000000 | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
     }
 
     /** Pure-Java WCAG 2.x relative luminance (0.0 = black, 1.0 = white). */
@@ -269,8 +310,17 @@ public final class ThemeHelper {
         return whiteRatio >= darkRatio ? 0xFFFFFFFF : 0xFF18191C;
     }
 
-    private static boolean isLightColor(int color) {
-        return relativeLuminance(color) >= 0.35;
+    /** True when dark foreground icons/text are more legible than white on {@code bgArgb}. */
+    public static boolean isLightBackground(int bgArgb) {
+        return contrastOnColor(bgArgb) == 0xFF18191C;
+    }
+
+    /** Secondary foreground color guaranteed to meet WCAG AA (>= 4.5:1) on {@code bgArgb}. */
+    public static int secondaryOnColor(int bgArgb) {
+        if (isLightBackground(bgArgb)) {
+            return contrastRatio(0xFF4B5058, bgArgb) >= 4.5 ? 0xFF4B5058 : 0xFF18191C;
+        }
+        return contrastRatio(0xFFD4D7DD, bgArgb) >= 4.5 ? 0xFFD4D7DD : 0xFFFFFFFF;
     }
 
     public static int textPrimary(Context ctx) {

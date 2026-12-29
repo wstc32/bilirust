@@ -64,6 +64,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private View tabletRegionStrip;
     private android.widget.LinearLayout tabletRegionContainer;
     private View tabletColumnTipBar;
+    private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
 
     private int currentTab = R.id.rail_home;
     private int selectedRegionRid = 0;
@@ -107,7 +108,42 @@ public final class TabletMainActivity extends AppCompatActivity {
         applySidebarWidth();
 
         View root = findViewById(R.id.tablet_root);
-        DisplaySafeAreaHelper.applySafePadding(root);
+        final View sideInset = findViewById(R.id.tablet_sidebar);
+        final View topBarInset = findViewById(R.id.tablet_top_bar);
+        final View regionStripInset = findViewById(R.id.tablet_region_strip);
+        final View cardAccountInset = findViewById(R.id.tablet_card_account);
+        final View mineBodyInset = findViewById(R.id.tablet_mine_body);
+        final View minePanelInset = findViewById(R.id.tablet_mine_panel);
+        final int sideL = sideInset != null ? sideInset.getPaddingLeft() : 0;
+        final int sideT = sideInset != null ? sideInset.getPaddingTop() : 0;
+        final int sideR = sideInset != null ? sideInset.getPaddingRight() : 0;
+        final int sideB = sideInset != null ? sideInset.getPaddingBottom() : 0;
+        final int topL = topBarInset != null ? topBarInset.getPaddingLeft() : 0;
+        final int topT = topBarInset != null ? topBarInset.getPaddingTop() : 0;
+        final int topR = topBarInset != null ? topBarInset.getPaddingRight() : 0;
+        final int topB = topBarInset != null ? topBarInset.getPaddingBottom() : 0;
+        final int regL = regionStripInset != null ? regionStripInset.getPaddingLeft() : 0;
+        final int regT = regionStripInset != null ? regionStripInset.getPaddingTop() : 0;
+        final int regR = regionStripInset != null ? regionStripInset.getPaddingRight() : 0;
+        final int regB = regionStripInset != null ? regionStripInset.getPaddingBottom() : 0;
+        final int cardT = cardAccountInset != null ? cardAccountInset.getPaddingTop() : 0;
+        final int cardB = cardAccountInset != null ? cardAccountInset.getPaddingBottom() : 0;
+        final int bodyT = mineBodyInset != null ? mineBodyInset.getPaddingTop() : 0;
+        final int bodyB = mineBodyInset != null ? mineBodyInset.getPaddingBottom() : 0;
+        final int mineB = minePanelInset != null ? minePanelInset.getPaddingBottom() : 0;
+        DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
+            safeInsetLeft = l;
+            safeInsetTop = t;
+            safeInsetRight = r;
+            safeInsetBottom = b;
+            if (sideInset != null) sideInset.setPadding(sideL + l, sideT + t, sideR, sideB + b);
+            if (topBarInset != null) topBarInset.setPadding(topL, topT + t, topR + r, topB);
+            if (regionStripInset != null) regionStripInset.setPadding(regL, regT, regR + r, regB);
+            if (minePanelInset != null) minePanelInset.setPadding(0, 0, 0, mineB + b);
+            applyTabletMineSafePadding(cardT, cardB, bodyT, bodyB);
+            applyTabletFeedSafeInsets();
+            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(0, t, r);
+        });
 
         repo = BiliRepository.get(this);
         swipeRefresh = findViewById(R.id.swipe_refresh);
@@ -335,7 +371,9 @@ public final class TabletMainActivity extends AppCompatActivity {
                     ? "已开启夜间模式" : "已关闭夜间模式", Toast.LENGTH_SHORT).show();
         });
         View tabletSpace = findViewById(R.id.btn_tablet_space);
-        if (tabletSpace instanceof TextView) org.bili.rust.ui.IconHelper.compoundEnd((TextView) tabletSpace, org.bili.rust.ui.R.drawable.ic_line_chevron_right, ThemeHelper.textSecondary(this), 16);
+        if (tabletSpace instanceof TextView) org.bili.rust.ui.IconHelper.compoundEnd(
+                (TextView) tabletSpace, org.bili.rust.ui.R.drawable.ic_line_chevron_right,
+                ThemeHelper.secondaryOnColor(ThemeHelper.mineCardTopColor(this)), 16);
         if (tabletSpace != null) tabletSpace.setOnClickListener(v -> {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess != null && sess.mid > 0) {
@@ -423,8 +461,13 @@ public final class TabletMainActivity extends AppCompatActivity {
         rebuildTabletRegions();
         updateVisibility();
         ThemeHelper.applyActivityChrome(this, findViewById(R.id.tablet_top_bar), swipeRefresh, null, rail);
-        ThemeHelper.applyHeaderTint(this, tvHeader);
-        ThemeHelper.applyMineCardTheme(this, null, pbTabletExp);
+        ThemeHelper.applyHeaderTint(this, tvHeader, findViewById(R.id.iv_tablet_bell));
+        applyTabletMineHeaderTheme();
+        syncStatusBarForCurrentTab();
+        if (dynamicAdapter != null) {
+            dynamicAdapter.setHeaderSafeInsets(0, safeInsetTop, safeInsetRight);
+        }
+        applyTabletFeedSafeInsets();
         reloadCurrent();
         autoRefreshProfile();
         org.bili.rust.ui.SplashOverlayHelper.showIfConfigured(this);
@@ -539,6 +582,7 @@ public final class TabletMainActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        syncStatusBarForCurrentTab();
         refreshUnreadBadge();
         // Returning from the message center: server-side mark-read can lag
         // a beat, so re-pull once shortly after to sync the bell badge
@@ -738,19 +782,91 @@ public final class TabletMainActivity extends AppCompatActivity {
                 }
             });
         }
-        // Mine page: centered readable column (max ~1120dp) instead
-        // of Go rows stretched edge to edge.
+        // Mine page: centered readable column (max ~1120dp) while
+        // header card background stays full-bleed into status bar.
         if (minePanel != null) {
+            View card = findViewById(R.id.tablet_card_account);
+            View body = findViewById(R.id.tablet_mine_body);
             float density = getResources().getDisplayMetrics().density;
-            float sideDp = Math.max(24f, (contentWidthDp() - 1120f) / 2f);
-            minePanel.setPadding(Math.round(sideDp * density),
-                    Math.round(20 * density), Math.round(sideDp * density),
-                    Math.round(48 * density));
+            int cardPadV = Math.round(18 * density);
+            int cardTop = card != null ? card.getPaddingTop() : cardPadV;
+            int cardBot = card != null ? card.getPaddingBottom() : cardPadV;
+            int bodyTop = body != null ? body.getPaddingTop() : 0;
+            int bodyBot = body != null ? body.getPaddingBottom() : 0;
+            applyTabletMineSafePadding(cardTop - safeInsetTop, cardBot, bodyTop, bodyBot);
+            minePanel.setPadding(0, 0, 0, Math.round(48 * density) + safeInsetBottom);
         }
+        applyTabletFeedSafeInsets();
         if (videoAdapter != null) {
             videoAdapter.setShowAvatar(cols == 1);
             videoAdapter.setColumns(cols, contentWidthDp());
         }
+    }
+
+    private void applyTabletMineSafePadding(int baseCardTop, int baseCardBot,
+                                            int baseBodyTop, int baseBodyBot) {
+        float density = getResources().getDisplayMetrics().density;
+        float sideDp = Math.max(24f, (contentWidthDp() - 1120f) / 2f);
+        int sidePx = Math.round(sideDp * density);
+        View card = findViewById(R.id.tablet_card_account);
+        if (card != null) {
+            card.setPadding(sidePx, Math.max(0, baseCardTop) + safeInsetTop,
+                    sidePx + safeInsetRight, Math.max(0, baseCardBot));
+        }
+        View body = findViewById(R.id.tablet_mine_body);
+        if (body != null) {
+            body.setPadding(sidePx, Math.max(0, baseBodyTop),
+                    sidePx + safeInsetRight, Math.max(0, baseBodyBot));
+        }
+    }
+
+    private void applyTabletFeedSafeInsets() {
+        if (rvVideos == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        boolean dynamic = currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist;
+        if (dynamic) {
+            rvVideos.setPadding(0, 0, 0, Math.round(12 * density) + safeInsetBottom);
+            if (swipeRefresh != null) {
+                swipeRefresh.setProgressViewOffset(false, safeInsetTop, safeInsetTop + Math.round(48 * density));
+            }
+        } else {
+            rvVideos.setPadding(
+                    Math.round(6 * density),
+                    Math.round(8 * density),
+                    Math.round(6 * density) + safeInsetRight,
+                    Math.round(12 * density) + safeInsetBottom);
+            if (swipeRefresh != null) {
+                swipeRefresh.setProgressViewOffset(false, 0, Math.round(48 * density));
+            }
+        }
+    }
+
+    private void syncStatusBarForCurrentTab() {
+        boolean showingMineTop = currentTab == R.id.rail_mine && !viewingMineSublist && !viewingSearch;
+        int topBg = showingMineTop
+                ? ThemeHelper.mineCardTopColor(this)
+                : ThemeHelper.effectiveTopBarBg(this);
+        ThemeHelper.applySystemBars(this, topBg);
+    }
+
+    private void applyTabletMineHeaderTheme() {
+        ThemeHelper.applyMineCardTheme(this, findViewById(R.id.tablet_card_account), pbTabletExp);
+        TextView[] primaryTexts = new TextView[]{
+                tvAccount, tvTabletStatDynamic, tvTabletStatFollowing, tvTabletStatFollower
+        };
+        TextView[] secondaryTexts = new TextView[]{
+                tvTabletCoinsExp,
+                findViewById(R.id.btn_tablet_space),
+                findViewById(R.id.tv_tablet_stat_dynamic_label),
+                findViewById(R.id.tv_tablet_stat_following_label),
+                findViewById(R.id.tv_tablet_stat_follower_label)
+        };
+        ImageView ivCast = findViewById(R.id.btn_tablet_mine_cast);
+        ImageView ivTheme = findViewById(R.id.btn_tablet_mine_theme);
+        ImageView ivNight = findViewById(R.id.btn_tablet_mine_night);
+        ImageView ivEdit = findViewById(R.id.btn_tablet_mine_edit);
+        ThemeHelper.applyMineCardTint(this, primaryTexts, secondaryTexts,
+                ivCast, ivTheme, ivNight, ivEdit);
     }
 
     /** Sidebar stays <=200dp and collapses to a 64dp icon rail when
@@ -1004,7 +1120,11 @@ public final class TabletMainActivity extends AppCompatActivity {
                 && !viewingSearch && !viewingMineSublist;
         View topBar = findViewById(R.id.tablet_top_bar);
         if (topBar != null) topBar.setVisibility(ownTop ? View.GONE : View.VISIBLE);
-        if (ownTop) return;
+        if (ownTop) {
+            applyTabletFeedSafeInsets();
+            syncStatusBarForCurrentTab();
+            return;
+        }
         boolean refreshable = homeFamily;
         View search = findViewById(R.id.et_tablet_search);
         View mode = findViewById(R.id.btn_tablet_mode);
@@ -1019,6 +1139,9 @@ public final class TabletMainActivity extends AppCompatActivity {
                 ? View.VISIBLE : View.GONE);
         if (qr != null) qr.setVisibility(account && !viewingSearch && !viewingMineSublist
                 ? View.VISIBLE : View.GONE);
+        ThemeHelper.applyHeaderTint(this, tvHeader, findViewById(R.id.iv_tablet_bell));
+        applyTabletFeedSafeInsets();
+        syncStatusBarForCurrentTab();
     }
 
     private void updateVisibility() {

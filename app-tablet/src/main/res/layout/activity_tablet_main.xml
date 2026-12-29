@@ -389,7 +389,8 @@
         <LinearLayout
             android:id="@+id/tablet_top_bar"
             android:layout_width="match_parent"
-            android:layout_height="60dp"
+            android:layout_height="wrap_content"
+            android:minHeight="60dp"
             android:background="@color/yt_surface_root"
             android:elevation="2dp"
             android:gravity="center_vertical"
@@ -474,6 +475,7 @@
                 android:focusable="true">
 
                 <ImageView
+                    android:id="@+id/iv_tablet_bell"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                             android:padding="10dp"
@@ -625,9 +627,6 @@
             android:layout_weight="1"
             android:clipToPadding="false"
             android:overScrollMode="never"
-            android:paddingStart="24dp"
-            android:paddingTop="20dp"
-            android:paddingEnd="24dp"
             android:paddingBottom="48dp"
             android:scrollbars="none"
             android:visibility="gone">
@@ -639,6 +638,7 @@
 
                 <!-- Account header: full-bleed, no card frame -->
                 <LinearLayout
+                    android:id="@+id/tablet_card_account"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -782,6 +782,7 @@
                                     android:visibility="gone" />
 
                                 <ImageView
+                                    android:id="@+id/btn_tablet_mine_edit"
                                     android:layout_width="28dp"
                                     android:layout_height="24dp"
                                         android:paddingStart="6dp"
@@ -844,6 +845,7 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_tablet_stat_dynamic_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="动态"
@@ -878,6 +880,7 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_tablet_stat_following_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="关注"
@@ -912,6 +915,7 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_tablet_stat_follower_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="粉丝"
@@ -920,6 +924,14 @@
                         </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/tablet_mine_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="24dp"
+                    android:paddingEnd="24dp">
 
                 <!-- YouTube-Style Horizontal Watch History Section -->
                 <LinearLayout
@@ -999,12 +1011,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_messages"
                     style="@style/Bili.MenuRow"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp"
                     android:layout_marginTop="@dimen/space_16">
 
                     <ImageView
@@ -1021,15 +1032,11 @@
                 </LinearLayout>
 
                 <View
-                    style="@style/Bili.MenuDivider"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp" />
+                    style="@style/Bili.MenuDivider" />
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_relations"
-                    style="@style/Bili.MenuRow"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp">
+                    style="@style/Bili.MenuRow">
 
                     <ImageView
                         style="@style/Bili.MenuRowIcon"
@@ -1044,15 +1051,11 @@
                 </LinearLayout>
 
                 <View
-                    style="@style/Bili.MenuDivider"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp" />
+                    style="@style/Bili.MenuDivider" />
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_settings"
-                    style="@style/Bili.MenuRow"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp">
+                    style="@style/Bili.MenuRow">
 
                     <ImageView
                         style="@style/Bili.MenuRowIcon"
@@ -1067,15 +1070,11 @@
                 </LinearLayout>
 
                 <View
-                    style="@style/Bili.MenuDivider"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp" />
+                    style="@style/Bili.MenuDivider" />
 
                 <LinearLayout
                     android:id="@+id/btn_tablet_logout"
-                    style="@style/Bili.MenuRow"
-                    android:layout_marginStart="-24dp"
-                    android:layout_marginEnd="-24dp">
+                    style="@style/Bili.MenuRow">
 
                     <ImageView
                         style="@style/Bili.MenuRowIcon"
