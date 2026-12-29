@@ -71,11 +71,13 @@ public final class EmotePickerDialog {
             if (onPick != null) onPick.accept(emote.text);
         });
 
-        new MaterialAlertDialogBuilder(ctx)
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
                 .setTitle("表情")
                 .setView(root)
                 .setNegativeButton("关闭", null)
-                .show();
+                .create();
+        MotionHelper.applySheetAnimation(dialog);
+        dialog.show();
     }
 
     private static final class EmoteAdapter extends BaseAdapter {

@@ -39,6 +39,11 @@ import java.util.List;
  * All parsing and requests live in Rust; this is the Android UI shell.
  */
 public final class DynamicDetailActivity extends AppCompatActivity {
+    public static final String EXTRA_FOCUS_COMMENT = "focus_comment";
+    public static final String EXTRA_COMMENT_OID = "comment_oid";
+    public static final String EXTRA_COMMENT_TYPE = "comment_type";
+    public static final String EXTRA_COMMENT_ID = "comment_id";
+
     public interface OnVideoClick { void onVideoClick(BiliModels.VideoCard card); }
     public interface OnLiveClick { void onLiveClick(long roomId, String title, String uname); }
 
@@ -48,16 +53,35 @@ public final class DynamicDetailActivity extends AppCompatActivity {
 
     public static void launch(Context ctx, BiliModels.DynamicItem item,
                               OnVideoClick video, OnLiveClick live) {
+        launch(ctx, item, video, live, false);
+    }
+
+    public static void launch(Context ctx, BiliModels.DynamicItem item,
+                              OnVideoClick video, OnLiveClick live,
+                              boolean focusComment) {
         pendingItem = item;
         pendingVideo = video;
         pendingLive = live;
         Intent i = new Intent(ctx, DynamicDetailActivity.class);
-        if (item != null) i.putExtra("id_str", item.idStr);
-        ctx.startActivity(i);
+        if (item != null) {
+            i.putExtra("id_str", item.idStr);
+            if (item.commentOid > 0) {
+                i.putExtra(EXTRA_COMMENT_OID, item.commentOid);
+                i.putExtra(EXTRA_COMMENT_TYPE, item.commentType);
+            }
+        }
+        if (focusComment) i.putExtra(EXTRA_FOCUS_COMMENT, true);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     private BiliRepository repo;
     private BiliModels.DynamicItem item;
+    private OnVideoClick videoClick;
+    private OnLiveClick liveClick;
+    private ScrollView scrollView;
+    private View commentsSection;
+    private boolean focusComment;
+    private boolean didAutoScrollToComments;
     private LinearLayout contentBox;
     private TextView statusTv;
     private ReplyAdapter replyAdapter;
@@ -88,12 +112,26 @@ public final class DynamicDetailActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         SmoothFeedHelper.requestHighRefreshRate(this);
         repo = BiliRepository.get(this);
         item = pendingItem;
+        videoClick = pendingVideo;
+        liveClick = pendingLive;
         pendingItem = null;
+        pendingVideo = null;
+        pendingLive = null;
+        focusComment = getIntent().getBooleanExtra(EXTRA_FOCUS_COMMENT, false);
+        if (item != null && item.commentOid <= 0) {
+            long oidExtra = getIntent().getLongExtra(EXTRA_COMMENT_OID, 0L);
+            if (oidExtra > 0) {
+                item.commentOid = oidExtra;
+                item.commentType = getIntent().getIntExtra(EXTRA_COMMENT_TYPE, item.commentType > 0 ? item.commentType : 17);
+            }
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -113,19 +151,19 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         top.addView(text("动态详情", 16f, ThemeHelper.textPrimary(this), true));
         root.addView(top);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+        scrollView = new ScrollView(this);
+        scrollView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        scroll.setFillViewport(true);
+        scrollView.setFillViewport(true);
         contentBox = new LinearLayout(this);
         contentBox.setOrientation(LinearLayout.VERTICAL);
         contentBox.setPadding(dp(16), dp(8), dp(16), dp(16));
-        scroll.addView(contentBox);
-        root.addView(scroll);
-        scroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            View child = scroll.getChildAt(0);
+        scrollView.addView(contentBox);
+        root.addView(scrollView);
+        scrollView.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            View child = scrollView.getChildAt(0);
             if (child == null) return;
-            int diff = child.getBottom() - (scroll.getHeight() + scroll.getScrollY());
+            int diff = child.getBottom() - (scrollView.getHeight() + scrollView.getScrollY());
             if (diff < dp(400)) loadReplies(false);
         });
 
@@ -135,17 +173,34 @@ public final class DynamicDetailActivity extends AppCompatActivity {
 
         if (item != null) {
             renderItem(item);
-            loadReplies(true);
-            // Refresh full detail in background (richer segments/images).
+            if (item.commentOid > 0) {
+                loadReplies(true);
+            } else if (statusTv != null) {
+                statusTv.setText("评论加载中…");
+            }
+            // Refresh full detail in background (richer segments/images and comment_oid).
             if (item.idStr != null && !item.idStr.isEmpty()) {
                 repo.getDynamicDetail(item.idStr, new BiliRepository.Callback<BiliModels.DynamicItem>() {
                     @Override public void onSuccess(BiliModels.DynamicItem data) {
                         if (isFinishing() || isDestroyed() || data == null) return;
                         item = data;
                         renderItem(item);
+                        if (replyAdapter != null && item.commentOid > 0) {
+                            replyAdapter.setInlineSubReplies(repo, item.commentOid, item.commentType);
+                        }
+                        if (loadedReplyCount == 0 && !loadingReplies) {
+                            loadReplies(true);
+                        }
                     }
-                    @Override public void onError(String message) { }
+                    @Override public void onError(String message) {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (item != null && item.commentOid <= 0 && statusTv != null) {
+                            statusTv.setText("评论加载失败: " + message);
+                        }
+                    }
                 });
+            } else if (item.commentOid <= 0 && statusTv != null) {
+                statusTv.setText("该动态暂不支持评论");
             }
         } else {
             String id = getIntent().getStringExtra("id_str");
@@ -233,7 +288,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                     ContextCompat.getColor(this, R.color.live_red), 9);
             live.setPadding(0, dp(12), 0, dp(4));
             live.setOnClickListener(v -> {
-                if (pendingLive != null) pendingLive.onLiveClick(d.liveRoomId, d.title, d.authorName);
+                if (liveClick != null) liveClick.onLiveClick(d.liveRoomId, d.title, d.authorName);
             });
             contentBox.addView(live, insertAt++);
             if (!d.images.isEmpty()) contentBox.addView(buildImages(d), insertAt++);
@@ -261,6 +316,16 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             box.addView(fbody);
             if (!d.forward.images.isEmpty()) box.addView(buildImages(d.forward));
             if (d.forward.video != null) box.addView(buildVideoCard(d.forward.video));
+            final BiliModels.DynamicItem fwd = d.forward;
+            box.setClickable(true);
+            MotionHelper.addRipple(box);
+            box.setOnClickListener(v -> {
+                if (fwd.video != null && videoClick != null) {
+                    videoClick.onVideoClick(fwd.video);
+                } else {
+                    DynamicDetailActivity.launch(DynamicDetailActivity.this, fwd, videoClick, liveClick, false);
+                }
+            });
             contentBox.addView(box, insertAt++);
         }
         TextView stat = text("", 12.5f, ThemeHelper.textSecondary(this), false);
@@ -274,6 +339,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         contentBox.addView(stat, insertAt);
 
         if (keepFrom < 0) buildCommentsSection();
+        maybeScrollToComments();
     }
 
     private View buildVideoCard(BiliModels.VideoCard card) {
@@ -293,7 +359,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         RichTextHelper.makeSelectable(title);
         box.addView(title);
         box.setOnClickListener(v -> {
-            if (pendingVideo != null) pendingVideo.onVideoClick(card);
+            if (videoClick != null) videoClick.onVideoClick(card);
         });
         return box;
     }
@@ -363,9 +429,9 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         replyAdapter.setOnTimestampClickListener((targetMs, label) -> {
             BiliModels.VideoCard card = item != null ? item.video : null;
             if (card == null && item != null && item.forward != null) card = item.forward.video;
-            if (card != null && pendingVideo != null) {
+            if (card != null && videoClick != null) {
                 card.startMs = targetMs;
-                pendingVideo.onVideoClick(card);
+                videoClick.onVideoClick(card);
             }
         });
         replyAdapter.setOnReplyActionListener(target -> {
@@ -377,7 +443,17 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         });
         rv.setAdapter(replyAdapter);
         section.addView(rv);
+        commentsSection = section;
         contentBox.addView(section);
+    }
+
+    private void maybeScrollToComments() {
+        if (!focusComment || didAutoScrollToComments || scrollView == null || commentsSection == null) return;
+        scrollView.post(() -> {
+            if (isFinishing() || isDestroyed() || didAutoScrollToComments) return;
+            scrollView.smoothScrollTo(0, Math.max(0, commentsSection.getTop()));
+            didAutoScrollToComments = true;
+        });
     }
 
     /** Links stay in-app: live/video/dynamic/space/short-link dispatch. */
@@ -386,24 +462,24 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             String url = seg.jumpUrl != null && !seg.jumpUrl.isEmpty() ? seg.jumpUrl : seg.text;
             LinkRouter.dispatch(this, url, new LinkRouter.Host() {
                 @Override public void onVideo(BiliModels.VideoCard card) {
-                    if (pendingVideo != null) pendingVideo.onVideoClick(card);
+                    if (videoClick != null) videoClick.onVideoClick(card);
                 }
                 @Override public void onLive(long roomId) {
-                    if (pendingLive != null) pendingLive.onLiveClick(roomId, "", "");
+                    if (liveClick != null) liveClick.onLiveClick(roomId, "", "");
                 }
                 @Override public void onDynamic(String idStr) {
                     LinkRouter.openDynamic(DynamicDetailActivity.this, idStr,
-                            pendingVideo, pendingLive);
+                            videoClick, liveClick);
                 }
                 @Override public void onSpace(long mid) {
                     UpSpaceDialog.show(DynamicDetailActivity.this, mid, "", "",
-                            card -> { if (pendingVideo != null) pendingVideo.onVideoClick(card); });
+                            card -> { if (videoClick != null) videoClick.onVideoClick(card); });
                 }
             });
         } else if ("at".equals(seg.kind) && seg.rid > 0) {
             UpSpaceDialog.show(this, seg.rid,
                     seg.text != null ? seg.text.replace("@", "") : "", "",
-                    card -> { if (pendingVideo != null) pendingVideo.onVideoClick(card); });
+                    card -> { if (videoClick != null) videoClick.onVideoClick(card); });
         } else if ("topic".equals(seg.kind)) {
             M3Feedback.snackbar(this, seg.text, Toast.LENGTH_SHORT).show();
         }
@@ -454,6 +530,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
                         if (!repliesEnd && ++replyPageGuard < 30) {
                             loadReplies(false);
                         }
+                        if (first) maybeScrollToComments();
                     }
                     @Override public void onError(String message) {
                         loadingReplies = false;
@@ -632,9 +709,23 @@ public final class DynamicDetailActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onBackPressed() {
+        if (replyTarget != null) {
+            replyTarget = null;
+            if (etInput != null) etInput.setHint("发一条友善的评论...");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
+    }
+
+    @Override
     protected void onDestroy() {
-        pendingVideo = null;
-        pendingLive = null;
         super.onDestroy();
     }
 }

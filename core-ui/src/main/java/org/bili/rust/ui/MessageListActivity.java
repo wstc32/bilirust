@@ -31,21 +31,22 @@ public final class MessageListActivity extends AppCompatActivity {
         if (playerClassName != null && !playerClassName.isEmpty()) {
             i.putExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS, playerClassName);
         }
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     private LinearLayout listBox;
     private String playerClassName;
+    private String kind = "reply_at";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         playerClassName = getIntent().getStringExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS);
-        String kind = getIntent().getStringExtra("kind");
-        if (kind == null) kind = "reply_at";
+        String k = getIntent().getStringExtra("kind");
+        kind = k != null ? k : "reply_at";
         String titleText = "like".equals(kind) ? "收到喜欢"
                 : "sys".equals(kind) ? "系统通知"
                 : "fans".equals(kind) ? "新增粉丝" : "回复与@";
@@ -190,24 +191,49 @@ public final class MessageListActivity extends AppCompatActivity {
     }
 
     private void open(BiliModels.MessageItem m) {
+        final boolean focusComment = "reply_at".equals(kind) || "like".equals(kind);
+        final DynamicDetailActivity.OnVideoClick videoCb = card -> {
+            if (card != null && MessageCenterActivity.openVideo(
+                    this, playerClassName, card.bvid, card.title, false)) {
+                finish();
+            }
+        };
         if (m.bvid != null && !m.bvid.isEmpty()
-                && MessageCenterActivity.openVideo(this, playerClassName, m.bvid, m.targetTitle)) {
+                && MessageCenterActivity.openVideo(this, playerClassName, m.bvid, m.targetTitle, focusComment)) {
             finish();
         } else if (m.dynamicId != null && !m.dynamicId.isEmpty()) {
             BiliModels.DynamicItem item = new BiliModels.DynamicItem();
             item.idStr = m.dynamicId;
-            DynamicDetailActivity.launch(this, item, null, null);
-        } else if (m.uri != null && m.uri.startsWith("http")) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.uri)));
-            } catch (Exception e) {
-                M3Feedback.snackbar(this, "无法打开该消息链接", Toast.LENGTH_SHORT).show();
-            }
+            DynamicDetailActivity.launch(this, item, videoCb, null, focusComment);
+        } else if (m.uri != null && !m.uri.isEmpty()) {
+            LinkRouter.dispatch(this, m.uri, new LinkRouter.Host() {
+                @Override public void onVideo(BiliModels.VideoCard card) {
+                    if (card != null && MessageCenterActivity.openVideo(
+                            MessageListActivity.this, playerClassName, card.bvid, card.title, focusComment)) {
+                        finish();
+                    }
+                }
+                @Override public void onLive(long roomId) {
+                    LinkRouter.openExternal(MessageListActivity.this, m.uri);
+                }
+                @Override public void onDynamic(String idStr) {
+                    LinkRouter.openDynamic(MessageListActivity.this, idStr, videoCb, null, focusComment);
+                }
+                @Override public void onSpace(long mid) {
+                    UpSpaceDialog.show(MessageListActivity.this, mid, "", "",
+                            card -> {
+                                if (card != null && MessageCenterActivity.openVideo(
+                                        MessageListActivity.this, playerClassName, card.bvid, card.title, false)) {
+                                    finish();
+                                }
+                            });
+                }
+            });
         } else if (m.senderMid > 0) {
             UpSpaceDialog.show(this, m.senderMid, m.senderName, m.senderAvatar,
                     card -> {
                         if (card != null && MessageCenterActivity.openVideo(
-                                this, playerClassName, card.bvid, card.title)) {
+                                this, playerClassName, card.bvid, card.title, false)) {
                             finish();
                         }
                     });
@@ -225,5 +251,11 @@ public final class MessageListActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

@@ -325,6 +325,7 @@ public final class UpSpaceDialog {
             int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
             w.setLayout(Math.min((int) (screenW * 0.94f), (int) (540 * d)), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 }

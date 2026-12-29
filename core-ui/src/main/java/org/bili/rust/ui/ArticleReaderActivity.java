@@ -30,17 +30,27 @@ import java.util.ArrayList;
  * 正文接口拿不到时降级为封面+摘要+评论并明确提示，不假装完成阅读页。
  */
 public final class ArticleReaderActivity extends AppCompatActivity {
+    public static final String EXTRA_FOCUS_COMMENT = "focus_comment";
     private static BiliModels.DynamicItem pendingItem;
 
     public static void launch(Context ctx, BiliModels.DynamicItem item) {
+        launch(ctx, item, false);
+    }
+
+    public static void launch(Context ctx, BiliModels.DynamicItem item, boolean focusComment) {
         pendingItem = item;
         Intent i = new Intent(ctx, ArticleReaderActivity.class);
         if (item != null) i.putExtra("article_id", item.articleId);
-        ctx.startActivity(i);
+        if (focusComment) i.putExtra(EXTRA_FOCUS_COMMENT, true);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     private BiliRepository repo;
     private BiliModels.DynamicItem item;
+    private ScrollView scrollView;
+    private View commentsSection;
+    private boolean focusComment;
+    private boolean didAutoScrollToComments;
     private LinearLayout contentBox;
     private TextView statusTv;
     private ReplyAdapter replyAdapter;
@@ -60,12 +70,15 @@ public final class ArticleReaderActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         SmoothFeedHelper.requestHighRefreshRate(this);
         repo = BiliRepository.get(this);
         item = pendingItem;
         pendingItem = null;
+        focusComment = getIntent().getBooleanExtra(EXTRA_FOCUS_COMMENT, false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -84,19 +97,19 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         top.addView(text("专栏", 16f, ThemeHelper.textPrimary(this), true));
         root.addView(top);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+        scrollView = new ScrollView(this);
+        scrollView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        scroll.setFillViewport(true);
+        scrollView.setFillViewport(true);
         contentBox = new LinearLayout(this);
         contentBox.setOrientation(LinearLayout.VERTICAL);
         contentBox.setPadding(dp(16), dp(8), dp(16), dp(16));
-        scroll.addView(contentBox);
-        root.addView(scroll);
-        scroll.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            View child = scroll.getChildAt(0);
+        scrollView.addView(contentBox);
+        root.addView(scrollView);
+        scrollView.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            View child = scrollView.getChildAt(0);
             if (child == null) return;
-            int diff = child.getBottom() - (scroll.getHeight() + scroll.getScrollY());
+            int diff = child.getBottom() - (scrollView.getHeight() + scrollView.getScrollY());
             if (diff < dp(400)) loadReplies(false);
         });
 
@@ -306,7 +319,18 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         });
         rv.setAdapter(replyAdapter);
         section.addView(rv);
+        commentsSection = section;
         contentBox.addView(section);
+        maybeScrollToComments();
+    }
+
+    private void maybeScrollToComments() {
+        if (!focusComment || didAutoScrollToComments || scrollView == null || commentsSection == null) return;
+        scrollView.post(() -> {
+            if (isFinishing() || isDestroyed() || didAutoScrollToComments) return;
+            scrollView.smoothScrollTo(0, Math.max(0, commentsSection.getTop()));
+            didAutoScrollToComments = true;
+        });
     }
 
     private void loadReplies(boolean first) {
@@ -337,6 +361,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
                                     : (repliesEnd ? "没有更多评论了" : "加载中…"));
                         }
                         if (!repliesEnd && ++replyPageGuard < 30) loadReplies(false);
+                        if (first) maybeScrollToComments();
                     }
                     @Override public void onError(String message) {
                         loadingReplies = false;
@@ -438,5 +463,21 @@ public final class ArticleReaderActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (replyTarget != null) {
+            replyTarget = null;
+            if (etInput != null) etInput.setHint("发一条友善的评论...");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

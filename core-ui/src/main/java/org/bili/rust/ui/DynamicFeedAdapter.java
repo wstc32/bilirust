@@ -56,6 +56,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     public interface OnLiveClickListener { void onLiveClick(long roomId, String title, String uname); }
     public interface OnAuthorClickListener { void onAuthorClick(BiliModels.DynamicItem item); }
     public interface OnDetailClickListener { void onDetailClick(BiliModels.DynamicItem item); }
+    public interface OnCommentClickListener { void onCommentClick(BiliModels.DynamicItem item); }
     /** Tab key: all/video/pgc/article/up; host refetches the feed. */
     public interface OnFeedTabListener { void onFeedTab(String tab); }
     public interface OnLiveListListener { void onLiveList(); }
@@ -64,12 +65,14 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     public interface OnTopicListener { void onTopic(String keyword); }
 
     private OnDetailClickListener detailListener;
+    private OnCommentClickListener commentListener;
     private OnFeedTabListener tabListener;
     private OnLiveListListener liveListListener;
     private OnUnfollowListener unfollowListener;
     private OnTopicListener topicListener;
 
     public void setOnDetailClickListener(OnDetailClickListener l) { this.detailListener = l; }
+    public void setOnCommentClickListener(OnCommentClickListener l) { this.commentListener = l; }
     public void setOnFeedTabListener(OnFeedTabListener l) { this.tabListener = l; }
     public void setOnLiveListListener(OnLiveListListener l) { this.liveListListener = l; }
     public void setOnUnfollowListener(OnUnfollowListener l) { this.unfollowListener = l; }
@@ -848,6 +851,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 
@@ -1036,7 +1040,11 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     private void onStatClick(Context ctx, BiliModels.DynamicItem item, int idx, TextView tv) {
-        if (idx == 1) { openDetail(item); return; } // 评论 -> detail comments
+        if (idx == 1) { // 评论 -> detail comments
+            if (commentListener != null) commentListener.onCommentClick(item);
+            else openDetail(item);
+            return;
+        }
         if (idx == 0) { // 转发 -> system share
             String link = item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()
                     ? "https://www.bilibili.com/video/" + item.video.bvid
@@ -1100,10 +1108,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             TextView tv = text(ctx, labels[i], 12.5f, color, false);
             IconHelper.compoundStart(tv, icons[i], color, 16);
             tv.setGravity(Gravity.CENTER);
-            tv.setPadding(0, dp(ctx, 4), 0, dp(ctx, 2));
+            tv.setMinHeight(dp(ctx, 40));
+            tv.setPadding(dp(ctx, 4), dp(ctx, 10), dp(ctx, 4), dp(ctx, 10));
             tv.setLayoutParams(new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tv.setClickable(true);
+            MotionHelper.addRipple(tv);
             final int idx = i;
             tv.setOnClickListener(v -> onStatClick(ctx, item, idx, tv));
             row.addView(tv);

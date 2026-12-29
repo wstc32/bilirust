@@ -146,6 +146,7 @@ public final class QrLoginDialog {
             pollToken[0]++;
             handler.removeCallbacksAndMessages(null);
         });
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
 
         final int myToken = ++pollToken[0];

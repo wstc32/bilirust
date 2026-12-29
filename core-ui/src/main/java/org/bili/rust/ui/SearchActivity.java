@@ -64,6 +64,7 @@ public final class SearchActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
         prefs = UiPrefs.get(this);
@@ -365,5 +366,11 @@ public final class SearchActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

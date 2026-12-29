@@ -232,6 +232,7 @@ public final class EpisodePickerDrawer {
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(0.32f);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 

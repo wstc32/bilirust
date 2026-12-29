@@ -45,6 +45,7 @@ public final class BangumiDetailDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, IconHelper.dp(act, 360)));
         dialog.setContentView(root);
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
         BiliRepository.get(act).getBangumiDetail(item.seasonId, item.epId,
                 new BiliRepository.Callback<BiliModels.BangumiDetail>() {

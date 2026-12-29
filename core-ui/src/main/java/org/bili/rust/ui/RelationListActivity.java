@@ -30,8 +30,7 @@ public final class RelationListActivity extends AppCompatActivity {
         if (playerActivityClass != null) {
             i.putExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS, playerActivityClass.getName());
         }
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     private BiliRepository repo;
@@ -49,6 +48,7 @@ public final class RelationListActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
         playerClassName = getIntent().getStringExtra(MessageCenterActivity.EXTRA_PLAYER_CLASS);
@@ -312,5 +312,11 @@ public final class RelationListActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

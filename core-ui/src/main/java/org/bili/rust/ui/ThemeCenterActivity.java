@@ -36,16 +36,14 @@ public final class ThemeCenterActivity extends AppCompatActivity {
     public static void launch(Context ctx, Runnable onApplied) {
         pendingOnApplied = onApplied;
         Intent i = new Intent(ctx, ThemeCenterActivity.class);
-        if (!(ctx instanceof android.app.Activity)) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         d = getResources().getDisplayMetrics().density;
@@ -367,6 +365,12 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         btnBg.setColor(p.accentColor);
         btnBg.setCornerRadius(22 * d);
         btnApply.setBackground(btnBg);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 
     @Override

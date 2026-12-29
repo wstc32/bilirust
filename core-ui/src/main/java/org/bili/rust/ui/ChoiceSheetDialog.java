@@ -98,6 +98,7 @@ public final class ChoiceSheetDialog {
         root.addView(cancel);
 
         dialog.setContentView(root);
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 }

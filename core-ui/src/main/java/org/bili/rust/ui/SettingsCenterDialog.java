@@ -166,6 +166,7 @@ public final class SettingsCenterDialog {
             int h = Math.min((int) (540 * d), (int) (screenH * 0.82f));
             dialog.getWindow().setLayout(w, h);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 

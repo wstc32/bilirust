@@ -176,13 +176,24 @@ public final class LinkRouter {
     public static void openDynamic(Context ctx, String idStr,
                                    DynamicDetailActivity.OnVideoClick video,
                                    DynamicDetailActivity.OnLiveClick live) {
+        openDynamic(ctx, idStr, video, live, false);
+    }
+
+    /** Fetch dynamic detail by id and open it in-app, optionally focusing comments. */
+    public static void openDynamic(Context ctx, String idStr,
+                                   DynamicDetailActivity.OnVideoClick video,
+                                   DynamicDetailActivity.OnLiveClick live,
+                                   boolean focusComment) {
         if (ctx == null || idStr == null || idStr.isEmpty()) return;
         M3Feedback.snackbar(ctx, "正在打开动态…", Toast.LENGTH_SHORT).show();
         BiliRepository.get(ctx).getDynamicDetail(idStr,
                 new BiliRepository.Callback<BiliModels.DynamicItem>() {
                     @Override public void onSuccess(BiliModels.DynamicItem item) {
-                        if (item != null) DynamicDetailActivity.launch(ctx, item, video, live);
-                        else M3Feedback.snackbar(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
+                        if (item != null) {
+                            DynamicDetailActivity.launch(ctx, item, video, live, focusComment);
+                        } else {
+                            M3Feedback.snackbar(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();
+                        }
                     }
                     @Override public void onError(String message) {
                         M3Feedback.snackbar(ctx, "动态打开失败", Toast.LENGTH_SHORT).show();

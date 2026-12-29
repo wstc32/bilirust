@@ -187,6 +187,7 @@ public final class AuthHubDialog {
                     DisplaySafeAreaHelper.clampDialogWidth(ctx, 390),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 
@@ -516,6 +517,7 @@ public final class AuthHubDialog {
                     DisplaySafeAreaHelper.clampDialogWidth(ctx, 540),
                     DisplaySafeAreaHelper.clampDialogHeight(ctx, 720));
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 
@@ -625,6 +627,7 @@ public final class AuthHubDialog {
                     DisplaySafeAreaHelper.clampDialogWidth(ctx, 360),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 

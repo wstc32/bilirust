@@ -40,8 +40,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
     public static void launch(Context ctx, String qrInput) {
         Intent i = new Intent(ctx, QrConfirmActivity.class);
         i.putExtra(EXTRA_QR, qrInput);
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     public static Intent intent(Context ctx, String qrInput) {
@@ -67,6 +66,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         qrInput = getIntent().getStringExtra(EXTRA_QR);
         if (qrInput == null) qrInput = "";
@@ -292,6 +292,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
             int w = (int) (getResources().getDisplayMetrics().widthPixels * 0.84f);
             dialog.getWindow().setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 
@@ -372,5 +373,11 @@ public final class QrConfirmActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

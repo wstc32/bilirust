@@ -105,6 +105,12 @@
         <item name="android:windowEnterAnimation">@anim/sheet_slide_up</item>
         <item name="android:windowExitAnimation">@anim/sheet_slide_down</item>
     </style>
+    <style name="BiliActivityAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
+        <item name="android:activityOpenExitAnimation">@anim/slide_out_left</item>
+        <item name="android:activityCloseEnterAnimation">@anim/slide_in_left</item>
+        <item name="android:activityCloseExitAnimation">@anim/slide_out_right</item>
+    </style>
 
     <!-- ===== M3 tokens: typography (one scale, three form factors) ===== -->
     <style name="TextAppearance.Bili" parent="TextAppearance.Material3.BodyMedium" />

@@ -40,11 +40,15 @@ public final class MessageCenterActivity extends AppCompatActivity {
         if (playerActivityClass != null) {
             i.putExtra(EXTRA_PLAYER_CLASS, playerActivityClass.getName());
         }
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     static boolean openVideo(Context ctx, String playerClassName, String bvid, String title) {
+        return openVideo(ctx, playerClassName, bvid, title, false);
+    }
+
+    static boolean openVideo(Context ctx, String playerClassName, String bvid, String title,
+                             boolean openComments) {
         if (ctx == null || playerClassName == null || playerClassName.isEmpty()
                 || bvid == null || bvid.isEmpty()) {
             return false;
@@ -53,9 +57,9 @@ public final class MessageCenterActivity extends AppCompatActivity {
         i.setClassName(ctx, playerClassName);
         i.putExtra("bvid", bvid);
         i.putExtra("title", title != null ? title : bvid);
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (openComments) i.putExtra("open_comments", true);
         try {
-            ctx.startActivity(i);
+            MotionHelper.startWithSlide(ctx, i);
             return true;
         } catch (Exception ignored) {
             return false;
@@ -73,6 +77,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         repo = BiliRepository.get(this);
         playerClassName = getIntent().getStringExtra(EXTRA_PLAYER_CLASS);
@@ -410,5 +415,11 @@ public final class MessageCenterActivity extends AppCompatActivity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

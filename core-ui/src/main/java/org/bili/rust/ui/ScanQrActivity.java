@@ -47,8 +47,7 @@ public final class ScanQrActivity extends AppCompatActivity
 
     public static void launch(Context ctx) {
         Intent i = new Intent(ctx, ScanQrActivity.class);
-        if (!(ctx instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     private Camera camera;
@@ -67,6 +66,7 @@ public final class ScanQrActivity extends AppCompatActivity
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         FrameLayout root = new FrameLayout(this);
@@ -375,5 +375,11 @@ public final class ScanQrActivity extends AppCompatActivity
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 }

@@ -71,10 +71,7 @@ public final class SettingsActivity extends AppCompatActivity {
         pendingOnChanged = onChanged;
         Intent i = new Intent(ctx, SettingsActivity.class);
         i.putExtra(EXTRA_IS_TV, isTv);
-        if (!(ctx instanceof android.app.Activity)) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     @Override
@@ -84,6 +81,7 @@ public final class SettingsActivity extends AppCompatActivity {
             ThemeHelper.applySavedTheme(this);
         }
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         d = getResources().getDisplayMetrics().density;
@@ -1175,6 +1173,12 @@ public final class SettingsActivity extends AppCompatActivity {
                 break;
             }
         }
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 
     @Override

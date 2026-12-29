@@ -1,16 +1,19 @@
 package org.bili.rust.ui;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.View;
+import android.view.Window;
 
 /** Intuitive motion, 200-300ms, never on the scroll hot path:
- *  forward = slide in from right, back = reverse, tab/list = fade,
- *  sheets slide up from bottom. All of it honours the in-app
- *  "界面动效" switch and the system animator-duration scale. */
+ *  forward = slide in from right with gentle fade, back = reverse,
+ *  tab/list/viewer = fade (no full-page zoom), sheets slide up from bottom.
+ *  All of it honours the in-app "界面动效" switch and the system
+ *  animator-duration scale. */
 public final class MotionHelper {
     private MotionHelper() {}
 
@@ -28,27 +31,66 @@ public final class MotionHelper {
         }
     }
 
+    /** Apply forward/close slide transitions on the target Activity in onCreate().
+     *  API 34+ expects overrideActivityTransition on the launched Activity itself;
+     *  when motion is disabled (or animator scale is 0), pass 0 to suppress system zoom. */
+    public static void applyActivityTransitions(Activity activity) {
+        if (activity == null) return;
+        boolean on = enabled(activity);
+        if (Build.VERSION.SDK_INT >= 34) {
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,
+                    on ? R.anim.slide_in_right : 0, on ? R.anim.slide_out_left : 0);
+            activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
+                    on ? R.anim.slide_in_left : 0, on ? R.anim.slide_out_right : 0);
+        } else if (!on) {
+            activity.overridePendingTransition(0, 0);
+        }
+    }
+
     /** Start a forward page: new page slides in from the right. */
     public static void startWithSlide(Activity from, Intent intent) {
+        startWithSlide((Context) from, intent);
+    }
+
+    /** Start a forward page from any Context: adds NEW_TASK if needed.
+     *  On API 34+, the target Activity's applyActivityTransitions() drives the transition. */
+    public static void startWithSlide(Context ctx, Intent intent) {
+        if (ctx == null || intent == null) return;
+        if (!(ctx instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            return;
+        }
+        Activity from = (Activity) ctx;
         from.startActivity(intent);
-        if (!enabled(from)) return;
-        if (Build.VERSION.SDK_INT >= 34) {
-            from.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN,
-                    R.anim.slide_in_right, R.anim.slide_out_left);
-        } else {
-            from.overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        if (Build.VERSION.SDK_INT < 34) {
+            boolean on = enabled(from);
+            from.overridePendingTransition(
+                    on ? R.anim.slide_in_right : 0,
+                    on ? R.anim.slide_out_left : 0);
         }
     }
 
     /** Finish a page: reverse of the forward slide. Call after finish(). */
     public static void finishWithSlide(Activity activity) {
-        if (!enabled(activity)) return;
+        if (activity == null) return;
+        boolean on = enabled(activity);
         if (Build.VERSION.SDK_INT >= 34) {
             activity.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE,
-                    R.anim.slide_in_left, R.anim.slide_out_right);
+                    on ? R.anim.slide_in_left : 0, on ? R.anim.slide_out_right : 0);
         } else {
-            activity.overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
+            activity.overridePendingTransition(
+                    on ? R.anim.slide_in_left : 0,
+                    on ? R.anim.slide_out_right : 0);
         }
+    }
+
+    /** Apply bottom slide-in/out window animation for sheets/dialogs, respecting motion prefs. */
+    public static void applySheetAnimation(Dialog dialog) {
+        if (dialog == null) return;
+        Window win = dialog.getWindow();
+        if (win == null) return;
+        win.setWindowAnimations(enabled(dialog.getContext()) ? R.style.BiliSheetAnimation : 0);
     }
 
     /** Cancel any in-flight view property animation and restore neutral transform/alpha. */
@@ -74,29 +116,18 @@ public final class MotionHelper {
         view.animate().alpha(1f).setDuration(220).withEndAction(() -> view.setAlpha(1f)).start();
     }
 
-    /** Image viewer enter: scale+fade from slightly small. */
+    /** Image viewer enter: gentle fade without full-page scaling. */
     public static void zoomIn(View view) {
-        if (view == null) return;
-        view.animate().cancel();
-        if (!enabled(view.getContext())) {
-            view.setAlpha(1f);
-            view.setScaleX(1f);
-            view.setScaleY(1f);
-            return;
-        }
-        view.setAlpha(0f);
-        view.setScaleX(0.92f);
-        view.setScaleY(0.92f);
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(DURATION_MS).start();
+        fadeIn(view);
     }
 
-    /** Ripple foreground for programmatic buttons whose background is a
-     *  custom drawable (keeps the shape, adds press feedback). */
+    /** Bounded ripple foreground for programmatic buttons whose background is a
+     *  custom drawable (keeps the shape, adds press feedback without overflowing). */
     public static void addRipple(View view) {
         if (view == null || Build.VERSION.SDK_INT < 23) return;
         android.util.TypedValue tv = new android.util.TypedValue();
         if (view.getContext().getTheme().resolveAttribute(
-                android.R.attr.selectableItemBackgroundBorderless, tv, true)) {
+                android.R.attr.selectableItemBackground, tv, true)) {
             view.setForeground(androidx.core.content.ContextCompat.getDrawable(
                     view.getContext(), tv.resourceId));
         }

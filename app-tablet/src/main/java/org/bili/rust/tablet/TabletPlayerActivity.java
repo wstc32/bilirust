@@ -180,6 +180,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -218,6 +219,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         currentSeasonId = getIntent().getLongExtra("season_id", 0L);
         currentEpId = getIntent().getLongExtra("ep_id", 0L);
         initialSeekMs = Math.max(0L, getIntent().getLongExtra("pos_ms", 0L));
+        openCommentsOnStart = getIntent().getBooleanExtra("open_comments", false);
         if ((bvid == null || bvid.isEmpty()) && liveRoomId <= 0) {
             DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(getIntent());
             if (deep != null && deep.isValid()) {
@@ -454,12 +456,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         ni.putExtra("bvid", card.bvid);
                         ni.putExtra("title", card.title);
                         if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                     }
                     @Override public void onLive(long roomId) {
                         Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
                         ni.putExtra("live_room_id", roomId);
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                     }
                     @Override public void onDynamic(String idStr) {
                         org.bili.rust.ui.LinkRouter.openDynamic(TabletPlayerActivity.this, idStr,
@@ -468,14 +470,14 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
                                     if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                                 },
                                 (roomId, title, uname) -> {
                                     Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
                                     ni.putExtra("live_room_id", roomId);
                                     ni.putExtra("title", title);
                                     ni.putExtra("live_uname", uname);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                                 });
                     }
                     @Override public void onSpace(long mid) {
@@ -484,7 +486,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                                     Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                                 });
                     }
                 });
@@ -495,7 +497,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                             Intent ni = new Intent(TabletPlayerActivity.this, TabletPlayerActivity.class);
                             ni.putExtra("bvid", card.bvid);
                             ni.putExtra("title", card.title);
-                            startActivity(ni);
+                            org.bili.rust.ui.MotionHelper.startWithSlide(TabletPlayerActivity.this, ni);
                         });
             } else if ("topic".equals(seg.kind)) {
                 org.bili.rust.ui.M3Feedback.snackbar(this, seg.text, Toast.LENGTH_SHORT).show();
@@ -511,7 +513,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             Intent ni = new Intent(this, TabletPlayerActivity.class);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
-            startActivity(ni);
+            org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
             finish();
         }, org.bili.rust.ui.VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
         if (rvRelated != null) {
@@ -557,6 +559,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     }
 
     private boolean isTabletFullscreen = false;
+    private boolean openCommentsOnStart = false;
+    private boolean didAutoScrollComments = false;
 
     private void showRightTab(int idx) {
         if (liveRoomId > 0) {
@@ -902,7 +906,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                             ni.putExtra("bvid", target.bvid);
                             if (target.startMs > 0) ni.putExtra("pos_ms", target.startMs);
                         }
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
                         finish();
                     }));
         }
@@ -1559,7 +1563,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             Intent ni = new Intent(this, TabletPlayerActivity.class);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
-            startActivity(ni);
+            org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
             finish();
         });
     }
@@ -2313,6 +2317,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                             replyTotalHint, replyNextOffset, TabletPlayerActivity.this::onReplyPagerState);
                 }
                 updateCommentsFooter();
+                if (!append && openCommentsOnStart && !didAutoScrollComments
+                        && liveRoomId <= 0 && rvReplies != null) {
+                    didAutoScrollComments = true;
+                    showRightTab(0);
+                    rvReplies.post(() -> {
+                        if (!isFinishing() && !isDestroyed() && rvReplies != null) {
+                            rvReplies.scrollToPosition(0);
+                        }
+                    });
+                }
                 if (!replyIsEnd) startReplyPagerIfNeeded();
             }
             @Override public void onError(String message) {
@@ -2629,6 +2643,10 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         if (isTabletFullscreen) {
             setTabletFullscreen(false);
+            return;
+        }
+        if (replyTarget != null) {
+            clearReplyComposer();
             return;
         }
         super.onBackPressed();

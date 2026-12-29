@@ -272,6 +272,7 @@ public final class RelationListDialog {
             int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
             w.setLayout(Math.min((int) (screenW * 0.92f), (int) (500 * d)), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
 }

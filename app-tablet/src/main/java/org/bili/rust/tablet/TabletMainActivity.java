@@ -103,6 +103,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_tablet_main);
         applySidebarWidth();
@@ -270,6 +271,25 @@ public final class TabletMainActivity extends AppCompatActivity {
                             room.uname = uname != null ? uname : "";
                             openLivePlayer(room);
                         });
+        });
+        dynamicAdapter.setOnCommentClickListener(item -> {
+            if (item.isArticle) {
+                org.bili.rust.ui.ArticleReaderActivity.launch(this, item, true);
+                return;
+            }
+            if (item.video != null && item.video.bvid != null && !item.video.bvid.isEmpty()
+                    && item.forward == null) {
+                openPlayer(item.video, true);
+                return;
+            }
+            org.bili.rust.ui.DynamicDetailActivity.launch(this, item, this::openPlayer,
+                    (roomId, title, uname) -> {
+                        BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
+                        room.roomId = roomId;
+                        room.title = title != null ? title : "";
+                        room.uname = uname != null ? uname : "";
+                        openLivePlayer(room);
+                    }, true);
         });
         applySidebarWidth();
         gridLayoutManager = new GridLayoutManager(this, computeColumns());
@@ -1559,12 +1579,17 @@ public final class TabletMainActivity extends AppCompatActivity {
             };
 
     private void openPlayer(BiliModels.VideoCard card) {
+        openPlayer(card, false);
+    }
+
+    private void openPlayer(BiliModels.VideoCard card, boolean openComments) {
         Intent i = new Intent(this, TabletPlayerActivity.class);
         i.putExtra("bvid", card.bvid);
         i.putExtra("title", card.title);
         if (card.startMs > 0) i.putExtra("pos_ms", card.startMs);
         if (card.seasonId > 0) i.putExtra("season_id", card.seasonId);
         if (card.epId > 0) i.putExtra("ep_id", card.epId);
+        if (openComments) i.putExtra("open_comments", true);
         org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 
@@ -1573,7 +1598,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         i.putExtra("live_room_id", room.roomId);
         i.putExtra("title", room.title);
         i.putExtra("live_uname", room.uname);
-        startActivity(i);
+        org.bili.rust.ui.MotionHelper.startWithSlide(this, i);
     }
 
     @Override

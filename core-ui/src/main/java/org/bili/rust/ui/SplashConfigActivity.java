@@ -193,16 +193,14 @@ public final class SplashConfigActivity extends AppCompatActivity {
     public static void launch(Context ctx, Runnable onSaved) {
         pendingOnSaved = onSaved;
         Intent i = new Intent(ctx, SplashConfigActivity.class);
-        if (!(ctx instanceof android.app.Activity)) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
-        ctx.startActivity(i);
+        MotionHelper.startWithSlide(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
 
         prefs = UiPrefs.get(this);
@@ -719,6 +717,12 @@ public final class SplashConfigActivity extends AppCompatActivity {
         pendingOnSaved = null;
         if (cb != null) cb.run();
         finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        MotionHelper.finishWithSlide(this);
     }
 
     @Override

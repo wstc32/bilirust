@@ -69,6 +69,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private LinearLayout previewRepliesContainer;
     private TextView tvPreviewReplyCount, btnExpandComments, btnSortHot, btnSortNew, tvUpName, btnFollowUp, tvLiveChatBadge;
     private boolean commentsExpanded = false;
+    private boolean openCommentsOnStart = false;
+    private boolean didAutoOpenComments = false;
     private RecyclerView rvReplies;
     private View commentPreviewHeader, watchFeedScroll;
     private org.bili.rust.ui.ReplyPager replyPager;
@@ -201,6 +203,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        org.bili.rust.ui.MotionHelper.applyActivityTransitions(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -245,6 +248,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         currentSeasonId = getIntent().getLongExtra("season_id", 0L);
         currentEpId = getIntent().getLongExtra("ep_id", 0L);
         initialSeekMs = Math.max(0L, getIntent().getLongExtra("pos_ms", 0L));
+        openCommentsOnStart = getIntent().getBooleanExtra("open_comments", false);
         if ((bvid == null || bvid.isEmpty()) && liveRoomId <= 0) {
             DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(getIntent());
             if (deep != null && deep.isValid()) {
@@ -473,6 +477,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             cardCommentPreviewView.setOnClickListener(v -> {
                 if (!commentsExpanded && liveRoomId <= 0) toggleCommentsInline();
             });
+            if (openCommentsOnStart && liveRoomId <= 0) {
+                cardCommentPreviewView.post(this::maybeAutoOpenComments);
+            }
         }
         if (btnFollowUp != null) {
             btnFollowUp.setOnClickListener(v -> toggleFollowUp());
@@ -531,7 +538,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             Intent ni = new Intent(this, PhonePlayerActivity.class);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
-            startActivity(ni);
+            org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
             finish();
         }, org.bili.rust.ui.VideoCardAdapter.CardStyle.PHONE_FULL_BLEED);
         if (rvRelated != null) {
@@ -569,12 +576,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         ni.putExtra("bvid", card.bvid);
                         ni.putExtra("title", card.title);
                         if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                     }
                     @Override public void onLive(long roomId) {
                         Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
                         ni.putExtra("live_room_id", roomId);
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                     }
                     @Override public void onDynamic(String idStr) {
                         org.bili.rust.ui.LinkRouter.openDynamic(PhonePlayerActivity.this, idStr,
@@ -583,14 +590,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
                                     if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                                 },
                                 (roomId, title, uname) -> {
                                     Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
                                     ni.putExtra("live_room_id", roomId);
                                     ni.putExtra("title", title);
                                     ni.putExtra("live_uname", uname);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                                 });
                     }
                     @Override public void onSpace(long mid) {
@@ -599,7 +606,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                                     Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
-                                    startActivity(ni);
+                                    org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                                 });
                     }
                 });
@@ -610,7 +617,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                             Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
                             ni.putExtra("bvid", card.bvid);
                             ni.putExtra("title", card.title);
-                            startActivity(ni);
+                            org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                         });
             } else if ("topic".equals(seg.kind)) {
                 org.bili.rust.ui.M3Feedback.snackbar(this, seg.text, Toast.LENGTH_SHORT).show();
@@ -915,7 +922,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                             ni.putExtra("bvid", target.bvid);
                             if (target.startMs > 0) ni.putExtra("pos_ms", target.startMs);
                         }
-                        startActivity(ni);
+                        org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
                         finish();
                     }));
         }
@@ -1560,7 +1567,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             Intent ni = new Intent(this, PhonePlayerActivity.class);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
-            startActivity(ni);
+            org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
             finish();
         });
     }
@@ -2124,6 +2131,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
                 replyTotalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, detail.reply));
                 loadReplies(detail.aid, "", false);
+                if (openCommentsOnStart && liveRoomId <= 0) maybeAutoOpenComments();
                 if (detail.reply > 0) {
                     String cntStr = FormatUtils.formatCount(detail.reply);
                     if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText(cntStr + " 条评论");
@@ -2429,6 +2437,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             row.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             previewRepliesContainer.addView(row);
+        }
+    }
+
+    private void maybeAutoOpenComments() {
+        if (!openCommentsOnStart || didAutoOpenComments || liveRoomId > 0
+                || isFinishing() || isDestroyed()) return;
+        if (!commentsExpanded) {
+            didAutoOpenComments = true;
+            toggleCommentsInline();
         }
     }
 

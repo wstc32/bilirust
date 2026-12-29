@@ -176,8 +176,8 @@ public final class QualitySheetDialog {
             win.setLayout(drawerW, ViewGroup.LayoutParams.MATCH_PARENT);
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             win.setDimAmount(0.32f);
-            win.setWindowAnimations(android.R.style.Animation_InputMethod);
         }
+        MotionHelper.applySheetAnimation(dialog);
         dialog.show();
         list.post(() -> {
             for (int i = 0; i < list.getChildCount(); i++) {
