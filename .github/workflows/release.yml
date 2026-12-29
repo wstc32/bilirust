@@ -38,7 +38,60 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
 
-      - name: Cache Cargo & Gradle
+      - name: Record Rust toolchain version
+        id: rust-ver
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Decode persistent release keystore (never lose signing key)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          BILI_STORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          BILI_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          BILI_KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          is_release=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] || [[ -n "$RELEASE_TAG" ]]; then
+            is_release=true
+          fi
+
+          has_key=false
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/bilirust-release.jks"
+            echo "BILI_KEYSTORE_PATH=$RUNNER_TEMP/bilirust-release.jks" >> "$GITHUB_ENV"
+            has_key=true
+          fi
+          echo "has_key=$has_key" >> "$GITHUB_OUTPUT"
+
+          missing=()
+          [ "$has_key" = "true" ] || missing+=("SIGNING_KEYSTORE_BASE64")
+          [ -n "$BILI_STORE_PASS" ] || missing+=("SIGNING_STORE_PASSWORD")
+          [ -n "$BILI_KEY_ALIAS" ] || missing+=("SIGNING_KEY_ALIAS")
+          [ -n "$BILI_KEY_PASS" ] || missing+=("SIGNING_KEY_PASSWORD")
+
+          if [ "$is_release" = "true" ]; then
+            echo "BILI_REQUIRE_RELEASE_SIGNING=1" >> "$GITHUB_ENV"
+            if [ "${#missing[@]}" -gt 0 ]; then
+              echo "::error::Release build requires signing secrets, missing: ${missing[*]}"
+              exit 1
+            fi
+            echo "signing_mode=release-signed" >> "$GITHUB_OUTPUT"
+          else
+            if [ "${#missing[@]}" -eq 0 ]; then
+              echo "signing_mode=release-signed" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::Debug-signed artifact build (no release_tag and missing signing secrets: ${missing[*]})"
+              {
+                echo "### Signing Notice"
+                echo ""
+                echo "This workflow_dispatch artifact build has no release_tag and is missing signing secrets (\`${missing[*]}\`). APKs/AABs will be **debug-signed** and must not be published as a release."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "signing_mode=debug-signed" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Cache Cargo
         uses: actions/cache@v4
         with:
           path: |
@@ -47,8 +100,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             rust/target/
-            ~/.gradle/caches
-          key: ${{ runner.os }}-bilirust-${{ hashFiles('rust/Cargo.lock', '**/build.gradle') }}
+          key: ${{ runner.os }}-cargo-${{ steps.rust-ver.outputs.version }}-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', '.github/workflows/release.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ steps.rust-ver.outputs.version }}-
+            ${{ runner.os }}-cargo-
 
       - name: Run Rust unit tests
         working-directory: rust
@@ -63,6 +118,7 @@ jobs:
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android21-clang"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android21-clang"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
           export CC_armv7_linux_androideabi="$NDK_BIN/armv7a-linux-androideabi21-clang"
           export AR_armv7_linux_androideabi="$NDK_BIN/llvm-ar"
@@ -71,6 +127,7 @@ jobs:
           export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android21-clang"
           export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android21-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
 
           export CC_i686_linux_android="$NDK_BIN/i686-linux-android21-clang"
           export AR_i686_linux_android="$NDK_BIN/llvm-ar"
@@ -90,18 +147,45 @@ jobs:
           cp target/x86_64-linux-android/release/libbili_core.so ../core-bridge/src/main/jniLibs/x86_64/
           cp target/i686-linux-android/release/libbili_core.so ../core-bridge/src/main/jniLibs/x86/
 
-      - name: Decode persistent release keystore (never lose signing key)
-        id: signing
+      - name: Verify 64-bit .so 16KB ELF alignment
         env:
-          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          NDK_BIN: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/bilirust-release.jks"
-            echo "BILI_KEYSTORE_PATH=$RUNNER_TEMP/bilirust-release.jks" >> "$GITHUB_ENV"
-            echo "has_key=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          READELF="$NDK_BIN/llvm-readelf"
+          if [ ! -x "$READELF" ]; then
+            READELF="$(command -v readelf || true)"
           fi
+          if [ -z "$READELF" ]; then
+            echo "::error::Neither NDK llvm-readelf nor system readelf found"
+            exit 1
+          fi
+          for so in \
+            core-bridge/src/main/jniLibs/arm64-v8a/libbili_core.so \
+            core-bridge/src/main/jniLibs/x86_64/libbili_core.so; do
+            if [ ! -f "$so" ]; then
+              echo "::error::Missing expected shared library: $so"
+              exit 1
+            fi
+            echo "Checking ELF LOAD alignment for $so"
+            "$READELF" -lW "$so" | python3 -c '
+          import sys
+          path = sys.argv[1]
+          loads = []
+          for line in sys.stdin:
+              parts = line.split()
+              if parts and parts[0] == "LOAD":
+                  align = int(parts[-1], 0)
+                  loads.append((align, line.strip()))
+          if not loads:
+              print(f"::error::{path}: no ELF LOAD segments found")
+              sys.exit(1)
+          for align, raw in loads:
+              if align < 0x4000:
+                  print(f"::error::{path}: LOAD segment alignment {hex(align)} < 0x4000: {raw}")
+                  sys.exit(1)
+          print(f"OK: {path} ({len(loads)} LOAD segments, min align {hex(min(a for a, _ in loads))})")
+          ' "$so"
+          done
 
       - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -153,11 +237,11 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BiliRust-3Edition-Packages
+          name: ${{ steps.signing.outputs.signing_mode == 'debug-signed' && 'BiliRust-3Edition-Packages-debug-signed' || 'BiliRust-3Edition-Packages' }}
           path: release-assets/*
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        if: (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != '') && steps.signing.outputs.signing_mode == 'release-signed'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}

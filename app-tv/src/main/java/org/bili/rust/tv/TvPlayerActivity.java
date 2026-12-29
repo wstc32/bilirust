@@ -70,8 +70,16 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private TextView btnTvPages, btnTvPrevEp, btnTvNextEp, btnTvLike, btnTvFav, btnTvFollow, btnTvRelated, btnTvComments, btnTvSleep;
     private long lastCastStatusSyncMs = 0L;
     private boolean lastCastPlayingState = false;
-    private volatile boolean pollingCast = true;
-    private Thread castWaitThread;
+    private org.bili.rust.cast.TvCastReceiverController castReceiver;
+    private final org.bili.rust.cast.TvCastReceiverController.CommandListener castListener =
+            new org.bili.rust.cast.TvCastReceiverController.CommandListener() {
+                @Override public void onStarted(int port) {}
+                @Override public void onCommand(BiliModels.CastCommand cmd) {
+                    if (!isFinishing() && !isDestroyed() && cmd != null && cmd.cmd != null) {
+                        handleRemoteCommand(cmd);
+                    }
+                }
+            };
     private org.bili.rust.ui.ReplyPager tvReplyPager;
     private androidx.appcompat.app.AlertDialog tvCommentsDialog;
     private long currentReplyTotal = 0;
@@ -130,25 +138,6 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (miniProgressBar != null) miniProgressBar.animate().alpha(0f).setDuration(300)
                 .withEndAction(() -> miniProgressBar.setVisibility(View.GONE)).start();
     };
-
-    private void startCastWaitLoop() {
-        if (castWaitThread != null || !pollingCast || isFinishing() || isDestroyed()) return;
-        castWaitThread = new Thread(() -> {
-            while (pollingCast && !isFinishing() && !isDestroyed()) {
-                BiliModels.CastCommand cmd = repo.tvReceiverWaitCommandBlocking(12_000);
-                if (!pollingCast || isFinishing() || isDestroyed()) break;
-                if (cmd != null && cmd.cmd != null) {
-                    handler.post(() -> {
-                        if (pollingCast && !isFinishing() && !isDestroyed()) {
-                            handleRemoteCommand(cmd);
-                        }
-                    });
-                }
-            }
-        }, "BiliTvPlayerCastWait");
-        castWaitThread.setDaemon(true);
-        castWaitThread.start();
-    }
 
     private void clearEarlyPrefetchState() {
         earlyGen = -1;
@@ -471,7 +460,19 @@ public final class TvPlayerActivity extends AppCompatActivity {
         playerReady = true;
         handleIntent(getIntent());
         hideOsdImmediately();
-        handler.postDelayed(this::startCastWaitLoop, 2200L);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        castReceiver = org.bili.rust.cast.TvCastReceiverController.get(this);
+        castReceiver.attachListener(castListener);
+    }
+
+    @Override
+    protected void onPause() {
+        if (castReceiver != null) castReceiver.detachListener(castListener);
+        super.onPause();
     }
 
     @Override
@@ -1796,6 +1797,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        if (castReceiver != null) castReceiver.detachListener(castListener);
         if (controller != null) {
             if (bvid != null && !bvid.isEmpty() && liveRoomId <= 0) {
                 long posMs = controller.getCurrentPosition();
@@ -1810,11 +1812,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        pollingCast = false;
-        if (castWaitThread != null) {
-            castWaitThread.interrupt();
-            castWaitThread = null;
-        }
+        if (castReceiver != null) castReceiver.detachListener(castListener);
         cancelTvReplyPager();
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();

@@ -68,6 +68,8 @@ public final class ReplyPager {
     private final boolean parallel;
     private final TreeMap<Integer, List<BiliModels.ReplyItem>> buffered = new TreeMap<>();
     private final Map<Integer, Integer> pageRetries = new HashMap<>();
+    private final java.util.TreeSet<Integer> pendingRetryPages = new java.util.TreeSet<>();
+    private int scheduledRetries = 0;
     private int nextPage;
     private int flushPage;
     private int endPage = Integer.MAX_VALUE;
@@ -147,6 +149,8 @@ public final class ReplyPager {
             seqInFlight = false;
             buffered.clear();
             pageRetries.clear();
+            pendingRetryPages.clear();
+            scheduledRetries = 0;
             if (parallel) {
                 nextPage = flushPage;
                 endPage = Integer.MAX_VALUE;
@@ -180,6 +184,8 @@ public final class ReplyPager {
         generation++;
         buffered.clear();
         pageRetries.clear();
+        pendingRetryPages.clear();
+        scheduledRetries = 0;
     }
 
     private void pump() {
@@ -201,13 +207,28 @@ public final class ReplyPager {
 
     private void pumpParallel() {
         int maxPages = totalHint > 0 ? totalHint / 30 + 8 : Integer.MAX_VALUE;
+        while (inFlight < MAX_WORKERS && !done && !paused && !cancelled && !error
+                && !pendingRetryPages.isEmpty()) {
+            Integer retryPage = pendingRetryPages.pollFirst();
+            if (retryPage != null && retryPage <= endPage && retryPage >= flushPage
+                    && !buffered.containsKey(retryPage)) {
+                fetchPage(retryPage);
+            }
+        }
         while (inFlight < MAX_WORKERS && !done && !paused && !cancelled && !error) {
             if (nextPage > endPage || nextPage > maxPages) break;
             if (buffered.size() + inFlight >= MAX_WORKERS * 2) break;
             fetchPage(nextPage++);
         }
-        if (nextPage > endPage && inFlight == 0) {
+        if ((nextPage > endPage || nextPage > maxPages) && inFlight == 0
+                && pendingRetryPages.isEmpty() && scheduledRetries == 0) {
+            if (nextPage > maxPages) {
+                endPage = Math.min(endPage, nextPage - 1);
+            }
             flushReady();
+            if (done) {
+                notifyState();
+            }
         }
     }
 
@@ -250,11 +271,17 @@ public final class ReplyPager {
                 tries++;
                 if (tries <= MAX_RETRIES_PER_PAGE && !done) {
                     pageRetries.put(page, tries);
+                    scheduledRetries++;
                     long base = looksRateLimited(msg) ? RETRY_RISK_MS : RETRY_BASE_MS;
                     long delay = Math.min(8000L, base * tries);
                     handler.postDelayed(() -> {
-                        if (gen != generation || cancelled || done || error) return;
-                        if (!running || paused) return;
+                        if (gen != generation) return;
+                        scheduledRetries = Math.max(0, scheduledRetries - 1);
+                        if (cancelled || done || error) return;
+                        if (!running || paused) {
+                            pendingRetryPages.add(page);
+                            return;
+                        }
                         fetchPage(page);
                     }, delay);
                 } else {
@@ -263,6 +290,8 @@ public final class ReplyPager {
                     running = false;
                     generation++;
                     inFlight = 0;
+                    scheduledRetries = 0;
+                    pendingRetryPages.clear();
                     notifyState();
                 }
             }

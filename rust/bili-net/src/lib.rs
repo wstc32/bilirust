@@ -10,6 +10,7 @@ use reqwest::header::{HeaderMap, HeaderValue, COOKIE, REFERER, USER_AGENT};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
@@ -774,6 +775,7 @@ impl Default for RoamingConfig {
 pub struct BiliClient {
     http: reqwest::Client,
     session: Arc<RwLock<AccountSession>>,
+    session_epoch: Arc<AtomicU64>,
     incognito: Arc<RwLock<bool>>,
     wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
     roaming: Arc<RwLock<RoamingConfig>>,
@@ -797,6 +799,7 @@ impl BiliClient {
         Ok(Self {
             http,
             session: Arc::new(RwLock::new(AccountSession::default())),
+            session_epoch: Arc::new(AtomicU64::new(0)),
             incognito: Arc::new(RwLock::new(false)),
             wbi_keys: Arc::new(RwLock::new(None)),
             roaming: Arc::new(RwLock::new(RoamingConfig::default())),
@@ -815,6 +818,7 @@ impl BiliClient {
     pub async fn set_session(&self, session: AccountSession) {
         let mut guard = self.session.write().await;
         *guard = session;
+        self.session_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     pub async fn get_session(&self) -> AccountSession {
@@ -3860,10 +3864,9 @@ impl BiliClient {
                 .map(|d| d.as_nanos()).unwrap_or(0))
         };
         let buvid = generate_buvid(&seed);
-        let mut updated = self.session.read().await.clone();
-        if updated.buvid.is_empty() {
-            updated.buvid = buvid.clone();
-            self.set_session(updated).await;
+        let mut guard = self.session.write().await;
+        if guard.buvid.is_empty() {
+            guard.buvid = buvid.clone();
         }
         buvid
     }
@@ -3906,6 +3909,8 @@ impl BiliClient {
     async fn oauth2_refresh(&self, session: &AccountSession) -> Result<String, NetError> {
         let id = &ANDROID_IDENTITY;
         let buvid = self.ensure_device_buvid(session).await;
+        let expected_mid = session.mid;
+        let start_epoch = self.session_epoch.load(Ordering::SeqCst);
         let form = app_sign(vec![
             ("access_key".into(), session.app_access_token.clone()),
             ("refresh_token".into(), session.app_refresh_token.clone()),
@@ -3922,14 +3927,19 @@ impl BiliClient {
         if token.is_empty() {
             return Err(NetError::Invalid("刷新授权凭证失败：未返回 access_token".into()));
         }
-        let mut updated = self.session.read().await.clone();
-        updated.app_access_token = token.clone();
+        let mut guard = self.session.write().await;
+        if self.session_epoch.load(Ordering::SeqCst) != start_epoch
+            || guard.mid == 0
+            || (expected_mid > 0 && guard.mid != expected_mid)
+        {
+            return Err(NetError::Invalid("会话已变更，丢弃过期的刷新结果".into()));
+        }
+        guard.app_access_token = token.clone();
         if let Some(rt) = data["refresh_token"].as_str()
             .or_else(|| data["token_info"]["refresh_token"].as_str()) {
-            if !rt.is_empty() { updated.app_refresh_token = rt.to_string(); }
+            if !rt.is_empty() { guard.app_refresh_token = rt.to_string(); }
         }
-        apply_cookie_info(&mut updated, data);
-        self.set_session(updated).await;
+        apply_cookie_info(&mut guard, data);
         Ok(token)
     }
 
@@ -3940,6 +3950,8 @@ impl BiliClient {
         let id = &ANDROID_IDENTITY;
         let session = self.session.read().await.clone();
         let buvid = self.ensure_device_buvid(&session).await;
+        let expected_mid = session.mid;
+        let start_epoch = self.session_epoch.load(Ordering::SeqCst);
         let headers = id.headers(&buvid, None);
         let form = app_sign(vec![
             ("local_id".into(), "0".into()),
@@ -3983,14 +3995,19 @@ impl BiliClient {
             if token.is_empty() {
                 return Err(NetError::Invalid("换取授权凭证失败：poll 未返回 access_token".into()));
             }
-            let mut updated = self.session.read().await.clone();
-            updated.app_access_token = token.clone();
+            let mut guard = self.session.write().await;
+            if self.session_epoch.load(Ordering::SeqCst) != start_epoch
+                || guard.mid == 0
+                || (expected_mid > 0 && guard.mid != expected_mid)
+            {
+                return Err(NetError::Invalid("会话已变更，丢弃过期的授权换取结果".into()));
+            }
+            guard.app_access_token = token.clone();
             if let Some(rt) = data["refresh_token"].as_str()
                 .or_else(|| data["token_info"]["refresh_token"].as_str()) {
-                if !rt.is_empty() { updated.app_refresh_token = rt.to_string(); }
+                if !rt.is_empty() { guard.app_refresh_token = rt.to_string(); }
             }
-            apply_cookie_info(&mut updated, data);
-            self.set_session(updated).await;
+            apply_cookie_info(&mut guard, data);
             return Ok(token);
         }
         Err(NetError::Invalid("换取授权凭证超时，请重试".into()))
@@ -6807,6 +6824,27 @@ mod tests {
         assert_eq!(s.mid, 0);
         assert!(s.sessdata.is_empty());
         assert!(s.cookie_header(false).is_empty());
+    }
+
+    #[tokio::test]
+    async fn set_session_increments_epoch_and_buvid_generation_preserves_it() {
+        let client = BiliClient::new().expect("client should initialize");
+        assert_eq!(client.session_epoch.load(Ordering::SeqCst), 0);
+
+        let mut s = AccountSession::default();
+        s.mid = 12345;
+        s.buvid3 = "test-buvid3".into();
+        client.set_session(s.clone()).await;
+        let epoch_after_login = client.session_epoch.load(Ordering::SeqCst);
+        assert_eq!(epoch_after_login, 1);
+
+        let buvid = client.ensure_device_buvid(&s).await;
+        assert!(!buvid.is_empty());
+        assert_eq!(client.session_epoch.load(Ordering::SeqCst), epoch_after_login);
+
+        // Simulate logout / account switch
+        client.set_session(AccountSession::default()).await;
+        assert_eq!(client.session_epoch.load(Ordering::SeqCst), epoch_after_login + 1);
     }
 
     #[test]

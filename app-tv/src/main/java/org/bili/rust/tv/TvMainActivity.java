@@ -117,6 +117,30 @@ public final class TvMainActivity extends AppCompatActivity {
     private long favFolderId;
     private int gridRegionRid;
     private String gridRegionName = "";
+    private int gridLoadGen = 0;
+    private int favFoldersGen = 0;
+    private int bangumiLoadGen = 0;
+
+    private final TvCastReceiverController.CommandListener castListener =
+            new TvCastReceiverController.CommandListener() {
+                @Override public void onStarted(int port) {
+                    if (isFinishing() || isDestroyed()) return;
+                    tvCastStatus.setText("手机投屏已就绪");
+                }
+                @Override public void onCommand(BiliModels.CastCommand cmd) {
+                    if (isFinishing() || isDestroyed() || cmd == null) return;
+                    if ("play".equals(cmd.cmd) && cmd.bvid != null && !cmd.bvid.isEmpty()) {
+                        Intent intent = new Intent(TvMainActivity.this, TvPlayerActivity.class);
+                        intent.putExtra("bvid", cmd.bvid);
+                        intent.putExtra("cid", cmd.cid);
+                        intent.putExtra("title", cmd.title);
+                        intent.putExtra("pos_ms", cmd.posMs);
+                        intent.putExtra("qn", cmd.qn);
+                        intent.putExtra("danmaku", cmd.danmaku);
+                        startActivity(intent);
+                    }
+                }
+            };
 
     // Focus memory: where the user was inside the content area.
     private int contentRow = 0;   // home row index; -1 when in grid
@@ -434,6 +458,11 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void showBangumiTv() {
         ensureGridInflated();
+        ++gridLoadGen;
+        ++favFoldersGen;
+        gridLoading = false;
+        final int bGen = ++bangumiLoadGen;
+        final int expectedSubTab = bangumiSubTab;
         homeScroll.setVisibility(View.GONE);
         gridContainer.setVisibility(View.VISIBLE);
         tvGridTitle.setText("番剧");
@@ -473,13 +502,14 @@ public final class TvMainActivity extends AppCompatActivity {
         rvGrid.setLayoutManager(glm);
         rvGrid.setAdapter(bangumiAdapter);
 
-        if (bangumiSubTab == 2 || bangumiSubTab == 3) {
+        if (expectedSubTab == 2 || expectedSubTab == 3) {
             BiliRepository.Callback<List<BiliModels.VideoCard>> cb =
                     new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                 @Override public void onSuccess(List<BiliModels.VideoCard> data) {
-                    if (isFinishing() || isDestroyed() || activeTab != Tab.BANGUMI) return;
+                    if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                            || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
                     BiliModels.BangumiSection sec = new BiliModels.BangumiSection();
-                    sec.title = bangumiSubTab == 3 ? "少儿" : "UP动画";
+                    sec.title = expectedSubTab == 3 ? "少儿" : "UP动画";
                     if (data != null) for (BiliModels.VideoCard v : data) {
                         BiliModels.BangumiItem b = new BiliModels.BangumiItem();
                         b.title = v.title; b.cover = v.pic; b.stat = v.ownerName; b.score = v.bvid;
@@ -488,27 +518,27 @@ public final class TvMainActivity extends AppCompatActivity {
                     bangumiAdapter.setSections(java.util.Collections.singletonList(sec));
                 }
                 @Override public void onError(String message) {
-                    if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
-                        showGridEmpty("加载失败: " + message, false);
-                    }
+                    if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                            || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    showGridEmpty("加载失败: " + message, false);
                 }
             };
-            if (bangumiSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", cb);
+            if (expectedSubTab == 3) repo.searchVideosOrdered("少儿动画", 1, "totalrank", cb);
             else repo.getRegionFeed(1, 1, 24, cb);
             return;
         }
-        repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1,
+        repo.getBangumiSections(expectedSubTab == 1 ? 4 : 1,
                 new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
             @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
-                if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
-                    bangumiAdapter.setSections(data);
-                }
+                if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                        || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                bangumiAdapter.setSections(data);
             }
             @Override public void onError(String message) {
-                if (!isFinishing() && !isDestroyed() && activeTab == Tab.BANGUMI) {
-                    org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
-                            "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
-                }
+                if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                        || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                org.bili.rust.ui.M3Feedback.snackbar(TvMainActivity.this,
+                        "番剧加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -587,6 +617,10 @@ public final class TvMainActivity extends AppCompatActivity {
     // ----------------------------------------------------------------- home
 
     private void showHome() {
+        ++gridLoadGen;
+        ++favFoldersGen;
+        ++bangumiLoadGen;
+        gridLoading = false;
         homeScroll.setVisibility(View.VISIBLE);
         if (gridContainer != null) gridContainer.setVisibility(View.GONE);
         if (contentRow < 0) contentRow = 0;
@@ -865,6 +899,10 @@ public final class TvMainActivity extends AppCompatActivity {
 
     private void showGrid(GridKind kind, String title) {
         ensureGridInflated();
+        ++gridLoadGen;
+        ++favFoldersGen;
+        ++bangumiLoadGen;
+        gridLoading = false;
         gridKind = kind;
         homeScroll.setVisibility(View.GONE);
         gridContainer.setVisibility(View.VISIBLE);
@@ -906,10 +944,12 @@ public final class TvMainActivity extends AppCompatActivity {
     private void openFavorites() {
         showGrid(GridKind.FAV, "我的收藏");
         gridAdapter.setItems(null);
+        final int fGen = ++favFoldersGen;
         BiliModels.AccountSession s = repo.getSavedSession();
         repo.getFavFolders(s.mid, new BiliRepository.Callback<List<BiliModels.FavFolder>>() {
             @Override public void onSuccess(List<BiliModels.FavFolder> folders) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || fGen != favFoldersGen
+                        || activeTab != Tab.FAV || gridKind != GridKind.FAV) return;
                 if (folders == null || folders.isEmpty()) {
                     showGridEmpty("还没有收藏夹", false);
                     return;
@@ -919,7 +959,9 @@ public final class TvMainActivity extends AppCompatActivity {
                 selectFavFolder(folders.get(0));
             }
             @Override public void onError(String message) {
-                if (!isFinishing() && !isDestroyed()) showGridEmpty("收藏夹加载失败: " + message, false);
+                if (isFinishing() || isDestroyed() || fGen != favFoldersGen
+                        || activeTab != Tab.FAV || gridKind != GridKind.FAV) return;
+                showGridEmpty("收藏夹加载失败: " + message, false);
             }
         });
     }
@@ -1016,57 +1058,65 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void loadGridFirstPage() {
+        final int gen = ++gridLoadGen;
+        final GridKind expectedKind = gridKind;
+        final long expectedFavId = favFolderId;
+        final int expectedRid = gridRegionRid;
         gridPage = 1;
         gridHasMore = true;
         dynamicOffset = "";
         gridLoading = true;
         gridEmpty.setVisibility(View.GONE);
-        switch (gridKind) {
+        switch (expectedKind) {
             case POPULAR:
-                repo.getPopular(gridPage, 24, gridVideoCallback(false));
+                repo.getPopular(gridPage, 24, gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case DYNAMIC:
-                repo.getDynamicFeed("", dynamicCallback(false));
+                repo.getDynamicFeed("", dynamicCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case LIVE:
-                repo.getLiveRooms(gridPage, 24, gridLiveCallback(false));
+                repo.getLiveRooms(gridPage, 24, gridLiveCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case HISTORY:
                 gridHasMore = false;
-                repo.getHistory(300, gridVideoCallback(false));
+                repo.getHistory(300, gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case TOVIEW:
                 gridHasMore = false;
-                repo.getWatchLater(gridVideoCallback(false));
+                repo.getWatchLater(gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case FAV:
-                repo.getFavResources(favFolderId, gridPage, 24, gridVideoCallback(false));
+                repo.getFavResources(expectedFavId, gridPage, 24, gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case REGION:
-                repo.getRegionFeed(gridRegionRid, gridPage, 24, gridVideoCallback(false));
+                repo.getRegionFeed(expectedRid, gridPage, 24, gridVideoCallback(false, gen, expectedKind, expectedFavId, expectedRid));
                 break;
         }
     }
 
     private void loadGridMore() {
         if (gridLoading || !gridHasMore) return;
+        final int gen = gridLoadGen;
+        final GridKind expectedKind = gridKind;
+        final long expectedFavId = favFolderId;
+        final int expectedRid = gridRegionRid;
         gridLoading = true;
-        switch (gridKind) {
+        switch (expectedKind) {
             case POPULAR:
-                repo.getPopular(++gridPage, 24, gridVideoCallback(true));
+                repo.getPopular(++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case DYNAMIC:
                 if (dynamicOffset.isEmpty()) { gridLoading = false; gridHasMore = false; return; }
-                repo.getDynamicFeed(dynamicOffset, dynamicCallback(true));
+                repo.getDynamicFeed(dynamicOffset, dynamicCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case LIVE:
-                repo.getLiveRooms(++gridPage, 24, gridLiveCallback(true));
+                repo.getLiveRooms(++gridPage, 24, gridLiveCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case FAV:
-                repo.getFavResources(favFolderId, ++gridPage, 24, gridVideoCallback(true));
+                repo.getFavResources(expectedFavId, ++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             case REGION:
-                repo.getRegionFeed(gridRegionRid, ++gridPage, 24, gridVideoCallback(true));
+                repo.getRegionFeed(expectedRid, ++gridPage, 24, gridVideoCallback(true, gen, expectedKind, expectedFavId, expectedRid));
                 break;
             default:
                 gridLoading = false;
@@ -1074,11 +1124,18 @@ public final class TvMainActivity extends AppCompatActivity {
         }
     }
 
-    private BiliRepository.Callback<List<BiliModels.VideoCard>> gridVideoCallback(boolean append) {
+    private boolean isGridRequestStale(int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
+        return isFinishing() || isDestroyed() || gen != gridLoadGen || gridKind != expectedKind
+                || (expectedKind == GridKind.FAV && favFolderId != expectedFavId)
+                || (expectedKind == GridKind.REGION && gridRegionRid != expectedRid);
+    }
+
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> gridVideoCallback(
+            boolean append, int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
         return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
             @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
                 gridLoading = false;
-                if (isFinishing() || isDestroyed()) return;
                 List<BiliModels.VideoCard> filtered = filterBlocked(data);
                 if (append) {
                     if (gridAdapter.appendItems(filtered) == 0) gridHasMore = false;
@@ -1091,8 +1148,8 @@ public final class TvMainActivity extends AppCompatActivity {
                 }
             }
             @Override public void onError(String message) {
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
                 gridLoading = false;
-                if (isFinishing() || isDestroyed()) return;
                 if (!append && gridAdapter.getItemCount() == 0) {
                     showGridEmpty("加载失败: " + message, false);
                 } else {
@@ -1102,25 +1159,28 @@ public final class TvMainActivity extends AppCompatActivity {
         };
     }
 
-    private BiliRepository.Callback<BiliModels.DynamicFeedPage> dynamicCallback(boolean append) {
+    private BiliRepository.Callback<BiliModels.DynamicFeedPage> dynamicCallback(
+            boolean append, int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
         return new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
             @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
                 dynamicOffset = data.offset != null ? data.offset : "";
                 gridHasMore = data.hasMore && !dynamicOffset.isEmpty();
-                gridVideoCallback(append).onSuccess(data.items);
+                gridVideoCallback(append, gen, expectedKind, expectedFavId, expectedRid).onSuccess(data.items);
             }
             @Override public void onError(String message) {
-                gridVideoCallback(append).onError(message);
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
+                gridVideoCallback(append, gen, expectedKind, expectedFavId, expectedRid).onError(message);
             }
         };
     }
 
-    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> gridLiveCallback(boolean append) {
+    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> gridLiveCallback(
+            boolean append, int gen, GridKind expectedKind, long expectedFavId, int expectedRid) {
         return new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
             @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
                 gridLoading = false;
-                if (isFinishing() || isDestroyed()) return;
                 if (append) {
                     if (liveGridAdapter.appendItems(data) == 0) gridHasMore = false;
                 } else {
@@ -1132,8 +1192,9 @@ public final class TvMainActivity extends AppCompatActivity {
                 }
             }
             @Override public void onError(String message) {
+                if (isGridRequestStale(gen, expectedKind, expectedFavId, expectedRid)) return;
                 gridLoading = false;
-                if (!isFinishing() && !isDestroyed() && !append) {
+                if (!append) {
                     showGridEmpty("直播加载失败: " + message, false);
                 }
             }
@@ -1416,24 +1477,8 @@ public final class TvMainActivity extends AppCompatActivity {
     }
 
     private void startCastReceiver() {
-        castReceiver = new TvCastReceiverController(this);
-        castReceiver.start(new TvCastReceiverController.CommandListener() {
-            @Override public void onStarted(int port) {
-                tvCastStatus.setText("手机投屏已就绪");
-            }
-            @Override public void onCommand(BiliModels.CastCommand cmd) {
-                if ("play".equals(cmd.cmd) && cmd.bvid != null && !cmd.bvid.isEmpty()) {
-                    Intent intent = new Intent(TvMainActivity.this, TvPlayerActivity.class);
-                    intent.putExtra("bvid", cmd.bvid);
-                    intent.putExtra("cid", cmd.cid);
-                    intent.putExtra("title", cmd.title);
-                    intent.putExtra("pos_ms", cmd.posMs);
-                    intent.putExtra("qn", cmd.qn);
-                    intent.putExtra("danmaku", cmd.danmaku);
-                    startActivity(intent);
-                }
-            }
-        });
+        castReceiver = TvCastReceiverController.get(this);
+        castReceiver.start(castListener);
     }
 
     // ------------------------------------------------------- remote/gamepad
@@ -1495,7 +1540,7 @@ public final class TvMainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (castReceiver != null) castReceiver.resumePolling();
+        if (castReceiver != null) castReceiver.attachListener(castListener);
         applyTvAccentTheme();
         refreshAccountUi();
         updateModeUi();
@@ -1508,7 +1553,7 @@ public final class TvMainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (castReceiver != null) castReceiver.pausePolling();
+        if (castReceiver != null) castReceiver.detachListener(castListener);
     }
 
     @Override
@@ -1524,7 +1569,10 @@ public final class TvMainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (castReceiver != null) castReceiver.stop();
+        if (castReceiver != null) {
+            castReceiver.stopIfCurrent(castListener);
+            castReceiver.detachListener(castListener);
+        }
         super.onDestroy();
     }
 }

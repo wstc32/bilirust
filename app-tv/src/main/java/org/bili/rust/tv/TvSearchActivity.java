@@ -56,6 +56,7 @@ public final class TvSearchActivity extends AppCompatActivity {
     private boolean hasMore = true;
     private String searchedQuery = "";
     private String resolvedKeyword = "";
+    private int searchGen = 0;
     private View firstKey;
 
     private final Runnable autoSearch = () -> {
@@ -128,12 +129,18 @@ public final class TvSearchActivity extends AppCompatActivity {
         actions.addView(makeKey("删除", 2f, v -> {
             if (query.length() > 0) {
                 query.deleteCharAt(query.length() - 1);
+                resolvedKeyword = "";
                 renderQuery();
                 scheduleAutoSearch();
             }
         }));
         actions.addView(makeKey("清空", 2f, v -> {
+            handler.removeCallbacks(autoSearch);
             query.setLength(0);
+            resolvedKeyword = "";
+            searchedQuery = "";
+            loading = false;
+            ++searchGen;
             renderQuery();
             adapter.setItems(null);
             tvStatus.setText("");
@@ -189,6 +196,7 @@ public final class TvSearchActivity extends AppCompatActivity {
     private void appendChar(char c) {
         if (query.length() >= 40) return;
         query.append(c);
+        resolvedKeyword = "";
         renderQuery();
         scheduleAutoSearch();
     }
@@ -226,17 +234,20 @@ public final class TvSearchActivity extends AppCompatActivity {
 
     private void doSearch(boolean firstPage) {
         String kw = query.toString().trim();
-        if (kw.isEmpty() || loading) return;
+        if (kw.isEmpty()) return;
+        if (!firstPage && (loading || !hasMore)) return;
         if (isBvid(kw)) {
             tvStatus.setText("BV 号已识别，按「搜索」直接打开视频");
             return;
         }
+        final int gen = firstPage ? ++searchGen : searchGen;
         if (firstPage && isPinyinInitials(kw)) {
+            loading = true;
             searchedQuery = kw;
             tvStatus.setText("正在联想「" + kw + "」…");
             repo.searchSuggest(kw, new BiliRepository.Callback<List<String>>() {
                 @Override public void onSuccess(List<String> suggestions) {
-                    if (isFinishing() || isDestroyed() || !kw.equals(searchedQuery)) return;
+                    if (isFinishing() || isDestroyed() || gen != searchGen || !kw.equals(searchedQuery)) return;
                     java.util.List<String> merged = new java.util.ArrayList<>(
                             org.bili.rust.ui.PinyinInitials.match(kw));
                     if (suggestions != null) for (String sg : suggestions) {
@@ -244,19 +255,20 @@ public final class TvSearchActivity extends AppCompatActivity {
                     }
                     showSuggestions(kw, merged);
                     resolvedKeyword = !merged.isEmpty() ? merged.get(0) : kw;
-                    doSearchResolved(kw, true);
+                    doSearchResolved(kw, true, gen);
                 }
                 @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed() || gen != searchGen || !kw.equals(searchedQuery)) return;
                     java.util.List<String> local =
                             org.bili.rust.ui.PinyinInitials.match(kw);
                     showSuggestions(kw, local);
                     resolvedKeyword = !local.isEmpty() ? local.get(0) : kw;
-                    doSearchResolved(kw, true);
+                    doSearchResolved(kw, true, gen);
                 }
             });
             return;
         }
-        doSearchResolved(kw, firstPage);
+        doSearchResolved(kw, firstPage, gen);
     }
 
     private static boolean isPinyinInitials(String kw) {
@@ -271,7 +283,7 @@ public final class TvSearchActivity extends AppCompatActivity {
         }
     }
 
-    private void doSearchResolved(String kw, boolean firstPage) {
+    private void doSearchResolved(String kw, boolean firstPage, int gen) {
         String effective = resolvedKeyword == null || resolvedKeyword.isEmpty()
                 ? kw : resolvedKeyword;
         loading = true;
@@ -285,9 +297,8 @@ public final class TvSearchActivity extends AppCompatActivity {
         repo.searchVideosOrdered(effective, requestPage, order,
                 new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
                     @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                        if (isFinishing() || isDestroyed() || gen != searchGen || !kw.equals(searchedQuery)) return; // stale response
                         loading = false;
-                        if (isFinishing() || isDestroyed()) return;
-                        if (!kw.equals(searchedQuery)) return; // stale response
                         if (firstPage) {
                             adapter.setItems(data);
                             if (data == null || data.isEmpty()) {
@@ -303,8 +314,8 @@ public final class TvSearchActivity extends AppCompatActivity {
                         }
                     }
                     @Override public void onError(String message) {
+                        if (isFinishing() || isDestroyed() || gen != searchGen || !kw.equals(searchedQuery)) return;
                         loading = false;
-                        if (isFinishing() || isDestroyed()) return;
                         tvStatus.setText("搜索失败: " + message);
                     }
                 });
@@ -312,6 +323,7 @@ public final class TvSearchActivity extends AppCompatActivity {
 
     private void loadChips() {
         chipsContainer.removeAllViews();
+        final int gen = searchGen;
         List<String> history = prefs.getSearchHistory();
         if (history != null && !history.isEmpty()) {
             tvChipsLabel.setText("搜索历史");
@@ -319,7 +331,8 @@ public final class TvSearchActivity extends AppCompatActivity {
         }
         repo.getHotSearch(new BiliRepository.Callback<List<BiliModels.HotSearchItem>>() {
             @Override public void onSuccess(List<BiliModels.HotSearchItem> data) {
-                if (isFinishing() || isDestroyed() || data == null || data.isEmpty()) return;
+                if (isFinishing() || isDestroyed() || gen != searchGen
+                        || query.length() > 0 || data == null || data.isEmpty()) return;
                 if (chipsContainer.getChildCount() == 0) tvChipsLabel.setText("热搜");
                 else tvChipsLabel.setText("搜索历史 · 热搜");
                 for (BiliModels.HotSearchItem item : data) {
@@ -369,6 +382,7 @@ public final class TvSearchActivity extends AppCompatActivity {
         if (event.getAction() == KeyEvent.ACTION_DOWN
                 && event.getKeyCode() == KeyEvent.KEYCODE_DEL && query.length() > 0) {
             query.deleteCharAt(query.length() - 1);
+            resolvedKeyword = "";
             renderQuery();
             scheduleAutoSearch();
             return true;

@@ -37,11 +37,17 @@ android {
     signingConfigs {
         release {
             def ks = System.getenv('BILI_KEYSTORE_PATH')
-            if (ks != null && !ks.isEmpty() && file(ks).exists()) {
+            def sp = System.getenv('BILI_STORE_PASS')
+            def ka = System.getenv('BILI_KEY_ALIAS')
+            def kp = System.getenv('BILI_KEY_PASS')
+            if (ks != null && !ks.isEmpty() && file(ks).exists()
+                    && sp != null && !sp.isEmpty()
+                    && ka != null && !ka.isEmpty()
+                    && kp != null && !kp.isEmpty()) {
                 storeFile file(ks)
-                storePassword System.getenv('BILI_STORE_PASS')
-                keyAlias System.getenv('BILI_KEY_ALIAS')
-                keyPassword System.getenv('BILI_KEY_PASS')
+                storePassword sp
+                keyAlias ka
+                keyPassword kp
             }
         }
     }
@@ -52,7 +58,22 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             def ks = System.getenv('BILI_KEYSTORE_PATH')
-            signingConfig = (ks != null && !ks.isEmpty() && file(ks).exists()) ? signingConfigs.release : signingConfigs.debug
+            def sp = System.getenv('BILI_STORE_PASS')
+            def ka = System.getenv('BILI_KEY_ALIAS')
+            def kp = System.getenv('BILI_KEY_PASS')
+            def hasReleaseSigning = ks != null && !ks.isEmpty() && file(ks).exists()
+                    && sp != null && !sp.isEmpty()
+                    && ka != null && !ka.isEmpty()
+                    && kp != null && !kp.isEmpty()
+            def requireReleaseSigning = '1'.equals(System.getenv('BILI_REQUIRE_RELEASE_SIGNING'))
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.release
+            } else if (requireReleaseSigning) {
+                throw new GradleException("Release signing required (BILI_REQUIRE_RELEASE_SIGNING=1) but keystore or credentials missing.")
+            } else {
+                logger.warn("WARNING: [${project.name}] Release signing credentials missing; falling back to debug signing.")
+                signingConfig = signingConfigs.debug
+            }
         }
     }
 
