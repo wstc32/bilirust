@@ -922,6 +922,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     // ---- Home tab swipe: follow-hand paging between tabs ----
     private float homeSwipeDownX, homeSwipeDownY;
+    // Adjacent-tab preview page rendered beside the feed while swiping,
+    // so the incoming tab follows the finger instead of showing blank.
+    private RecyclerView homePreviewRv;
+    private VideoCardAdapter homePreviewVideoAdapter;
+    private LiveRoomAdapter homePreviewLiveAdapter;
+    private int homePreviewTabIndex = -1;
     private int homeSwipeClaim = 0; // 0 none, 1 horizontal, 2 vertical
     private android.view.VelocityTracker homeSwipeVelocity;
 
@@ -984,6 +990,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 float offset = org.bili.rust.ui.SwipeNavLogic.tabFollowOffset(
                         dx, idx, homeTabs.size());
                 if (swipeRefresh != null) swipeRefresh.setTranslationX(offset);
+                updateHomePreview(offset, width, idx);
                 if (homeTabLayout != null) {
                     float pos = org.bili.rust.ui.SwipeNavLogic.indicatorPosition(
                             dx, width, idx, homeTabs.size());
@@ -1030,34 +1037,169 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     private void finishHomeSwipe(int target, float dx) {
         View feed = swipeRefresh;
+        int width = getWindow().getDecorView().getWidth();
         if (target < 0 || target >= homeTabs.size()) {
-            // Snap back; indicator returns with the feed.
+            // Snap back; preview slides back out with the feed.
             styleChips();
             if (feed != null) feed.animate().translationX(0f).setDuration(220).start();
+            if (homePreviewRv != null && homePreviewRv.getVisibility() == View.VISIBLE) {
+                float out = homePreviewRv.getTranslationX() >= 0 ? width : -width;
+                homePreviewRv.animate().translationX(out).setDuration(220)
+                        .withEndAction(this::hideHomePreview).start();
+            }
             return;
         }
         HomeTab t = homeTabs.get(target);
-        int width = getWindow().getDecorView().getWidth();
         float outX = dx < 0 ? -width : width;
         if (feed == null) {
+            hideHomePreview();
             if (t.picker) selectHomeTabForSwipe(target);
             else applyHomeTab(t);
             return;
         }
+        // Preview (already showing the target tab beside the feed) lands
+        // at 0 together with the feed leaving; then the real feed takes
+        // over with the same cached content, no blank gap, no jump.
+        boolean previewMatches = homePreviewRv != null
+                && homePreviewRv.getVisibility() == View.VISIBLE
+                && homePreviewTabIndex == target;
+        if (previewMatches) {
+            homePreviewRv.animate().translationX(0f).setDuration(180).start();
+        }
         feed.animate().translationX(outX).setDuration(180)
                 .withEndAction(() -> {
                     if (t.picker) {
-                        // Landing on 分区 by swipe loads the first enabled
-                        // custom region (tap still opens the picker).
                         HomeTab land = firstRegionTab();
                         if (land != null) applyHomeTab(land);
                         else styleChips();
                     } else {
                         applyHomeTab(t);
                     }
-                    feed.setTranslationX(-outX * 0.35f);
-                    feed.animate().translationX(0f).setDuration(220).start();
+                    feed.setTranslationX(0f);
+                    hideHomePreview();
                 }).start();
+    }
+
+    private void ensureHomePreview() {
+        if (homePreviewRv != null || swipeRefresh == null) return;
+        android.view.ViewParent parent = swipeRefresh.getParent();
+        if (!(parent instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) parent;
+        homePreviewRv = new RecyclerView(this);
+        homePreviewRv.setVisibility(View.GONE);
+        int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
+        homePreviewRv.setPadding(gridPad, gridPad, gridPad, gridPad);
+        homePreviewRv.setClipToPadding(false);
+        homePreviewRv.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
+        homePreviewRv.setItemViewCacheSize(8);
+        android.util.TypedValue tv = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorSurface, tv, true)) {
+            homePreviewRv.setBackgroundColor(tv.data);
+        }
+        org.bili.rust.ui.SmoothFeedHelper.apply(homePreviewRv);
+        ViewGroup.LayoutParams lp;
+        if (group instanceof androidx.coordinatorlayout.widget.CoordinatorLayout) {
+            androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams clp =
+                    new androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+            clp.setBehavior(new com.google.android.material.appbar.AppBarLayout
+                    .ScrollingViewBehavior());
+            lp = clp;
+        } else {
+            lp = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        group.addView(homePreviewRv, group.indexOfChild(swipeRefresh), lp);
+    }
+
+    private void hideHomePreview() {
+        homePreviewTabIndex = -1;
+        if (homePreviewRv != null) {
+            homePreviewRv.animate().cancel();
+            homePreviewRv.setVisibility(View.GONE);
+            homePreviewRv.setTranslationX(0f);
+        }
+    }
+
+    /** Render the neighbouring tab beside the feed, following the finger. */
+    private void updateHomePreview(float offset, int width, int idx) {
+        if (offset == 0f || width <= 0) { hideHomePreview(); return; }
+        int neighbor = offset < 0 ? idx + 1 : idx - 1;
+        if (neighbor < 0 || neighbor >= homeTabs.size()) {
+            hideHomePreview();
+            return;
+        }
+        ensureHomePreview();
+        if (homePreviewRv == null) return;
+        if (neighbor != homePreviewTabIndex) {
+            homePreviewTabIndex = neighbor;
+            populateHomePreview(homeTabs.get(neighbor), neighbor);
+        }
+        homePreviewRv.setVisibility(View.VISIBLE);
+        homePreviewRv.setTranslationX(offset + (offset < 0 ? width : -width));
+    }
+
+    private void populateHomePreview(HomeTab t, int neighbor) {
+        float widthDp = windowWidthDp();
+        UiPrefs prefs = UiPrefs.get(this);
+        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+                prefs.getTabColumns(t.gridKey), prefs.hasTabColumns(t.gridKey),
+                1, widthDp - 10f);
+        if (cols >= 2) {
+            homePreviewRv.setLayoutManager(
+                    new androidx.recyclerview.widget.StaggeredGridLayoutManager(
+                            cols, androidx.recyclerview.widget.StaggeredGridLayoutManager.VERTICAL));
+        } else {
+            homePreviewRv.setLayoutManager(
+                    new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+        }
+        if (t.filter == 2) {
+            if (homePreviewLiveAdapter == null) {
+                homePreviewLiveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
+            }
+            homePreviewRv.setAdapter(homePreviewLiveAdapter);
+            repo.getLiveRooms(1, 24, new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
+                @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
+                    if (homePreviewTabIndex == neighbor && data != null) {
+                        homePreviewLiveAdapter.setItems(data);
+                    }
+                }
+                @Override public void onError(String message) {}
+            });
+            return;
+        }
+        boolean wide = cols >= 2;
+        homePreviewVideoAdapter = new VideoCardAdapter(this::openPlayer,
+                wide ? VideoCardAdapter.CardStyle.TABLET_BORDERLESS
+                        : VideoCardAdapter.CardStyle.PHONE_FULL_BLEED);
+        homePreviewVideoAdapter.setColumns(cols, widthDp - 10f);
+        homePreviewVideoAdapter.setShowAvatar(cols == 1);
+        homePreviewRv.setAdapter(homePreviewVideoAdapter);
+        String key = homeTabKey(t);
+        List<BiliModels.VideoCard> hit = homeTabCache.get(key);
+        if (hit != null && !hit.isEmpty()) {
+            homePreviewVideoAdapter.setItems(hit);
+            return;
+        }
+        // Cache miss: fetch now and fill the preview when it lands, so a
+        // held swipe still gets content instead of staying blank.
+        BiliRepository.Callback<List<BiliModels.VideoCard>> cb =
+                new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+            @Override public void onSuccess(List<BiliModels.VideoCard> data) {
+                if (data == null || data.isEmpty()) return;
+                List<BiliModels.VideoCard> filtered = filterBlocked(data);
+                homeTabCache.put(key, filtered);
+                if (homePreviewTabIndex == neighbor && homePreviewVideoAdapter != null) {
+                    homePreviewVideoAdapter.setItems(filtered);
+                }
+            }
+            @Override public void onError(String message) {}
+        };
+        if (t.filter == 1) repo.getPopular(1, 20, cb);
+        else if (t.filter == 3 && t.rid > 0) repo.getRegionFeed(t.rid, 1, 20, cb);
+        else repo.getHomeFeed(0, 20, cb);
     }
 
     private HomeTab firstRegionTab() {
