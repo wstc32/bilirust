@@ -124,6 +124,7 @@
                         android:focusable="true">
 
                         <ImageView
+                            android:id="@+id/iv_top_bell"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:padding="10dp"
@@ -246,20 +247,39 @@
                     android:paddingStart="4dp"
                     android:paddingEnd="12dp">
 
-                    <com.google.android.material.tabs.TabLayout
-                        android:id="@+id/home_tabs"
-                        style="@style/Widget.Bili.Tab"
+                    <FrameLayout
                         android:layout_width="0dp"
                         android:layout_height="44dp"
                         android:layout_weight="1"
-                        android:background="@android:color/transparent"
                         android:clipChildren="true"
-                        android:clipToPadding="true"
-                        android:fadingEdgeLength="16dp"
-                        android:requiresFadingEdge="horizontal"
-                        app:tabGravity="start"
-                        app:tabIndicatorFullWidth="false"
-                        app:tabMode="scrollable" />
+                        android:clipToPadding="true">
+
+                        <com.google.android.material.tabs.TabLayout
+                            android:id="@+id/home_tabs"
+                            style="@style/Widget.Bili.Tab"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
+                            android:fadingEdgeLength="16dp"
+                            android:requiresFadingEdge="horizontal"
+                            app:tabContentStart="8dp"
+                            app:tabGravity="start"
+                            app:tabIndicatorFullWidth="false"
+                            app:tabMinWidth="0dp"
+                            app:tabMode="scrollable"
+                            app:tabPaddingEnd="12dp"
+                            app:tabPaddingStart="12dp" />
+
+                        <View
+                            android:id="@+id/home_tabs_fade_end"
+                            android:layout_width="20dp"
+                            android:layout_height="match_parent"
+                            android:layout_gravity="end"
+                            android:clickable="false"
+                            android:focusable="false" />
+                    </FrameLayout>
 
                     <TextView
                         android:id="@+id/chip_manage"
@@ -294,6 +314,7 @@
                     android:visibility="gone">
 
                     <TextView
+                        android:id="@+id/tv_column_tip"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -305,8 +326,11 @@
                         android:id="@+id/btn_dismiss_column_tip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="2dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:gravity="center"
+                        android:minHeight="32dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="6dp"
                         android:text="知道了"
                         android:textColor="@color/bili_pink"
                         android:textSize="11.5sp"

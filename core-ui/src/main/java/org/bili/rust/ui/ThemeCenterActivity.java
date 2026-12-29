@@ -181,7 +181,6 @@ public final class ThemeCenterActivity extends AppCompatActivity {
     }
 
     private void notifyAppliedAndFinish(String toastMsg) {
-        M3Feedback.snackbar(this, toastMsg, Toast.LENGTH_SHORT).show();
         Runnable cb = pendingOnApplied;
         pendingOnApplied = null;
         if (cb != null) cb.run();
@@ -363,6 +362,7 @@ public final class ThemeCenterActivity extends AppCompatActivity {
     private void updateBottomBar() {
         ThemeHelper.Palette p = ThemeHelper.paletteById(selectedId);
         tvStatus.setText(p.badgeText + " · 已选：" + p.name);
+        btnApply.setTextColor(ThemeHelper.contrastOnColor(p.accentColor));
         GradientDrawable btnBg = new GradientDrawable();
         btnBg.setColor(p.accentColor);
         btnBg.setCornerRadius(22 * d);

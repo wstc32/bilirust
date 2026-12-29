@@ -54,13 +54,13 @@ public final class ThemeHelper {
 
     public static final Palette[] PALETTES = {
             new Palette(0, "简洁白", 0xFFFB7299, 0xFFFFFFFF, 0xFF18191C, false, "永久使用"),
-            new Palette(1, "少女粉", 0xFFFB7299, 0xFFFB7299, 0xFFFFFFFF, false, "永久使用"),
+            new Palette(1, "少女粉", 0xFFD81B60, 0xFFD4346B, 0xFFFFFFFF, false, "永久使用"),
             new Palette(2, "主题黑", 0xFFFB7299, 0xFF18181D, 0xFFFFFFFF, true, "永久使用"),
-            new Palette(3, "高能红", 0xFFF44336, 0xFFF44336, 0xFFFFFFFF, false, "永久使用"),
-            new Palette(4, "咸蛋黄", 0xFFF9A825, 0xFFFBC02D, 0xFF212121, false, "永久使用"),
-            new Palette(5, "早苗绿", 0xFF689F38, 0xFF8BC34A, 0xFFFFFFFF, false, "永久使用"),
-            new Palette(6, "宝石蓝", 0xFF1976D2, 0xFF2196F3, 0xFFFFFFFF, false, "永久使用"),
-            new Palette(7, "罗兰紫", 0xFF8E24AA, 0xFF9C27B0, 0xFFFFFFFF, false, "永久使用"),
+            new Palette(3, "高能红", 0xFFD32F2F, 0xFFD32F2F, 0xFFFFFFFF, false, "永久使用"),
+            new Palette(4, "咸蛋黄", 0xFFF9A825, 0xFFFBC02D, 0xFF18191C, false, "永久使用"),
+            new Palette(5, "早苗绿", 0xFF558B2F, 0xFF8BC34A, 0xFF18191C, false, "永久使用"),
+            new Palette(6, "宝石蓝", 0xFF1976D2, 0xFF1976D2, 0xFFFFFFFF, false, "永久使用"),
+            new Palette(7, "罗兰紫", 0xFF8E24AA, 0xFF8E24AA, 0xFFFFFFFF, false, "永久使用"),
     };
 
     private ThemeHelper() {}
@@ -241,12 +241,36 @@ public final class ThemeHelper {
         return Color.rgb(r, g, b);
     }
 
+    /** Pure-Java WCAG 2.x relative luminance (0.0 = black, 1.0 = white). */
+    public static double relativeLuminance(int argb) {
+        double r = linearizeChannel(((argb >> 16) & 0xFF) / 255.0);
+        double g = linearizeChannel(((argb >> 8) & 0xFF) / 255.0);
+        double b = linearizeChannel((argb & 0xFF) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearizeChannel(double c) {
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    /** Pure-Java WCAG 2.x contrast ratio between two opaque ARGB colors. */
+    public static double contrastRatio(int fgArgb, int bgArgb) {
+        double l1 = relativeLuminance(fgArgb);
+        double l2 = relativeLuminance(bgArgb);
+        double lighter = Math.max(l1, l2);
+        double darker = Math.min(l1, l2);
+        return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    /** Returns high-contrast foreground color (#FFFFFFFF or #FF18191C) for the given background. */
+    public static int contrastOnColor(int bgArgb) {
+        double whiteRatio = contrastRatio(0xFFFFFFFF, bgArgb);
+        double darkRatio = contrastRatio(0xFF18191C, bgArgb);
+        return whiteRatio >= darkRatio ? 0xFFFFFFFF : 0xFF18191C;
+    }
+
     private static boolean isLightColor(int color) {
-        int r = (color >> 16) & 0xFF;
-        int g = (color >> 8) & 0xFF;
-        int b = color & 0xFF;
-        double luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        return luma >= 165.0;
+        return relativeLuminance(color) >= 0.35;
     }
 
     public static int textPrimary(Context ctx) {

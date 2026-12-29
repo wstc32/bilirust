@@ -82,6 +82,20 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private boolean upExpanded;
     private String feedTab = "all";
     private long liveUpCount;
+    private boolean guestPrompt = false;
+    private Runnable onGuestLoginClick;
+
+    public void setGuestPrompt(boolean enabled, Runnable onLoginClick) {
+        boolean changed = (this.guestPrompt != enabled) || (this.onGuestLoginClick != onLoginClick);
+        this.guestPrompt = enabled;
+        this.onGuestLoginClick = onLoginClick;
+        if (enabled) {
+            items.clear();
+            upList.clear();
+            liveUpCount = 0;
+        }
+        if (changed) notifyDataSetChanged();
+    }
 
     private final OnVideoClickListener videoListener;
     private final OnLiveClickListener liveListener;
@@ -169,10 +183,17 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     }
 
     @Override
-    public int getItemCount() { return items.size() + 1; }
+    public int getItemCount() {
+        if (guestPrompt && items.isEmpty()) return 2;
+        return items.size() + 1;
+    }
 
     @Override
-    public int getItemViewType(int position) { return position == 0 ? 0 : 1; }
+    public int getItemViewType(int position) {
+        if (position == 0) return 0;
+        if (guestPrompt && items.isEmpty()) return 2;
+        return 1;
+    }
 
     @NonNull
     @Override
@@ -210,6 +231,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             buildHeader(ctx, root);
             return;
         }
+        if (getItemViewType(position) == 2) {
+            buildGuestEmptyCard(ctx, root);
+            return;
+        }
         BiliModels.DynamicItem item = items.get(position - 1);
         buildAuthorRow(ctx, root, item, false);
         buildBody(ctx, root, item, false);
@@ -221,6 +246,84 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             return true;
         });
         root.addView(buildStatRow(ctx, item));
+    }
+
+    private void buildGuestEmptyCard(Context ctx, LinearLayout root) {
+        root.setOnClickListener(null);
+        root.setOnLongClickListener(null);
+        root.setLongClickable(false);
+        root.setBackground(null);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(ctx, 24), dp(ctx, 56), dp(ctx, 24), dp(ctx, 48));
+
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_2));
+        cardBg.setCornerRadius(dp(ctx, 18));
+        cardBg.setStroke(Math.max(1, dp(ctx, 1)), ContextCompat.getColor(ctx, R.color.cinema_pill_border));
+        card.setBackground(cardBg);
+        card.setPadding(dp(ctx, 24), dp(ctx, 28), dp(ctx, 24), dp(ctx, 28));
+
+        int accent = ThemeHelper.accentColor(ctx);
+        FrameLayout iconWrap = new FrameLayout(ctx);
+        GradientDrawable iconBg = new GradientDrawable();
+        iconBg.setShape(GradientDrawable.OVAL);
+        iconBg.setColor((accent & 0x00FFFFFF) | 0x20000000);
+        iconWrap.setBackground(iconBg);
+        ImageView icon = IconHelper.iconView(ctx, R.drawable.ic_bili_dynamic, accent, 24);
+        icon.setContentDescription(null);
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24));
+        iLp.gravity = Gravity.CENTER;
+        iconWrap.addView(icon, iLp);
+        card.addView(iconWrap, new LinearLayout.LayoutParams(dp(ctx, 52), dp(ctx, 52)));
+
+        TextView title = new TextView(ctx);
+        title.setText("登录后查看关注 UP 主动态");
+        title.setTextColor(ThemeHelper.textPrimary(ctx));
+        title.setTextSize(16f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.topMargin = dp(ctx, 16);
+        card.addView(title, tLp);
+
+        TextView sub = new TextView(ctx);
+        sub.setText("第一时间获取关注 UP 主的投稿、图文与直播更新");
+        sub.setTextColor(ThemeHelper.textSecondary(ctx));
+        sub.setTextSize(13f);
+        sub.setGravity(Gravity.CENTER);
+        sub.setLineSpacing(0f, 1.25f);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = dp(ctx, 6);
+        card.addView(sub, sLp);
+
+        TextView btnLogin = new TextView(ctx);
+        btnLogin.setText("立即登录");
+        btnLogin.setTextColor(ThemeHelper.contrastOnColor(accent));
+        btnLogin.setTextSize(14f);
+        btnLogin.setTypeface(null, android.graphics.Typeface.BOLD);
+        btnLogin.setGravity(Gravity.CENTER);
+        btnLogin.setMinHeight(dp(ctx, 44));
+        GradientDrawable btnBg = new GradientDrawable();
+        btnBg.setColor(accent);
+        btnBg.setCornerRadius(999f * ctx.getResources().getDisplayMetrics().density);
+        btnLogin.setBackground(btnBg);
+        MotionHelper.addRipple(btnLogin);
+        btnLogin.setPadding(dp(ctx, 32), dp(ctx, 10), dp(ctx, 32), dp(ctx, 10));
+        btnLogin.setOnClickListener(v -> {
+            if (onGuestLoginClick != null) onGuestLoginClick.run();
+        });
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.topMargin = dp(ctx, 20);
+        card.addView(btnLogin, bLp);
+
+        root.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     /** Video/live dynamics go straight to the player; 图文/专栏 to detail. */

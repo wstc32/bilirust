@@ -11,7 +11,7 @@
     <org.bili.rust.ui.AspectRatioFrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#1A1A1E">
+        android:background="@color/cinema_surface_3">
 
         <ImageView
             android:id="@+id/iv_cover"

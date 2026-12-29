@@ -75,6 +75,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private TextView btnModeToggle;
     private View columnTipBar;
 
+    private static final String STATE_CURRENT_TAB = "state_current_tab";
+    private static final String STATE_HOME_FILTER = "state_home_filter";
+    private static final String STATE_REGION_RID = "state_region_rid";
+
     private int currentTab = R.id.nav_home;
     private int homeFilter = 0; // 0=rcmd, 1=popular, 2=live, 3=region
     private int selectedRegionRid = 0;
@@ -112,6 +116,15 @@ public final class PhoneMainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         ThemeHelper.applySavedTheme(this);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            int savedTab = savedInstanceState.getInt(STATE_CURRENT_TAB, R.id.nav_home);
+            if (savedTab == R.id.nav_home || savedTab == R.id.nav_dynamic
+                    || savedTab == R.id.nav_live || savedTab == R.id.nav_mine) {
+                currentTab = savedTab;
+            }
+            homeFilter = savedInstanceState.getInt(STATE_HOME_FILTER, 0);
+            selectedRegionRid = savedInstanceState.getInt(STATE_REGION_RID, 0);
+        }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         org.bili.rust.ui.SmoothFeedHelper.requestHighRefreshRate(this);
         setContentView(R.layout.activity_phone_main);
@@ -269,6 +282,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
         BottomNavigationView nav = findViewById(R.id.bottom_nav);
         nav.setOnItemSelectedListener(item -> {
+            cancelHomeSwipeAnimations();
+            restoreSwipeRefreshAfterHomeSwipe();
+            if (swipeRefresh != null) swipeRefresh.setTranslationX(0f);
+            hideHomePreview();
+            org.bili.rust.ui.MotionHelper.reset(rvVideos);
             currentTab = item.getItemId();
             syncNavFillIcons(nav);
             viewingMineSublist = false;
@@ -278,6 +296,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             reloadCurrentTab();
             return true;
         });
+        syncBottomNavSelection(nav);
         nav.post(() -> {
             bindLongPressColumnPicker(nav.findViewById(R.id.nav_home), "phone_home", "首页推荐");
             bindLongPressColumnPicker(nav.findViewById(R.id.nav_dynamic), "phone_dynamic", "关注动态");
@@ -292,12 +311,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
         updateModeToggleUi();
         View appBar = findViewById(R.id.app_bar);
         ThemeHelper.applyActivityChrome(this, appBar, swipeRefresh, nav, null);
-        View topRow = findViewById(R.id.top_bar_row);
-        if (topRow != null && !ThemeHelper.isNightActive(this) && ThemeHelper.currentPalette(this).id != 0) {
-            topRow.setBackgroundColor(ThemeHelper.headerBg(this));
-        }
-        ImageView ivMenu = findViewById(R.id.btn_menu) instanceof ImageView ? findViewById(R.id.btn_menu) : null;
-        ThemeHelper.applyHeaderTint(this, tvBrand, ivMenu);
+        applyHomeHeaderTheme();
         ThemeHelper.applyMineCardTheme(this, findViewById(R.id.card_account), pbMineExp);
         reloadCurrentTab();
         autoRefreshProfile();
@@ -786,6 +800,90 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         if (swipeRefresh != null) swipeRefresh.animate().cancel();
         if (homePreviewRv != null) homePreviewRv.animate().cancel();
+    }
+
+    /** Keep BottomNavigationView selection and fill icons strictly aligned with currentTab. */
+    private void syncBottomNavSelection(BottomNavigationView nav) {
+        if (nav == null) return;
+        android.view.MenuItem target = nav.getMenu().findItem(currentTab);
+        if (target != null && !target.isChecked()) {
+            target.setChecked(true);
+        }
+        syncNavFillIcons(nav);
+    }
+
+    /** Ensure top bar, tabs, +分区 button, end fade scrim, icons, and tip banner meet contrast. */
+    private void applyHomeHeaderTheme() {
+        ThemeHelper.Palette p = ThemeHelper.currentPalette(this);
+        boolean colored = !p.isDark && p.id != 0;
+        int effectiveBg = p.isDark ? 0xFF141519
+                : (colored ? p.headerBg
+                : androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
+        View topRow = findViewById(R.id.top_bar_row);
+        if (topRow != null) {
+            topRow.setBackgroundColor(colored ? p.headerBg : effectiveBg);
+        }
+        ImageView ivMenu = findViewById(R.id.btn_menu) instanceof ImageView ? findViewById(R.id.btn_menu) : null;
+        ImageView ivBell = findViewById(R.id.iv_top_bell);
+        ImageView ivAction = findViewById(R.id.btn_top_action) instanceof ImageView ? findViewById(R.id.btn_top_action) : null;
+        ThemeHelper.applyHeaderTint(this, tvBrand, ivMenu, ivBell, ivAction);
+
+        int tabSel = colored ? p.headerFg : p.accentColor;
+        int tabNorm = colored ? ((p.headerFg & 0x00FFFFFF) | 0xCC000000) : ThemeHelper.textSecondary(this);
+        if (homeTabLayout != null) {
+            homeTabLayout.setTabTextColors(tabNorm, tabSel);
+            homeTabLayout.setSelectedTabIndicatorColor(tabSel);
+        }
+        TextView chipManage = findViewById(R.id.chip_manage);
+        if (chipManage != null) {
+            chipManage.setTextColor(tabSel);
+        }
+        View fadeEnd = findViewById(R.id.home_tabs_fade_end);
+        if (fadeEnd != null) {
+            android.graphics.drawable.GradientDrawable fade = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{effectiveBg & 0x00FFFFFF, effectiveBg});
+            fadeEnd.setBackground(fade);
+        }
+        if (columnTipBar != null) {
+            float d = getResources().getDisplayMetrics().density;
+            android.graphics.drawable.GradientDrawable tipBg = new android.graphics.drawable.GradientDrawable();
+            tipBg.setCornerRadius(999f * d);
+            int tipTextColor;
+            int tipActionColor;
+            if (colored) {
+                tipBg.setColor((p.headerFg & 0x00FFFFFF) | 0x22000000);
+                tipBg.setStroke((int) Math.max(1f, d), (p.headerFg & 0x00FFFFFF) | 0x44000000);
+                tipTextColor = p.headerFg;
+                tipActionColor = p.headerFg;
+            } else {
+                tipBg.setColor(androidx.core.content.ContextCompat.getColor(
+                        this, org.bili.rust.ui.R.color.cinema_surface_2));
+                tipBg.setStroke((int) Math.max(1f, d), androidx.core.content.ContextCompat.getColor(
+                        this, org.bili.rust.ui.R.color.cinema_pill_border));
+                tipTextColor = ThemeHelper.textPrimary(this);
+                tipActionColor = p.accentColor;
+            }
+            columnTipBar.setBackground(tipBg);
+            TextView tvTip = findViewById(R.id.tv_column_tip);
+            if (tvTip != null) tvTip.setTextColor(tipTextColor);
+            TextView btnDismiss = findViewById(R.id.btn_dismiss_column_tip);
+            if (btnDismiss != null) btnDismiss.setTextColor(tipActionColor);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_CURRENT_TAB, currentTab);
+        outState.putInt(STATE_HOME_FILTER, homeFilter);
+        outState.putInt(STATE_REGION_RID, selectedRegionRid);
+    }
+
+    @Override
+    protected void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        syncBottomNavSelection(findViewById(R.id.bottom_nav));
     }
 
     /** Selected bottom-nav item uses the Material Symbols Fill variant. */
@@ -1997,12 +2095,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
             ((ImageView) menu).setImageResource(back
                     ? org.bili.rust.ui.R.drawable.ic_line_chevron_left
                     : org.bili.rust.ui.R.drawable.ic_bili_menu);
-            if (back) {
-                ((ImageView) menu).setColorFilter(
-                        org.bili.rust.ui.ThemeHelper.textPrimary(this));
-            } else {
-                ((ImageView) menu).clearColorFilter();
-            }
+            ImageView ivBell = findViewById(R.id.iv_top_bell);
+            ImageView ivAction = action instanceof ImageView ? (ImageView) action : null;
+            ThemeHelper.applyHeaderTint(this, tvBrand, (ImageView) menu, ivBell, ivAction);
             menu.setContentDescription(back ? "返回" : "打开菜单");
         }
     }
@@ -2010,6 +2105,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void updateTabVisibility() {
         viewingSearch = false;
         if (currentTab == R.id.nav_mine && !viewingMineSublist) {
+            org.bili.rust.ui.MotionHelper.reset(rvVideos);
             minePanel.setVisibility(View.VISIBLE);
             swipeRefresh.setVisibility(View.GONE);
             chipStrip.setVisibility(View.GONE);
@@ -2084,14 +2180,12 @@ public final class PhoneMainActivity extends AppCompatActivity {
             BiliModels.AccountSession sess = repo.getSavedSession();
             if (sess == null || sess.mid <= 0) {
                 if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
-                org.bili.rust.ui.M3Feedback.snackbar(this, "请先登录查看关注 UP 主动态", Toast.LENGTH_SHORT).show();
-                AuthHubDialog.showPhoneAuth(this, s -> {
-                    refreshAccountUi();
-                    updateModeToggleUi();
-                    reloadCurrentTab();
-                });
+                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+                rvVideos.setAdapter(dynamicAdapter);
+                dynamicAdapter.setGuestPrompt(true, this::openAuthHub);
                 return;
             }
+            dynamicAdapter.setGuestPrompt(false, null);
             dynamicOffset = "";
             dynamicHasMore = true;
             rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));

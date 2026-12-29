@@ -76,11 +76,14 @@ public final class AuthHubDialog {
         card.setBackgroundResource(R.drawable.bg_dialog_card);
         card.setClipToOutline(true);
 
-        // 1. Official-style Sakura Header Banner
+        int accent = ThemeHelper.accentColor(ctx);
+        int onAccent = ThemeHelper.contrastOnColor(accent);
+
+        // 1. Official-style Theme Header Banner
         FrameLayout banner = new FrameLayout(ctx);
         GradientDrawable bannerBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0x26FB7299, 0x0DFB7299});
+                new int[]{(accent & 0x00FFFFFF) | 0x26000000, (accent & 0x00FFFFFF) | 0x0D000000});
         bannerBg.setCornerRadii(new float[]{20 * d, 20 * d, 20 * d, 20 * d, 0, 0, 0, 0});
         banner.setBackground(bannerBg);
         int bPad = (int) ((ultraCompact ? 14 : 20) * d);
@@ -104,14 +107,13 @@ public final class AuthHubDialog {
         // Emblem or real user avatar
         int avatarSize = (int) ((ultraCompact ? 46 : 56) * d);
         FrameLayout avatarWrap = new FrameLayout(ctx);
-        GradientDrawable emblemBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFFFB7299, 0xFFD81B60});
+        GradientDrawable emblemBg = new GradientDrawable();
+        emblemBg.setColor(accent);
         emblemBg.setShape(GradientDrawable.OVAL);
         TextView tvEmblem = new TextView(ctx);
         tvEmblem.setBackground(emblemBg);
         tvEmblem.setText(loggedIn && cur.uname != null && !cur.uname.isEmpty() ? cur.uname.substring(0, 1) : "B");
-        tvEmblem.setTextColor(Color.WHITE);
+        tvEmblem.setTextColor(onAccent);
         tvEmblem.setTextSize(ultraCompact ? 19f : 23f);
         tvEmblem.setTypeface(null, android.graphics.Typeface.BOLD);
         tvEmblem.setGravity(Gravity.CENTER);
@@ -142,7 +144,7 @@ public final class AuthHubDialog {
                 : (loggedIn
                         ? "UID " + cur.mid + " · 已同步收藏、动态与高清画质"
                         : "解锁高清画质、实时弹幕互动与关注动态"));
-        sub.setTextColor(anon ? 0xFFD81B60 : ThemeHelper.textSecondary(ctx));
+        sub.setTextColor(anon ? ThemeHelper.accentColor(ctx) : ThemeHelper.textSecondary(ctx));
         sub.setTextSize(ultraCompact ? 11.5f : 12.5f);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, (int) (4 * d), 0, 0);
@@ -250,7 +252,7 @@ public final class AuthHubDialog {
 
         TextView qrStatus = new TextView(ctx);
         qrStatus.setText("正在获取官方二维码...");
-        qrStatus.setTextColor(0xFFD81B60);
+        qrStatus.setTextColor(ThemeHelper.accentColor(ctx));
         qrStatus.setTextSize(12.5f);
         qrStatus.setTypeface(null, android.graphics.Typeface.BOLD);
         qrPanel.addView(qrStatus);
@@ -368,7 +370,7 @@ public final class AuthHubDialog {
                 } else {
                     tabs[i].setBackground(null);
                 }
-                tabs[i].setTextColor(isAct ? 0xFFD81B60 : ThemeHelper.textSecondary(ctx));
+                tabs[i].setTextColor(isAct ? ThemeHelper.accentColor(ctx) : ThemeHelper.textSecondary(ctx));
                 tabs[i].setTypeface(null, isAct ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             }
         };
@@ -597,13 +599,14 @@ public final class AuthHubDialog {
         p1.setMarginEnd((int) (8 * d));
         row.addView(cancel, p1);
 
+        int accent = ThemeHelper.accentColor(ctx);
         TextView ok = new TextView(ctx);
         ok.setText("确认授权登录");
-        ok.setTextColor(Color.WHITE);
+        ok.setTextColor(ThemeHelper.contrastOnColor(accent));
         ok.setTypeface(null, android.graphics.Typeface.BOLD);
         ok.setGravity(Gravity.CENTER);
-        GradientDrawable pinkBtn = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFFB7299, 0xFFD81B60});
+        GradientDrawable pinkBtn = new GradientDrawable();
+        pinkBtn.setColor(accent);
         pinkBtn.setCornerRadius(999 * d);
         ok.setBackground(pinkBtn);
         ok.setPadding(0, (int) (10 * d), 0, (int) (10 * d));
@@ -626,15 +629,16 @@ public final class AuthHubDialog {
     }
 
     private static void addPrimaryPinkBtn(Context ctx, LinearLayout root, String label, float d, Runnable onClick) {
+        int accent = ThemeHelper.accentColor(ctx);
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(Color.WHITE);
+        tv.setTextColor(ThemeHelper.contrastOnColor(accent));
         tv.setTextSize(14f);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
         tv.setGravity(Gravity.CENTER);
         tv.setMinHeight((int) (46 * d));
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFFB7299, 0xFFD81B60});
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(accent);
         bg.setCornerRadius(999 * d);
         tv.setBackground(bg);
         tv.setPadding((int) (16 * d), (int) (11 * d), (int) (16 * d), (int) (11 * d));
@@ -648,7 +652,7 @@ public final class AuthHubDialog {
     private static void addSecondaryBtn(Context ctx, LinearLayout root, String label, boolean accent, float d, Runnable onClick) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextColor(accent ? 0xFFD81B60 : ThemeHelper.textPrimary(ctx));
+        tv.setTextColor(accent ? ThemeHelper.accentColor(ctx) : ThemeHelper.textPrimary(ctx));
         tv.setTextSize(13f);
         tv.setTypeface(null, accent ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         tv.setGravity(Gravity.CENTER);

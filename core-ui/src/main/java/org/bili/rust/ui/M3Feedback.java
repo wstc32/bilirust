@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Toast;
 
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.snackbar.Snackbar;
 
 /**
@@ -36,10 +38,28 @@ public final class M3Feedback {
             if (content != null) {
                 int d = duration == Toast.LENGTH_LONG
                         ? Snackbar.LENGTH_LONG : Snackbar.LENGTH_SHORT;
-                return new Handle(Snackbar.make(content, text, d), null);
+                Snackbar sb = Snackbar.make(content, text, d);
+                BottomNavigationView bottomNav = findVisibleBottomNav(content);
+                if (bottomNav != null) {
+                    sb.setAnchorView(bottomNav);
+                }
+                return new Handle(sb, null);
             }
         }
         return new Handle(null, Toast.makeText(ctx, text, duration));
+    }
+
+    private static BottomNavigationView findVisibleBottomNav(View view) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return null;
+        if (view instanceof BottomNavigationView) return (BottomNavigationView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                BottomNavigationView found = findVisibleBottomNav(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     static Activity unwrap(Context ctx) {

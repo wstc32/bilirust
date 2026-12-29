@@ -67,7 +67,7 @@ public final class MineLibraryHelper {
 
             FrameLayout thumbBox = new FrameLayout(ctx);
             GradientDrawable thumbBg = new GradientDrawable();
-            thumbBg.setColor(0xFF1F222A);
+            thumbBg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_3));
             thumbBg.setCornerRadius(10 * d);
             thumbBox.setBackground(thumbBg);
             thumbBox.setClipToOutline(true);
@@ -90,9 +90,9 @@ public final class MineLibraryHelper {
             dLp.setMargins(0, 0, (int) (6 * d), (int) (7 * d));
             thumbBox.addView(tvDur, dLp);
 
-            // Subtle pink watch-progress accent line at bottom of thumbnail (YouTube style)
+            // Subtle theme watch-progress accent line at bottom of thumbnail (YouTube style)
             View progBar = new View(ctx);
-            progBar.setBackgroundColor(0xFFFB7299);
+            progBar.setBackgroundColor(ThemeHelper.accentColor(ctx));
             FrameLayout.LayoutParams pLp = new FrameLayout.LayoutParams((int) (cardW * 0.42f), (int) (2.5f * d));
             pLp.gravity = Gravity.BOTTOM | Gravity.START;
             thumbBox.addView(progBar, pLp);
@@ -186,16 +186,20 @@ public final class MineLibraryHelper {
 
         View backCard = new View(ctx);
         GradientDrawable backBg = new GradientDrawable();
-        backBg.setColor(0x33888899);
+        backBg.setColor(ContextCompat.getColor(ctx, R.color.cinema_divider));
         backBg.setCornerRadius(8 * d);
         backCard.setBackground(backBg);
         FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(thumbW - (int) (16 * d), thumbH);
         bLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         stackWrap.addView(backCard, bLp);
 
+        int accent = ThemeHelper.accentColor(ctx);
+        boolean hasCover = coverUrl != null && !coverUrl.isEmpty();
+
         FrameLayout frontBox = new FrameLayout(ctx);
         GradientDrawable frontBg = new GradientDrawable();
-        frontBg.setColor(0xFF232630);
+        frontBg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_3));
+        frontBg.setStroke((int) Math.max(1, d), ContextCompat.getColor(ctx, R.color.cinema_pill_border));
         frontBg.setCornerRadius(10 * d);
         frontBox.setBackground(frontBg);
         frontBox.setClipToOutline(true);
@@ -203,18 +207,26 @@ public final class MineLibraryHelper {
         ImageView ivCover = new ImageView(ctx);
         ivCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frontBox.addView(ivCover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (coverUrl != null && !coverUrl.isEmpty()) {
+        if (hasCover) {
             ImageLoader.load(ivCover, coverUrl);
+        } else {
+            int placeholderIcon = "稍后".equals(badgeText) ? R.drawable.ic_line_clock : R.drawable.ic_line_star;
+            ImageView ivEmpty = IconHelper.iconView(ctx, placeholderIcon, accent, 26);
+            ivEmpty.setContentDescription(null);
+            FrameLayout.LayoutParams emptyLp = new FrameLayout.LayoutParams(
+                    (int) (26 * d), (int) (26 * d));
+            emptyLp.gravity = Gravity.CENTER;
+            frontBox.addView(ivEmpty, emptyLp);
         }
 
         if (badgeText != null && !badgeText.isEmpty()) {
             TextView tvBadge = new TextView(ctx);
             tvBadge.setText(badgeText);
-            tvBadge.setTextColor(Color.WHITE);
+            tvBadge.setTextColor(hasCover ? Color.WHITE : ContextCompat.getColor(ctx, R.color.cinema_text_secondary));
             tvBadge.setTextSize(10.5f);
             tvBadge.setTypeface(null, android.graphics.Typeface.BOLD);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xCC000000);
+            bg.setColor(hasCover ? 0xCC000000 : ContextCompat.getColor(ctx, R.color.cinema_surface_1));
             bg.setCornerRadius(999 * d);
             tvBadge.setBackground(bg);
             tvBadge.setPadding((int) (7 * d), (int) (3 * d), (int) (7 * d), (int) (3 * d));

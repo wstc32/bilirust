@@ -51,17 +51,39 @@ public final class MotionHelper {
         }
     }
 
+    /** Cancel any in-flight view property animation and restore neutral transform/alpha. */
+    public static void reset(View view) {
+        if (view == null) return;
+        view.animate().cancel();
+        view.setAlpha(1f);
+        view.setTranslationX(0f);
+        view.setTranslationY(0f);
+        view.setScaleX(1f);
+        view.setScaleY(1f);
+    }
+
     /** Tab switch / first list load: gentle fade, no layout motion. */
     public static void fadeIn(View view) {
-        if (view == null || !enabled(view.getContext())) return;
+        if (view == null) return;
         view.animate().cancel();
+        if (!enabled(view.getContext())) {
+            view.setAlpha(1f);
+            return;
+        }
         view.setAlpha(0f);
-        view.animate().alpha(1f).setDuration(220).start();
+        view.animate().alpha(1f).setDuration(220).withEndAction(() -> view.setAlpha(1f)).start();
     }
 
     /** Image viewer enter: scale+fade from slightly small. */
     public static void zoomIn(View view) {
-        if (view == null || !enabled(view.getContext())) return;
+        if (view == null) return;
+        view.animate().cancel();
+        if (!enabled(view.getContext())) {
+            view.setAlpha(1f);
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            return;
+        }
         view.setAlpha(0f);
         view.setScaleX(0.92f);
         view.setScaleY(0.92f);
