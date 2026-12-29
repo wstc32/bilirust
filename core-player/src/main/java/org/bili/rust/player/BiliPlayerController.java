@@ -74,6 +74,9 @@ public final class BiliPlayerController {
     private final Set<String> skippedSponsorIds = new HashSet<>();
     private final Set<Integer> requestedDanmakuSegments = new HashSet<>();
     private boolean sponsorBlockEnabled = true;
+    private boolean releaseAudioFocusOnPause = false;
+    private boolean preferLosslessAudio = false;
+    private boolean clearUnavailableAudio = false;
     private boolean liveMode = false;
     private boolean audioOnlyMode = false;
     private boolean forceAvcFallback = false;
@@ -230,14 +233,20 @@ public final class BiliPlayerController {
                 dispatchVideoSizeIfChanged();
                 if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
                     startTicking();
-                } else if (playbackState == Player.STATE_ENDED && listener != null) {
-                    listener.onPlaybackEnded();
+                } else if (playbackState == Player.STATE_ENDED) {
+                    if (releaseAudioFocusOnPause) {
+                        abandonSystemAudioFocus();
+                    }
+                    if (listener != null) listener.onPlaybackEnded();
                 }
             }
 
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 if (released) return;
+                if (releaseAudioFocusOnPause && !isPlaying) {
+                    abandonSystemAudioFocus();
+                }
                 startTicking();
             }
 
@@ -261,7 +270,8 @@ public final class BiliPlayerController {
                     BiliModels.DashTrack currentVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
                             lastStream.dashVideos, lastStream.quality, forceAvcFallback);
                     BiliModels.DashTrack currentAudio = (lastStream.dashAudios != null && !lastStream.dashAudios.isEmpty())
-                            ? pickBestAudio(appContext, lastStream.dashAudios, lastPreferredAudioId)
+                            ? pickBestAudio(appContext, lastStream.dashAudios, lastPreferredAudioId,
+                                    preferLosslessAudio, clearUnavailableAudio)
                             : null;
                     int maxBackups = computeMaxBackups(currentVideo, currentAudio);
                     if (dashBackupIndex < maxBackups) {
@@ -328,6 +338,28 @@ public final class BiliPlayerController {
         this.sponsorBlockEnabled = enabled;
     }
 
+    public void setReleaseAudioFocusOnPause(boolean enabled) {
+        this.releaseAudioFocusOnPause = enabled;
+    }
+
+    public void setPreferLosslessAudio(boolean enabled) {
+        this.preferLosslessAudio = enabled;
+    }
+
+    public void setClearUnavailableAudio(boolean enabled) {
+        this.clearUnavailableAudio = enabled;
+    }
+
+    private void abandonSystemAudioFocus() {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager)
+                    appContext.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.abandonAudioFocus(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public void resetDanmakuSegments() {
         requestedDanmakuSegments.clear();
         requestedDanmakuSegments.add(1);
@@ -387,7 +419,8 @@ public final class BiliPlayerController {
                         .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 
                 if (!stream.dashAudios.isEmpty()) {
-                    BiliModels.DashTrack bestAudio = pickBestAudio(appContext, stream.dashAudios, preferredAudioId);
+                    BiliModels.DashTrack bestAudio = pickBestAudio(appContext, stream.dashAudios,
+                            preferredAudioId, preferLosslessAudio, clearUnavailableAudio);
                     chosenAudio = bestAudio;
                     String audioUrl = pickTrackUrl(bestAudio, dashBackupIndex);
                     MediaSource audioSrc = new ProgressiveMediaSource.Factory(dsFactory)
@@ -764,30 +797,48 @@ public final class BiliPlayerController {
         return activeMediaBadge != null ? activeMediaBadge : "";
     }
 
-    private static BiliModels.DashTrack pickBestAudio(Context ctx, List<BiliModels.DashTrack> audios, int preferredId) {
-        if (preferredId > 0) {
+    private static BiliModels.DashTrack pickBestAudio(
+            Context ctx, List<BiliModels.DashTrack> audios, int preferredId,
+            boolean preferLossless, boolean clearUnavailable) {
+        List<BiliModels.DashTrack> pool = audios;
+        if (clearUnavailable) {
+            List<BiliModels.DashTrack> valid = new ArrayList<>();
             for (BiliModels.DashTrack a : audios) {
+                if (a != null && a.baseUrl != null && !a.baseUrl.trim().isEmpty()) {
+                    valid.add(a);
+                }
+            }
+            if (!valid.isEmpty()) pool = valid;
+        }
+        if (preferredId > 0) {
+            for (BiliModels.DashTrack a : pool) {
                 if (a.id == preferredId) return a;
             }
         }
         HdrDolbyEngine.Capabilities caps = HdrDolbyEngine.probe(ctx);
+        if (preferLossless && caps.audioFlacHiRes) {
+            for (BiliModels.DashTrack a : pool) {
+                String c = a.codecs != null ? a.codecs.toLowerCase(java.util.Locale.US) : "";
+                if (a.id == 30251 || c.contains("flac")) return a;
+            }
+        }
         // Auto-activate Dolby Atmos (30250 / E-AC-3 JOC) when hardware/Spatializer supports it
         if (caps.audioDolbyAtmos || caps.audioDolbyDigital) {
-            for (BiliModels.DashTrack a : audios) {
+            for (BiliModels.DashTrack a : pool) {
                 String c = a.codecs != null ? a.codecs.toLowerCase(java.util.Locale.US) : "";
                 if (a.id == 30250 || c.contains("ec-3")) return a;
             }
         }
         // Next prefer Hi-Res FLAC lossless (30251) when supported
         if (caps.audioFlacHiRes) {
-            for (BiliModels.DashTrack a : audios) {
+            for (BiliModels.DashTrack a : pool) {
                 String c = a.codecs != null ? a.codecs.toLowerCase(java.util.Locale.US) : "";
                 if (a.id == 30251 || c.contains("flac")) return a;
             }
         }
         // Otherwise pick highest-bandwidth standard AAC track
-        BiliModels.DashTrack best = audios.get(0);
-        for (BiliModels.DashTrack a : audios) {
+        BiliModels.DashTrack best = pool.get(0);
+        for (BiliModels.DashTrack a : pool) {
             if (a.bandwidth > best.bandwidth) best = a;
         }
         return best;

@@ -145,6 +145,132 @@ public final class BiliRepository {
         });
     }
 
+    public void testRoamingServers(Callback<List<BiliModels.ServerTestResult>> cb) {
+        runAsync(() -> {
+            List<BiliModels.ServerTestResult> out = new ArrayList<>();
+            try {
+                JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeTestRoamingServers());
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        BiliModels.ServerTestResult r = new BiliModels.ServerTestResult();
+                        r.area = o.optString("area", "");
+                        r.server = o.optString("server", "");
+                        r.ok = o.optBoolean("ok", false);
+                        r.statusCode = o.optInt("status_code", 0);
+                        r.latencyMs = o.optLong("latency_ms", 0);
+                        r.error = o.optString("error", "");
+                        out.add(r);
+                    }
+                }
+            } catch (UnsatisfiedLinkError e) {
+                throw new RuntimeException("底层库版本过旧，请重新编译 Rust native 库", e);
+            }
+            return out;
+        }, cb);
+    }
+
+    public void testUposServers(Callback<List<BiliModels.UposTestResult>> cb) {
+        runAsync(() -> {
+            List<BiliModels.UposTestResult> out = new ArrayList<>();
+            try {
+                JSONArray arr = (JSONArray) unwrapData(BiliNative.nativeTestUposServers());
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        BiliModels.UposTestResult r = new BiliModels.UposTestResult();
+                        r.id = o.optString("id", "");
+                        r.label = o.optString("label", "");
+                        r.host = o.optString("host", "");
+                        r.ok = o.optBoolean("ok", false);
+                        r.statusCode = o.optInt("status_code", 0);
+                        r.latencyMs = o.optLong("latency_ms", 0);
+                        r.error = o.optString("error", "");
+                        out.add(r);
+                    }
+                }
+            } catch (UnsatisfiedLinkError e) {
+                throw new RuntimeException("底层库版本过旧，请重新编译 Rust native 库", e);
+            }
+            return out;
+        }, cb);
+    }
+
+    public void exportRoamingConfig(Callback<String> cb) {
+        runAsync(() -> {
+            try {
+                Object data = unwrapData(BiliNative.nativeExportRoamingConfig());
+                return data != null ? String.valueOf(data) : "{}";
+            } catch (UnsatisfiedLinkError e) {
+                String fallback = getRoamingConfigJson();
+                return (fallback != null && !fallback.isEmpty()) ? fallback : "{}";
+            }
+        }, cb);
+    }
+
+    public void importRoamingConfig(String rawJson, Callback<String> cb) {
+        final String raw = rawJson != null ? rawJson : "";
+        runAsync(() -> {
+            Object data = unwrapData(BiliNative.nativeImportRoamingConfig(raw));
+            String normalized = data != null ? String.valueOf(data) : "";
+            if (!normalized.isEmpty()) {
+                prefs.edit()
+                        .putString(KEY_ROAMING_CONFIG, normalized)
+                        .putInt(KEY_ROAMING_DEFAULTS_VER, ROAMING_DEFAULTS_VER)
+                        .apply();
+            }
+            return normalized;
+        }, cb);
+    }
+
+    public void resolveEffectiveQn(boolean isWifi, boolean isFullscreen, boolean isLive, boolean isMini,
+                                   Callback<Integer> cb) {
+        runAsync(() -> {
+            try {
+                Object data = unwrapData(BiliNative.nativeResolveEffectiveQn(isWifi, isFullscreen, isLive, isMini));
+                if (data instanceof Number) return ((Number) data).intValue();
+                return isLive ? 10000 : 80;
+            } catch (UnsatisfiedLinkError e) {
+                return isLive ? 10000 : 80;
+            }
+        }, cb);
+    }
+
+    public void getRoamingBangumiSections(String area, int seasonType, int page,
+                                          Callback<List<BiliModels.BangumiSection>> cb) {
+        final String safeArea = area != null ? area.trim() : "hk";
+        final int st = (seasonType == 1 || seasonType == 2 || seasonType == 3
+                || seasonType == 4 || seasonType == 5 || seasonType == 7) ? seasonType : 1;
+        final int p = Math.max(1, page);
+        runAsync(() -> {
+            try {
+                return parseBangumiSections(
+                        (JSONArray) unwrapData(BiliNative.nativeGetRoamingBangumiSections(safeArea, st, p)));
+            } catch (UnsatisfiedLinkError e) {
+                return parseBangumiSections(
+                        (JSONArray) unwrapData(BiliNative.nativeGetBangumiSections(st, p)));
+            }
+        }, cb);
+    }
+
+    public void downloadVideo(String bvid, long cid, long epId, String destPath, int qn,
+                              Callback<BiliModels.DownloadResult> cb) {
+        final String safeBvid = bvid != null ? bvid.trim() : "";
+        final String safePath = destPath != null ? destPath.trim() : "";
+        runAsync(() -> {
+            JSONObject o = (JSONObject) unwrapData(
+                    BiliNative.nativeDownloadVideo(safeBvid, cid, epId, safePath, qn));
+            BiliModels.DownloadResult r = new BiliModels.DownloadResult();
+            if (o != null) {
+                r.path = o.optString("path", safePath);
+                r.bytes = o.optLong("bytes", 0);
+                r.threadsUsed = o.optInt("threads_used", 1);
+                r.quality = o.optInt("quality", qn);
+            }
+            return r;
+        }, cb);
+    }
+
     public boolean isIncognito() {
         return prefs.getBoolean(KEY_INCOGNITO, false);
     }

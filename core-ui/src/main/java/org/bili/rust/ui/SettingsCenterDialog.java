@@ -19,7 +19,7 @@ import org.bili.rust.bridge.BiliRepository;
  */
 public final class SettingsCenterDialog {
     static final String[] GROUPS = {
-            "播放与手势", "画质与解码", "弹幕设置", "外观与样式", "推荐与过滤", "隐私与账号", "智能跳过与关于"
+            "播放与手势", "画质与解码", "弹幕设置", "外观与样式", "推荐与过滤", "隐私与账号", "高级设置", "智能跳过与关于"
     };
 
     private SettingsCenterDialog() {}
@@ -77,24 +77,6 @@ public final class SettingsCenterDialog {
                         });
                 break;
             case 1: // 画质与解码
-                addSwitchRow(ctx, host, "漫游高画质与番剧解析",
-                        "Web 限流或番剧受限时优先走默认公益漫游源（匿名优先），再尝试 TV 端真实 4K / PGC 通道",
-                        prefs.isRoamingEnabled(), v -> {
-                            prefs.setRoamingEnabled(v);
-                            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                        }, d);
-                addInfoRow(ctx, host, "漫游解析服务器",
-                        RoamingConfigLogic.formatRowSubtitle(
-                                prefs.getRoamingCnServer(),
-                                prefs.getRoamingHkServer(),
-                                prefs.getRoamingTwServer(),
-                                prefs.getRoamingThServer()), d);
-                addSwitchRow(ctx, host, "优先 TV/App 端真 4K 解析",
-                        "自动对比并选用真实分辨率更高的 DASH 视频轨",
-                        prefs.isPreferTvPlayUrlEnabled(), v -> {
-                            prefs.setPreferTvPlayUrlEnabled(v);
-                            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                        }, d);
                 addChoiceRow(ctx, host, "Wi-Fi 默认清晰度", qnLabel(prefs.getDefaultWifiQn()),
                         "按账号权限自动匹配最高可用画质（含 4K / HDR / 杜比视界）", d, tv -> {
                             int[] qns = {126, 125, 120, 116, 112, 80, 64, 32};
@@ -104,6 +86,7 @@ public final class SettingsCenterDialog {
                                 if (qns[i] == cur) { next = qns[(i + 1) % qns.length]; break; }
                             }
                             prefs.setDefaultWifiQn(next);
+                            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                             tv.setText(qnLabel(next));
                         });
                 addSwitchRow(ctx, host, "激活 HDR / 杜比视界 / 10-bit 硬件直通",
@@ -297,9 +280,11 @@ public final class SettingsCenterDialog {
                     }
                 });
                 break;
-            case 6: // 智能跳过与关于
-                addSwitchRow(ctx, host, "自动跳过片头与推广片段", "自动跳过视频中的恰饭推广与片头片尾",
-                        repo.isSponsorBlockEnabled(), repo::setSponsorBlockEnabled, d);
+            case 6: // 哔哩哔哩漫游
+                RoamingSettingsRenderer.render(ctx, host, prefs, repo, isTv, onAccountChanged);
+                break;
+            case 7: // 智能跳过与关于
+                addInfoRow(ctx, host, "空降助手", "请在「高级设置 → 空降助手」分组中开关与配置服务器", d);
                 addInfoRow(ctx, host, "电视投屏", "支持手机与平板一键投屏到客厅电视端", d);
                 break;
         }

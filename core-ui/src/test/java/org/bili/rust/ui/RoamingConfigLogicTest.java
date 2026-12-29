@@ -73,4 +73,24 @@ public final class RoamingConfigLogicTest {
         assertEquals("已配置 2/4 地区（自定义）· 支持逗号填多台",
                 RoamingConfigLogic.formatRowSubtitle("cn.example.com", "hk.example.com", "", ""));
     }
+
+    @Test
+    public void entrySummary_andDisplayNames_workProperly() {
+        assertEquals("已关闭", RoamingConfigLogic.formatEntrySummary(
+                false, "hk",
+                RoamingConfigLogic.DEFAULT_CN, RoamingConfigLogic.DEFAULT_HK,
+                RoamingConfigLogic.DEFAULT_TW, RoamingConfigLogic.DEFAULT_TH));
+        assertEquals("已开启 · 优先 TW · 默认公益源", RoamingConfigLogic.formatEntrySummary(
+                true, "tw",
+                RoamingConfigLogic.DEFAULT_CN, RoamingConfigLogic.DEFAULT_HK,
+                RoamingConfigLogic.DEFAULT_TW, RoamingConfigLogic.DEFAULT_TH));
+        assertEquals("HK", RoamingConfigLogic.areaDisplayName(null));
+        assertEquals("TH", RoamingConfigLogic.areaDisplayName("th"));
+        assertEquals("CN", RoamingConfigLogic.areaDisplayName("CN"));
+        assertEquals("不替换（默认）", RoamingConfigLogic.uposDisplayName(""));
+        assertEquals("不替换（默认）", RoamingConfigLogic.uposDisplayName("$1"));
+        assertEquals("hw（华为）", RoamingConfigLogic.uposDisplayName("upos-sz-mirrorhw.bilivideo.com"));
+        assertEquals("akamai（Akamai海外）", RoamingConfigLogic.uposDisplayName("upos-hz-mirrorakam.akamaized.net"));
+        assertEquals("custom.cdn.example", RoamingConfigLogic.uposDisplayName("custom.cdn.example"));
+    }
 }

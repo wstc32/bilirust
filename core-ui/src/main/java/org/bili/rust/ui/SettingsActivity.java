@@ -43,7 +43,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private static Runnable pendingOnChanged;
 
     private enum SubPage {
-        ROOT, PRIVACY, DARK_MODE, HOME_FEED, PLAYBACK, SLEEP_TIMER, STORAGE, OTHER
+        ROOT, PRIVACY, DARK_MODE, HOME_FEED, PLAYBACK, ROAMING, SLEEP_TIMER, STORAGE, OTHER
     }
 
     private boolean isTv;
@@ -258,6 +258,7 @@ public final class SettingsActivity extends AppCompatActivity {
             case DARK_MODE: return "深色设置";
             case HOME_FEED: return "首页推荐设置";
             case PLAYBACK: return "播放设置";
+            case ROAMING: return "哔哩哔哩漫游";
             case SLEEP_TIMER: return "定时关闭";
             case STORAGE: return "清理存储空间";
             case OTHER: return "其他设置";
@@ -308,10 +309,21 @@ public final class SettingsActivity extends AppCompatActivity {
                 prefs.isAutoplayEnabled() ? "自动播放开" : "关闭自动播放",
                 wide && activeSubPage == SubPage.HOME_FEED, v -> openSubPage(SubPage.HOME_FEED));
 
-        // Group 3: Playback
+        // Group 3: Playback & Roaming
         LinearLayout g3 = createGroup(host, true);
         addArrowRow(g3, "播放设置", null, qnShortLabel(prefs.getDefaultWifiQn()),
                 wide && activeSubPage == SubPage.PLAYBACK, v -> openSubPage(SubPage.PLAYBACK));
+        addDivider(g3);
+        String roamSummary = RoamingConfigLogic.formatEntrySummary(
+                prefs.isRoamingEnabled(),
+                prefs.getRoamingPreferredArea(),
+                prefs.getRoamingCnServer(),
+                prefs.getRoamingHkServer(),
+                prefs.getRoamingTwServer(),
+                prefs.getRoamingThServer());
+        addArrowRow(g3, "高级设置", "哔哩哔哩漫游 · " + roamSummary,
+                prefs.isRoamingEnabled() ? "已开启" : "已关闭",
+                wide && activeSubPage == SubPage.ROAMING, v -> openSubPage(SubPage.ROAMING));
 
         // Group 4: Utility (Sleep Timer, Storage, Other)
         LinearLayout g4 = createGroup(host, true);
@@ -366,6 +378,9 @@ public final class SettingsActivity extends AppCompatActivity {
                 break;
             case PLAYBACK:
                 renderPlaybackPage(host);
+                break;
+            case ROAMING:
+                RoamingSettingsRenderer.render(this, host, prefs, repo, false, this::markChanged);
                 break;
             case SLEEP_TIMER:
                 renderSleepTimerPage(host);
@@ -477,6 +492,7 @@ public final class SettingsActivity extends AppCompatActivity {
                     .setTitle("默认 Wi-Fi 画质")
                     .setSingleChoiceItems(labels, checked, (di, which) -> {
                         prefs.setDefaultWifiQn(qns[which]);
+                        repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                         di.dismiss();
                         renderSubPage(host, SubPage.PLAYBACK);
                     }).show();
@@ -491,6 +507,7 @@ public final class SettingsActivity extends AppCompatActivity {
                     .setTitle("默认直播画质")
                     .setSingleChoiceItems(labels, checked, (di, which) -> {
                         prefs.setLiveQn(qns[which]);
+                        repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                         di.dismiss();
                         renderSubPage(host, SubPage.PLAYBACK);
                     }).show();
@@ -514,29 +531,6 @@ public final class SettingsActivity extends AppCompatActivity {
                                 renderSubPage(host, SubPage.PLAYBACK);
                             }).show();
                 });
-
-        addSectionHeader(host, "漫游与真 4K 解析");
-        LinearLayout gRoam = createGroup(host, false);
-        addSwitchRow(gRoam, "BiliRoaming 高画质与番剧解析", "Web 端限流或区域受限时自动切换漫游/TV 通道",
-                prefs.isRoamingEnabled(), v -> {
-                    prefs.setRoamingEnabled(v);
-                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                });
-        addDivider(gRoam);
-        addSwitchRow(gRoam, "优先 TV/App 端真 4K 流", "对比并选用更高分辨率的真实 DASH 视频轨",
-                prefs.isPreferTvPlayUrlEnabled(), v -> {
-                    prefs.setPreferTvPlayUrlEnabled(v);
-                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                });
-        addDivider(gRoam);
-        String roamCn = prefs.getRoamingCnServer();
-        String roamHk = prefs.getRoamingHkServer();
-        String roamTw = prefs.getRoamingTwServer();
-        String roamTh = prefs.getRoamingThServer();
-        addArrowRow(gRoam, "自定义漫游解析服务器",
-                RoamingConfigLogic.formatRowSubtitle(roamCn, roamHk, roamTw, roamTh),
-                RoamingConfigLogic.formatRowValue(roamCn, roamHk, roamTw, roamTh),
-                false, v -> showRoamingServerDialog(host));
 
         addSectionHeader(host, "小窗播放 / 后台听视频");
         LinearLayout g2 = createGroup(host, false);
@@ -592,6 +586,7 @@ public final class SettingsActivity extends AppCompatActivity {
         addArrowRow(g4, "右侧长按倍速", "播放器右半屏长按", prefs.getRightLongPressSpeed() + "x", false, v -> {
             float[] vals = {1.5f, 2.0f, 3.0f, 4.0f};
             prefs.setRightLongPressSpeed(nextFloat(vals, prefs.getRightLongPressSpeed()));
+            repo.setRoamingConfig(prefs.buildRoamingConfigJson());
             renderSubPage(host, SubPage.PLAYBACK);
         });
         addDivider(g4);
@@ -612,81 +607,8 @@ public final class SettingsActivity extends AppCompatActivity {
         addSwitchRow(g5, "重力感应旋屏", "旋转设备自动切换半屏/全屏",
                 prefs.isAutoGravityRotateEnabled(), prefs::setAutoGravityRotateEnabled);
         addDivider(g5);
-        addSwitchRow(g5, "自动跳过片头与推广片段", "跳过恰饭推广与片头片尾",
-                repo.isSponsorBlockEnabled(), repo::setSponsorBlockEnabled);
-        addDivider(g5);
         addSwitchRow(g5, "界面动效", "页面转场与弹窗柔和过渡，关闭后直切",
                 prefs.isMotionEnabled(), prefs::setMotionEnabled);
-    }
-
-    private void showRoamingServerDialog(LinearLayout host) {
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(12), dp(20), dp(4));
-
-        TextView notice = new TextView(this);
-        notice.setText("默认公益解析服务器（社区公共源），仅在地区受限/高画质解析时请求，匿名优先，登录解析时服务器会收到 access_key，请勿填不信任服务器。");
-        notice.setTextColor(textSecondary);
-        notice.setTextSize(12f);
-        notice.setLineSpacing(dp(2), 1.0f);
-        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nLp.bottomMargin = dp(12);
-        form.addView(notice, nLp);
-
-        android.widget.EditText etCn = addRoamingField(form, "大陆 (CN)",
-                "大陆 (CN)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingCnServer());
-        android.widget.EditText etHk = addRoamingField(form, "香港 (HK)",
-                "香港 (HK)，逗号分隔多台，如 bili.lli.cx, repost.98e.org", prefs.getRoamingHkServer());
-        android.widget.EditText etTw = addRoamingField(form, "台湾 (TW)",
-                "台湾 (TW)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingTwServer());
-        android.widget.EditText etTh = addRoamingField(form, "东南亚 (TH)",
-                "东南亚 (TH)，逗号分隔多台，如 bili.nepnep.moe", prefs.getRoamingThServer());
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("自定义漫游解析服务器")
-                .setView(form)
-                .setNegativeButton("取消", null)
-                .setNeutralButton("恢复默认", (d, w) -> {
-                    prefs.resetRoamingServersToDefault();
-                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                    renderSubPage(host, SubPage.PLAYBACK);
-                    M3Feedback.snackbar(this, "已恢复默认公益解析服务器", Toast.LENGTH_SHORT).show();
-                })
-                .setPositiveButton("保存", (d, w) -> {
-                    prefs.setRoamingCnServer(etCn.getText().toString());
-                    prefs.setRoamingHkServer(etHk.getText().toString());
-                    prefs.setRoamingTwServer(etTw.getText().toString());
-                    prefs.setRoamingThServer(etTh.getText().toString());
-                    repo.setRoamingConfig(prefs.buildRoamingConfigJson());
-                    renderSubPage(host, SubPage.PLAYBACK);
-                    M3Feedback.snackbar(this, "漫游解析服务器已保存", Toast.LENGTH_SHORT).show();
-                })
-                .show();
-    }
-
-    private android.widget.EditText addRoamingField(LinearLayout form, String label, String hint, String val) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextColor(textSecondary);
-        tv.setTextSize(12f);
-        form.addView(tv);
-        android.widget.EditText et = makeRoamingInput(hint, val);
-        form.addView(et);
-        return et;
-    }
-
-    private android.widget.EditText makeRoamingInput(String hint, String val) {
-        android.widget.EditText et = new android.widget.EditText(this);
-        et.setHint(hint);
-        et.setText(val);
-        et.setSingleLine(true);
-        et.setTextSize(13.5f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
-        et.setLayoutParams(lp);
-        return et;
     }
 
     private void renderSleepTimerPage(LinearLayout host) {

@@ -30,6 +30,13 @@ public final class BiliNative {
     public static native String nativeGetPlayUrlMp4(String bvid, long cid, int qn);
     public static native String nativeSetRoamingConfig(String configJson);
     public static native String nativeSetSponsorBlockApi(String apiUrl);
+    public static native String nativeTestRoamingServers();
+    public static native String nativeTestUposServers();
+    public static native String nativeExportRoamingConfig();
+    public static native String nativeImportRoamingConfig(String rawJson);
+    public static native String nativeResolveEffectiveQn(boolean isWifi, boolean isFullscreen, boolean isLive, boolean isMini);
+    public static native String nativeGetRoamingBangumiSections(String area, int seasonType, int page);
+    public static native String nativeDownloadVideo(String bvid, long cid, long epId, String destPath, int qn);
     public static native String nativeGetPgcPlayUrl(String bvid, long cid, long epId, long seasonId, int qn);
     public static native String nativeGetDanmaku(long aid, long cid, long segmentIndex, String filterJson);
     public static native String nativeGetDmMask(String bvid, long cid);

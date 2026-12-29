@@ -243,10 +243,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         repo = BiliRepository.get(this);
         prefs = UiPrefs.get(this);
+        repo.setRoamingConfig(prefs.buildRoamingConfigJson());
         org.bili.rust.player.HdrDolbyEngine.activateWindowColorMode(this, prefs.isHdrActivationEnabled());
-        currentQn = prefs.getDefaultWifiQn();
         bvid = getIntent().getStringExtra("bvid");
         liveRoomId = getIntent().getLongExtra("live_room_id", 0);
+        currentQn = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(this, prefs, liveRoomId > 0, false, false);
         currentSeasonId = getIntent().getLongExtra("season_id", 0L);
         currentEpId = getIntent().getLongExtra("ep_id", 0L);
         initialSeekMs = Math.max(0L, getIntent().getLongExtra("pos_ms", 0L));
@@ -354,7 +355,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         applyOrientationLayout();
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
-        controller.setSponsorBlockEnabled(repo.isSponsorBlockEnabled());
+        controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
+        controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
+        controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
+        controller.setClearUnavailableAudio(prefs.isClearAudioEnabled());
         controller.setListener(new BiliPlayerController.Listener() {
             @Override
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
@@ -376,6 +380,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override
             public void onPlaybackEnded() {
                 if (isFinishing() || isDestroyed() || liveRoomId > 0) return;
+                if (prefs.isDisableAutoNextPlayEnabled()) return;
                 if (hasNextEpisode()) playNextEpisode();
             }
             @Override
@@ -410,8 +415,9 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     // Portrait/voice live fills the whole screen (no 0.60 cap
                     // leaving black bars + white below-player area).
                     boolean liveFull = liveRoomId > 0 && (isPortrait || liveVoiceRoom);
+                    boolean treatPortrait = isPortrait && !prefs.isReplaceStoryVideoEnabled();
                     playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
-                            * (liveFull ? 1.0f : isPortrait ? 0.82f : 0.56f)));
+                            * (liveFull ? 1.0f : treatPortrait ? 0.82f : 0.56f)));
                     playerContainer.setAspectRatio((float) width / (float) height);
                 }
                 if (liveRoomId > 0 && !liveVoiceRoom && isPortrait != isPortraitLive) {
@@ -652,6 +658,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 prefs.isHorizontalSeekEnabled(),
                 prefs.isBrightnessVolumeGestureEnabled()
         );
+        gestureOverlay.setLongPressAccelerateEnabled(!prefs.isForbidPlayerLongClickAccelerateEnabled());
+        gestureOverlay.setScaleToSwitchRatio(prefs.isScaleToSwitchRatioEnabled());
         gestureOverlay.setControllerHostView(playerView);
         gestureOverlay.setCareMode(prefs.isCareModeEnabled());
         android.widget.ImageView btnLock = findViewById(R.id.btn_lock);
@@ -703,6 +711,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override public void onPageScrollEnd() {
                 if (stickyLayout != null) stickyLayout.snapIfNeeded(currentFeedScrollY());
             }
+            @Override public void onRatioSwitchRequested(boolean fill) {
+                if (playerView != null) {
+                    playerView.setResizeMode(fill
+                            ? androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                }
+            }
             @Override public void onLockedTap() {
                 if (btnLock != null) {
                     btnLock.setVisibility(View.VISIBLE);
@@ -744,6 +759,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void launchMiniWindow() {
+        if ((currentEpId > 0 || currentSeasonId > 0) && !prefs.isAllowMiniPlayEnabled()) {
+            org.bili.rust.ui.M3Feedback.snackbar(this, "已在漫游设置中关闭番剧小窗播放", Toast.LENGTH_SHORT).show();
+            return;
+        }
         ensureNotificationPermissionIfNeeded();
         if (FloatingPlayerWindow.canDrawOverlays(this)) {
             boolean ok = FloatingPlayerWindow.show(this, controller,
@@ -931,7 +950,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         finish();
                     }));
         }
-        currentSpeed = prefs.getSavedSpeed();
+        currentSpeed = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialSpeed(prefs);
         btnSpeed.setText(currentSpeed + "x");
         btnSpeed.setOnClickListener(v -> {
             float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f};
@@ -2122,8 +2141,19 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 currentOwnerName = detail.ownerName != null ? detail.ownerName : "";
                 currentOwnerFace = detail.ownerFace != null ? detail.ownerFace : "";
                 tvTitle.setText(detail.title);
+                String idTag = org.bili.rust.ui.RoamingRuntimeHelper.formatIdBadge(prefs, bvid, detail.aid);
+                String idSuffix = (prefs.isEnableAvEnabled() && !idTag.isEmpty()) ? (" · " + idTag) : "";
                 tvStats.setText("@" + detail.ownerName + " · " + FormatUtils.formatCount(detail.view) + "次观看 · "
-                        + FormatUtils.formatCount(detail.like) + "人赞过 · " + FormatUtils.formatCount(detail.danmaku) + "弹幕");
+                        + FormatUtils.formatCount(detail.like) + "人赞过 · " + FormatUtils.formatCount(detail.danmaku) + "弹幕" + idSuffix);
+                if (prefs.isAutoLikeEnabled() && !repo.isIncognito()) {
+                    BiliModels.AccountSession sess = repo.getSavedSession();
+                    if (sess != null && sess.mid > 0) {
+                        repo.likeVideo(bvid, true, new BiliRepository.Callback<Boolean>() {
+                            @Override public void onSuccess(Boolean ok) {}
+                            @Override public void onError(String message) {}
+                        });
+                    }
+                }
                 tvStats.setOnClickListener(v -> openUpSpace());
                 if (tvUpName != null) {
                     tvUpName.setText(detail.ownerName);
@@ -2171,7 +2201,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     }
                     @Override public void onError(String message) {}
                 });
-                if (repo.isSponsorBlockEnabled()) {
+                if (prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled()) {
                     repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
                         @Override public void onSuccess(List<BiliModels.SponsorSegment> data) {
                             if (isFinishing() || isDestroyed()) return;

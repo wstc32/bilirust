@@ -1,4 +1,11 @@
+pub mod roaming;
 pub mod wbi;
+
+pub use roaming::{
+    parse_roaming_server_list, roaming_base_url, DownloadResult, RoamingConfig, ServerTestResult,
+    UposPreset, UposTestResult, DEFAULT_ROAMING_CN_SERVER, DEFAULT_ROAMING_HK_SERVER,
+    DEFAULT_ROAMING_TH_SERVER, DEFAULT_ROAMING_TW_SERVER, ROAMING_REQUEST_TIMEOUT,
+};
 
 use bili_danmaku::{process_danmaku, DanmakuFilterConfig, FlatDanmaku};
 use bili_proto::{
@@ -801,64 +808,6 @@ pub struct UnreadCount {
     pub total: i64,
 }
 
-pub const DEFAULT_ROAMING_CN_SERVER: &str = "bili.nepnep.moe";
-pub const DEFAULT_ROAMING_HK_SERVER: &str = "bili.lli.cx, repost.98e.org, bili.nepnep.moe";
-pub const DEFAULT_ROAMING_TW_SERVER: &str = "bili.nepnep.moe";
-pub const DEFAULT_ROAMING_TH_SERVER: &str = "bili.nepnep.moe";
-const ROAMING_REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RoamingConfig {
-    pub enabled: bool,
-    pub prefer_tv_playurl: bool,
-    pub cn_server: String,
-    pub hk_server: String,
-    pub tw_server: String,
-    pub th_server: String,
-}
-
-impl Default for RoamingConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            prefer_tv_playurl: true,
-            cn_server: DEFAULT_ROAMING_CN_SERVER.to_string(),
-            hk_server: DEFAULT_ROAMING_HK_SERVER.to_string(),
-            tw_server: DEFAULT_ROAMING_TW_SERVER.to_string(),
-            th_server: DEFAULT_ROAMING_TH_SERVER.to_string(),
-        }
-    }
-}
-
-/// Parse a comma-separated list of roaming server hosts/URLs.
-/// Supports ASCII `,` and Chinese `，`, trims whitespace and trailing slashes,
-/// drops empty items, and deduplicates case-insensitively while preserving order.
-pub fn parse_roaming_server_list(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for part in raw.split(|c| c == ',' || c == '，') {
-        let cleaned = part.trim().trim_end_matches('/');
-        if cleaned.is_empty() {
-            continue;
-        }
-        let key = cleaned.to_ascii_lowercase();
-        if seen.insert(key) {
-            out.push(cleaned.to_string());
-        }
-    }
-    out
-}
-
-fn roaming_base_url(srv: &str) -> String {
-    let base = srv.trim().trim_end_matches('/');
-    if base.starts_with("http://") || base.starts_with("https://") {
-        base.to_string()
-    } else {
-        format!("https://{}", base)
-    }
-}
-
 fn is_official_bilibili_endpoint(endpoint: &str) -> bool {
     endpoint.starts_with("https://api.bilibili.com/")
 }
@@ -946,9 +895,389 @@ impl BiliClient {
         }
     }
 
-    pub async fn set_roaming_config(&self, cfg: RoamingConfig) {
-        let mut guard = self.roaming.write().await;
-        *guard = cfg;
+    pub async fn set_roaming_config(&self, mut cfg: RoamingConfig) {
+        cfg.sanitize();
+        let sponsor_url = cfg.sponsor_server.clone();
+        {
+            let mut guard = self.roaming.write().await;
+            *guard = cfg;
+        }
+        if !sponsor_url.is_empty() {
+            self.set_sponsor_block_api(&sponsor_url).await;
+        }
+    }
+
+    pub async fn resolve_effective_qn(
+        &self,
+        is_wifi: bool,
+        is_fullscreen: bool,
+        is_live: bool,
+        is_mini: bool,
+    ) -> i32 {
+        let cfg = self.get_roaming_config().await;
+        roaming::select_effective_qn(&cfg, is_wifi, is_fullscreen, is_live, is_mini)
+    }
+
+    /// Fetch overseas bangumi/movie/korea/thai sections anonymously via configured roaming servers.
+    /// Never sends cookies, buvid, or access_key.
+    pub async fn get_roaming_bangumi_sections(
+        &self,
+        area: &str,
+        season_type: i32,
+        page: i32,
+    ) -> Result<Vec<BangumiSection>, NetError> {
+        let area_norm = match area.trim().to_ascii_lowercase().as_str() {
+            "hk" | "tw" | "th" | "cn" => area.trim().to_ascii_lowercase(),
+            _ => "hk".to_string(),
+        };
+        let st = match season_type {
+            1 | 2 | 3 | 4 | 5 | 7 => season_type,
+            _ => 1,
+        };
+        let p = page.max(1);
+        let cfg = self.get_roaming_config().await;
+        let area_label = match area_norm.as_str() {
+            "hk" => "香港",
+            "tw" => "台湾",
+            "th" => "泰区",
+            _ => "大陆",
+        };
+        let mut servers = parse_roaming_server_list(cfg.servers_for_area(&area_norm));
+        if servers.is_empty() && area_norm == "hk" {
+            servers = parse_roaming_server_list(&cfg.tw_server);
+        }
+        // Try configured roaming servers anonymously first
+        for srv in servers {
+            let base = roaming_base_url(&srv);
+            let mut sections = Vec::new();
+            for (order, title) in [(4, "高分推荐"), (2, "热播榜单"), (0, "最新更新")] {
+                let url = format!(
+                    "{}/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area=-1&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page={}&season_type={}&pagesize=12&type=1&area_limit=1&roaming_area={}",
+                    base, st, order, p, st, form_urlencode(&area_norm)
+                );
+                if let Ok(resp) = self
+                    .http
+                    .get(&url)
+                    .header(USER_AGENT, DEFAULT_UA)
+                    .header(REFERER, DEFAULT_REFERER)
+                    .timeout(ROAMING_REQUEST_TIMEOUT)
+                    .send()
+                    .await
+                {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        let items: Vec<BangumiItem> = json["data"]["list"]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                            .unwrap_or_default();
+                        if !items.is_empty() {
+                            sections.push(BangumiSection {
+                                title: format!("{} · {}", area_label, title),
+                                items,
+                            });
+                        }
+                    }
+                }
+            }
+            if !sections.is_empty() {
+                return Ok(sections);
+            }
+        }
+        // Fallback to official PGC index filtered by region (anonymous)
+        let official_area_id = match area_norm.as_str() {
+            "hk" | "tw" => "2", // 港澳台/海外常用区筛选
+            "th" => "3",
+            _ => "1",
+        };
+        let mut sections = Vec::new();
+        for (order, title) in [(4, "高分精选"), (2, "热播推荐"), (0, "近期上线")] {
+            let url = format!(
+                "https://api.bilibili.com/pgc/season/index/result?st={}&order={}&season_version=-1&spoken_language_type=-1&area={}&is_finish=-1&copyright=-1&season_status=-1&season_month=-1&year=-1&style_id=-1&sort=0&page={}&season_type={}&pagesize=12&type=1",
+                st, order, official_area_id, p, st
+            );
+            if let Some(json) = self.pgc_json(&url).await {
+                let items: Vec<BangumiItem> = json["data"]["list"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(parse_bangumi_item).take(12).collect())
+                    .unwrap_or_default();
+                if !items.is_empty() {
+                    sections.push(BangumiSection {
+                        title: format!("{} · {}", area_label, title),
+                        items,
+                    });
+                }
+            }
+        }
+        if !sections.is_empty() {
+            return Ok(sections);
+        }
+        self.get_bangumi_sections(st, p).await
+    }
+
+    /// Concurrently probe all configured CN/HK/TW/TH roaming servers anonymously (no cookie, no access_key).
+    pub async fn test_roaming_servers(&self) -> Vec<ServerTestResult> {
+        let cfg = self.get_roaming_config().await;
+        let mut targets: Vec<(String, String)> = Vec::new();
+        for (area, raw) in cfg.normalized_area_order() {
+            for srv in parse_roaming_server_list(raw) {
+                targets.push((area.to_string(), srv));
+            }
+        }
+        let mut set = tokio::task::JoinSet::new();
+        for (area, srv) in targets {
+            let http = self.http.clone();
+            set.spawn(async move {
+                let base = roaming_base_url(&srv);
+                let url = format!("{}/pgc/player/web/playurl?ep_id=0&area={}", base, form_urlencode(&area));
+                let start = std::time::Instant::now();
+                let res = http
+                    .get(&url)
+                    .header(USER_AGENT, DEFAULT_UA)
+                    .header(REFERER, DEFAULT_REFERER)
+                    .timeout(ROAMING_REQUEST_TIMEOUT)
+                    .send()
+                    .await;
+                let latency_ms = start.elapsed().as_millis() as u64;
+                match res {
+                    Ok(resp) => {
+                        let code = resp.status().as_u16();
+                        let ok = code < 500;
+                        ServerTestResult {
+                            area,
+                            server: srv,
+                            ok,
+                            status_code: code,
+                            latency_ms,
+                            error: if ok { String::new() } else { format!("HTTP {}", code) },
+                        }
+                    }
+                    Err(e) => ServerTestResult {
+                        area,
+                        server: srv,
+                        ok: false,
+                        status_code: 0,
+                        latency_ms,
+                        error: e.to_string(),
+                    },
+                }
+            });
+        }
+        let mut results = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            if let Ok(r) = joined {
+                results.push(r);
+            }
+        }
+        results.sort_by(|a, b| match (a.ok, b.ok) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.latency_ms.cmp(&b.latency_ms),
+        });
+        results
+    }
+
+    /// Concurrently probe preset UPOS CDN nodes anonymously (no cookie, no access_key).
+    pub async fn test_upos_servers(&self) -> Vec<UposTestResult> {
+        let mut set = tokio::task::JoinSet::new();
+        for preset in roaming::upos_presets() {
+            let http = self.http.clone();
+            let id = preset.id.to_string();
+            let label = preset.label.to_string();
+            let host = preset.host.to_string();
+            set.spawn(async move {
+                let url = format!("https://{}/", host);
+                let start = std::time::Instant::now();
+                let res = http
+                    .head(&url)
+                    .header(USER_AGENT, DEFAULT_UA)
+                    .timeout(roaming::UPOS_TEST_TIMEOUT)
+                    .send()
+                    .await;
+                let latency_ms = start.elapsed().as_millis() as u64;
+                match res {
+                    Ok(resp) => {
+                        let code = resp.status().as_u16();
+                        let ok = code < 500;
+                        UposTestResult {
+                            id,
+                            label,
+                            host,
+                            ok,
+                            status_code: code,
+                            latency_ms,
+                            error: if ok { String::new() } else { format!("HTTP {}", code) },
+                        }
+                    }
+                    Err(e) => UposTestResult {
+                        id,
+                        label,
+                        host,
+                        ok: false,
+                        status_code: 0,
+                        latency_ms,
+                        error: e.to_string(),
+                    },
+                }
+            });
+        }
+        let mut results = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            if let Ok(r) = joined {
+                results.push(r);
+            }
+        }
+        results.sort_by(|a, b| match (a.ok, b.ok) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.latency_ms.cmp(&b.latency_ms),
+        });
+        results
+    }
+
+    /// Download video stream to a local file honoring allow_download, fix_download, and custom_download_thread.
+    pub async fn download_video_to_file(
+        &self,
+        bvid: &str,
+        cid: i64,
+        ep_id: i64,
+        dest_path: &str,
+        qn: i32,
+    ) -> Result<DownloadResult, NetError> {
+        let cfg = self.get_roaming_config().await;
+        if ep_id > 0 && !(cfg.enabled && cfg.allow_download) {
+            return Err(NetError::Invalid("当前未开启「允许下载版权番剧」，请在漫游设置中启用".into()));
+        }
+        let target = dest_path.trim();
+        if target.is_empty() {
+            return Err(NetError::Invalid("下载目标路径为空".into()));
+        }
+        let stream = if ep_id > 0 || (cfg.enabled && cfg.fix_download) {
+            self.get_pgc_play_url(bvid, cid, ep_id, 0, qn).await?
+        } else {
+            self.get_play_url(bvid, cid, qn).await?
+        };
+        let (url, referer, ua) = if !stream.durl_fallback.is_empty() {
+            (stream.durl_fallback.clone(), stream.referer.clone(), stream.user_agent.clone())
+        } else if let Some(v) = stream.dash_videos.first() {
+            (v.base_url.clone(), stream.referer.clone(), stream.user_agent.clone())
+        } else {
+            return Err(NetError::Invalid("未找到可下载的视频流地址".into()));
+        };
+        let threads = if cfg.enabled {
+            roaming::clamp_download_threads(cfg.custom_download_thread)
+        } else {
+            1
+        };
+
+        // Ensure parent dir exists
+        let dest = std::path::PathBuf::from(target);
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| NetError::Invalid(format!("无法创建下载目录: {}", e)))?;
+            }
+        }
+        let tmp_path = dest.with_extension("part");
+
+        // Probe server range capability & content length
+        let probe = self
+            .http
+            .head(&url)
+            .header(REFERER, &referer)
+            .header(USER_AGENT, &ua)
+            .send()
+            .await;
+        let (total_len, accept_ranges) = match probe {
+            Ok(resp) if resp.status().is_success() => {
+                let len = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let ranges = resp
+                    .headers()
+                    .get(reqwest::header::ACCEPT_RANGES)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_ascii_lowercase().contains("bytes"))
+                    .unwrap_or(false);
+                (len, ranges)
+            }
+            _ => (0, false),
+        };
+
+        let (bytes_written, threads_used) = if threads > 1 && accept_ranges && total_len > 262_144 {
+            let chunk_size = (total_len + threads as u64 - 1) / threads as u64;
+            let mut set = tokio::task::JoinSet::new();
+            for i in 0..threads {
+                let start = i as u64 * chunk_size;
+                if start >= total_len {
+                    break;
+                }
+                let end = ((start + chunk_size).min(total_len)) - 1;
+                let http = self.http.clone();
+                let u = url.clone();
+                let rf = referer.clone();
+                let uagent = ua.clone();
+                set.spawn(async move {
+                    let resp = http
+                        .get(&u)
+                        .header(REFERER, rf)
+                        .header(USER_AGENT, uagent)
+                        .header(reqwest::header::RANGE, format!("bytes={}-{}", start, end))
+                        .send()
+                        .await?;
+                    if !resp.status().is_success() {
+                        return Err(NetError::Invalid(format!("分片下载失败 HTTP {}", resp.status())));
+                    }
+                    let data = resp.bytes().await?;
+                    Ok::<(usize, Vec<u8>), NetError>((i, data.to_vec()))
+                });
+            }
+            let mut chunks: Vec<(usize, Vec<u8>)> = Vec::new();
+            while let Some(res) = set.join_next().await {
+                match res {
+                    Ok(Ok(pair)) => chunks.push(pair),
+                    Ok(Err(e)) => return Err(e),
+                    Err(e) => return Err(NetError::Invalid(format!("分片任务异常: {}", e))),
+                }
+            }
+            chunks.sort_by_key(|(idx, _)| *idx);
+            let actual_threads = chunks.len();
+            let mut total = 0u64;
+            let mut file = std::fs::File::create(&tmp_path)
+                .map_err(|e| NetError::Invalid(format!("创建临时文件失败: {}", e)))?;
+            use std::io::Write;
+            for (_, buf) in chunks {
+                file.write_all(&buf)
+                    .map_err(|e| NetError::Invalid(format!("写入文件失败: {}", e)))?;
+                total += buf.len() as u64;
+            }
+            (total, actual_threads.max(1))
+        } else {
+            let resp = self
+                .http
+                .get(&url)
+                .header(REFERER, &referer)
+                .header(USER_AGENT, &ua)
+                .send()
+                .await?;
+            if !resp.status().is_success() {
+                return Err(NetError::Invalid(format!("下载失败 HTTP {}", resp.status())));
+            }
+            let data = resp.bytes().await?;
+            std::fs::write(&tmp_path, &data)
+                .map_err(|e| NetError::Invalid(format!("保存文件失败: {}", e)))?;
+            (data.len() as u64, 1)
+        };
+
+        std::fs::rename(&tmp_path, &dest)
+            .map_err(|e| NetError::Invalid(format!("提交下载文件失败: {}", e)))?;
+        Ok(DownloadResult {
+            path: target.to_string(),
+            bytes: bytes_written,
+            threads_used,
+            quality: stream.quality,
+        })
     }
 
     pub async fn get_roaming_config(&self) -> RoamingConfig {
@@ -1163,7 +1492,12 @@ impl BiliClient {
                     .map(|arr| arr.iter().filter_map(parse_rcmd_card).collect::<Vec<_>>())
                     .unwrap_or_default();
                 if !items.is_empty() {
-                    return Ok(items);
+                    let roaming = self.get_roaming_config().await;
+                    let filtered: Vec<VideoCard> = items
+                        .into_iter()
+                        .filter(|c| !roaming::should_filter_video_card(&c.title, &c.owner_name, false, &roaming))
+                        .collect();
+                    return Ok(filtered);
                 }
                 let fallback_pn = ((idx - 1) % 15) + 1;
                 self.get_popular(fallback_pn, page_size).await
@@ -1185,9 +1519,15 @@ impl BiliClient {
         let headers = self.build_headers().await;
         let json: Value = self.http.get(&url).headers(headers).send().await?.json().await?;
         check_api_code(&json)?;
+        let roaming = self.get_roaming_config().await;
         let list = json["data"]["list"]
             .as_array()
-            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(parse_archive_card)
+                    .filter(|c| !roaming::should_filter_video_card(&c.title, &c.owner_name, false, &roaming))
+                    .collect()
+            })
             .unwrap_or_default();
         Ok(list)
     }
@@ -1398,50 +1738,134 @@ impl BiliClient {
             )
             .await?;
 
-        let list: Vec<VideoCard> = json["data"]["result"]
+        let roaming = self.get_roaming_config().await;
+        let mut list: Vec<VideoCard> = json["data"]["result"]
             .as_array()
             .map(|arr| arr.iter().filter_map(parse_search_card).collect())
             .unwrap_or_default();
-        if !list.is_empty() {
-            return Ok(list);
-        }
-
-        // Fallback to classic web search endpoint when WBI returns empty/voucher
-        let mut fallback_url = format!(
-            "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page={}&page_size=20",
-            urlencoding::encode(keyword.trim()),
-            page.max(1)
-        );
-        if ord != "totalrank" {
-            fallback_url.push_str("&order=");
-            fallback_url.push_str(ord);
-        }
-        let headers = self.build_headers().await;
-        if let Ok(resp) = self
-            .http
-            .get(&fallback_url)
-            .headers(headers)
-            .header(REFERER, "https://search.bilibili.com/all")
-            .send()
-            .await
-        {
-            if let Ok(fb_json) = resp.json::<Value>().await {
-                if check_api_code(&fb_json).is_ok() {
-                    let fb_list: Vec<VideoCard> = fb_json["data"]["result"]
-                        .as_array()
-                        .map(|arr| arr.iter().filter_map(parse_search_card).collect())
-                        .unwrap_or_default();
-                    if !fb_list.is_empty() {
-                        return Ok(fb_list);
+        if list.is_empty() {
+            // Fallback to classic web search endpoint when WBI returns empty/voucher
+            let mut fallback_url = format!(
+                "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page={}&page_size=20",
+                urlencoding::encode(keyword.trim()),
+                page.max(1)
+            );
+            if ord != "totalrank" {
+                fallback_url.push_str("&order=");
+                fallback_url.push_str(ord);
+            }
+            let headers = self.build_headers().await;
+            if let Ok(resp) = self
+                .http
+                .get(&fallback_url)
+                .headers(headers)
+                .header(REFERER, "https://search.bilibili.com/all")
+                .send()
+                .await
+            {
+                if let Ok(fb_json) = resp.json::<Value>().await {
+                    if check_api_code(&fb_json).is_ok() {
+                        let fb_list: Vec<VideoCard> = fb_json["data"]["result"]
+                            .as_array()
+                            .map(|arr| arr.iter().filter_map(parse_search_card).collect())
+                            .unwrap_or_default();
+                        if !fb_list.is_empty() {
+                            list = fb_list;
+                        }
                     }
                 }
             }
         }
+        if roaming.enabled
+            && page.max(1) == 1
+            && (roaming.search_area_bangumi || roaming.search_area_movie)
+        {
+            let extra = self.search_roaming_media_anon(keyword.trim(), &roaming).await;
+            if !extra.is_empty() {
+                let mut seen: std::collections::HashSet<String> =
+                    list.iter().map(|c| c.bvid.clone()).collect();
+                let mut merged = Vec::with_capacity(extra.len() + list.len());
+                for card in extra {
+                    if seen.insert(card.bvid.clone()) {
+                        merged.push(card);
+                    }
+                }
+                merged.extend(list);
+                list = merged;
+            }
+        }
+        list.retain(|c| !roaming::should_filter_video_card(&c.title, &c.owner_name, false, &roaming));
         Ok(list)
+    }
+
+    async fn search_roaming_media_anon(&self, keyword: &str, cfg: &RoamingConfig) -> Vec<VideoCard> {
+        if keyword.is_empty() {
+            return Vec::new();
+        }
+        let mut search_types: Vec<&str> = Vec::new();
+        if cfg.search_area_bangumi {
+            search_types.push("media_bangumi");
+        }
+        if cfg.search_area_movie {
+            search_types.push("media_ft");
+        }
+        if search_types.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (area, raw_servers) in cfg.normalized_area_order() {
+            if area == "cn" {
+                continue;
+            }
+            for srv in parse_roaming_server_list(raw_servers) {
+                let base = roaming_base_url(&srv);
+                let mut got_any = false;
+                for st in &search_types {
+                    let url = format!(
+                        "{}/x/web-interface/search/type?search_type={}&keyword={}&page=1&area={}",
+                        base,
+                        st,
+                        urlencoding::encode(keyword),
+                        form_urlencode(area)
+                    );
+                    let resp = self
+                        .http
+                        .get(&url)
+                        .header(USER_AGENT, DEFAULT_UA)
+                        .header(REFERER, DEFAULT_REFERER)
+                        .timeout(ROAMING_REQUEST_TIMEOUT)
+                        .send()
+                        .await;
+                    if let Ok(r) = resp {
+                        if let Ok(json) = r.json::<Value>().await {
+                            if let Some(arr) = json["data"]["result"].as_array() {
+                                for item in arr.iter().take(6) {
+                                    if let Some(card) = parse_roaming_media_search_card(item, area) {
+                                        if seen.insert(card.bvid.clone()) {
+                                            out.push(card);
+                                            got_any = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if got_any {
+                    return out;
+                }
+            }
+        }
+        out
     }
 
     /// Fetch official Bilibili hot search trending keywords.
     pub async fn get_hot_search(&self) -> Result<Vec<HotSearchItem>, NetError> {
+        let roaming = self.get_roaming_config().await;
+        if roaming.enabled && roaming.purify_search {
+            return Ok(Vec::new());
+        }
         let headers = self.build_headers().await;
         let url = "https://s.search.bilibili.com/main/hotword";
         if let Ok(resp) = self.http.get(url).headers(headers.clone()).send().await {
@@ -1597,7 +2021,8 @@ impl BiliClient {
                 }
             }
         }
-        if let Some(info) = best {
+        if let Some(mut info) = best {
+            roaming::apply_vod_stream_policy(&mut info, &roaming, false);
             return Ok(info);
         }
 
@@ -1642,9 +2067,15 @@ impl BiliClient {
         let mut is_preview = false;
         let mut last_err: Option<NetError> = None;
 
+        let try_look = if roaming.enabled && roaming.disable_try_watch_vip_quality {
+            0
+        } else {
+            1
+        };
+
         // Stage 1: Official PGC Web PlayURL
         if ep_id > 0 || cid > 0 {
-            let mut qs = format!("qn={}&fnval=4048&fnver=0&fourk=1&try_look=1", requested);
+            let mut qs = format!("qn={}&fnval=4048&fnver=0&fourk=1&try_look={}", requested, try_look);
             if ep_id > 0 {
                 qs.push_str(&format!("&ep_id={}", ep_id));
             }
@@ -1683,14 +2114,8 @@ impl BiliClient {
                 let session = self.session.read().await;
                 !incognito && (!session.app_access_token.is_empty() || !session.access_token.is_empty())
             };
-            // Stage 1 already queries official CN directly; region-locked bangumi are
-            // predominantly HK/TW, so try hk -> tw -> th -> cn.
-            let areas = [
-                ("hk", roaming.hk_server.as_str()),
-                ("tw", roaming.tw_server.as_str()),
-                ("th", roaming.th_server.as_str()),
-                ("cn", roaming.cn_server.as_str()),
-            ];
+            // Follow configured priority area order (default: hk -> tw -> th -> cn).
+            let areas = roaming.normalized_area_order();
             'area_loop: for (area, raw_servers) in areas {
                 for srv in parse_roaming_server_list(raw_servers) {
                     let base = roaming_base_url(&srv);
@@ -1774,7 +2199,8 @@ impl BiliClient {
             }
         }
 
-        if let Some(info) = best {
+        if let Some(mut info) = best {
+            roaming::apply_vod_stream_policy(&mut info, &roaming, true);
             return Ok(info);
         }
 
@@ -1904,6 +2330,12 @@ impl BiliClient {
     }
 
     async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
+        let roaming = self.get_roaming_config().await;
+        let try_look = if roaming.enabled && roaming.disable_try_watch_vip_quality {
+            "0"
+        } else {
+            "1"
+        };
         let mut params = BTreeMap::new();
         params.insert("bvid".into(), bvid.trim().to_string());
         params.insert("cid".into(), cid.to_string());
@@ -1911,7 +2343,7 @@ impl BiliClient {
         params.insert("fnval".into(), "4048".into());
         params.insert("fnver".into(), "0".into());
         params.insert("fourk".into(), "1".into());
-        params.insert("try_look".into(), "1".into());
+        params.insert("try_look".into(), try_look.into());
 
         let json = self
             .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
@@ -1982,7 +2414,9 @@ impl BiliClient {
             Ok(r) if !r.elems.is_empty() => r,
             _ => self.fetch_dm_web_seg(cid, segment_index).await?,
         };
-        Ok(process_danmaku(reply.elems, filter_cfg))
+        let roaming = self.get_roaming_config().await;
+        let effective_filter = roaming::merge_danmaku_filter(filter_cfg, &roaming);
+        Ok(process_danmaku(reply.elems, &effective_filter))
     }
 
     fn resolve_dm_grpc_buvid(incognito: bool, buvid3: &str) -> String {
@@ -2129,8 +2563,9 @@ impl BiliClient {
             .get_wbi_json_authed("https://api.bilibili.com/x/v2/reply/wbi/main", params)
             .await
             .map(|json| parse_reply_page(&json));
+        let roaming = self.get_roaming_config().await;
 
-        if let Ok(page) = wbi_page {
+        if let Ok(mut page) = wbi_page {
             // WBI hot mode can return only the top few (e.g. 2 of 16) for
             // dynamic threads and mark is_end. When the first page is sparse
             // relative to the server total, fall back to classic paging and
@@ -2139,6 +2574,7 @@ impl BiliClient {
                 || (page.total_count > 0 && (page.items.len() as i64) < page.total_count
                     && page.is_end);
             if !trimmed.is_empty() || !sparse {
+                filter_reply_page(&mut page, &roaming);
                 return Ok(page);
             }
             let mut best = page;
@@ -2152,10 +2588,13 @@ impl BiliClient {
                     }
                 }
             }
+            filter_reply_page(&mut best, &roaming);
             return Ok(best);
         }
 
-        self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await
+        let mut classic = self.get_replies_classic_typed(aid, reply_type, 1, classic_sort).await?;
+        filter_reply_page(&mut classic, &roaming);
+        Ok(classic)
     }
 
     async fn get_replies_classic_typed(
@@ -2292,9 +2731,15 @@ impl BiliClient {
             .json()
             .await?;
         check_api_code(&json)?;
+        let roaming = self.get_roaming_config().await;
         let list = json["data"]["list"]
             .as_array()
-            .map(|arr| arr.iter().filter_map(parse_archive_card).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(parse_archive_card)
+                    .filter(|c| !roaming::should_filter_video_card(&c.title, &c.owner_name, false, &roaming))
+                    .collect()
+            })
             .unwrap_or_default();
         Ok(list)
     }
@@ -2505,7 +2950,10 @@ impl BiliClient {
             .json()
             .await?;
         check_api_code(&json)?;
-        parse_live_stream_info(room_id, qn, &json)
+        let mut info = parse_live_stream_info(room_id, qn, &json)?;
+        let roaming = self.get_roaming_config().await;
+        roaming::apply_live_stream_policy(&mut info, &roaming);
+        Ok(info)
     }
 
     /// Fetch live room anchor & status metadata (official getInfoByRoom).
@@ -5076,6 +5524,64 @@ fn parse_search_card(v: &Value) -> Option<VideoCard> {
         pubdate: v["pubdate"].as_i64().unwrap_or(0),
         labels: extract_video_labels(v),
         is_paid: is_paid_payload(v),
+        progress: 0,
+    })
+}
+
+fn filter_reply_page(page: &mut ReplyPage, cfg: &RoamingConfig) {
+    if !cfg.enabled {
+        return;
+    }
+    page.items.retain(|item| {
+        let has_goods = item.segments.iter().any(|s| s.kind == "goods");
+        !roaming::should_filter_comment(&item.message, has_goods, cfg)
+    });
+}
+
+fn parse_roaming_media_search_card(v: &Value, area: &str) -> Option<VideoCard> {
+    let title = strip_html_em(v["title"].as_str().unwrap_or(""));
+    if title.is_empty() {
+        return None;
+    }
+    let season_id = value_i64(&v["season_id"]);
+    let bvid = v["eps"]
+        .as_array()
+        .and_then(|eps| eps.first())
+        .and_then(|ep| ep["bvid"].as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| {
+            if season_id > 0 {
+                Some(format!("ss{}", season_id))
+            } else {
+                None
+            }
+        })?;
+    let area_tag = match area {
+        "hk" => "港",
+        "tw" => "台",
+        "th" => "泰",
+        _ => "海外",
+    };
+    let mut labels = vec![format!("{}区漫游", area_tag)];
+    if let Some(style) = v["styles"].as_str().filter(|s| !s.is_empty()) {
+        labels.push(style.to_string());
+    }
+    Some(VideoCard {
+        bvid,
+        aid: season_id,
+        cid: 0,
+        title,
+        pic: normalize_url(v["cover"].as_str().unwrap_or("")),
+        owner_name: format!("{} · {}", area_tag, v["season_type_name"].as_str().unwrap_or("番剧")),
+        owner_mid: 0,
+        owner_face: String::new(),
+        duration: 0,
+        view: 0,
+        danmaku: 0,
+        pubdate: value_i64(&v["pubtime"]),
+        labels,
+        is_paid: false,
         progress: 0,
     })
 }

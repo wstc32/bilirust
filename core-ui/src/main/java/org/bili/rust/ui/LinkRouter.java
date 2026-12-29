@@ -244,7 +244,15 @@ public final class LinkRouter {
 
     public static void openExternal(Context ctx, String url) {
         try {
-            ctx.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (UiPrefs.get(ctx).isForceBrowserEnabled()) {
+                intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                Intent chooser = Intent.createChooser(intent, "使用浏览器打开");
+                ctx.startActivity(chooser);
+            } else {
+                ctx.startActivity(intent);
+            }
         } catch (Exception e) {
             M3Feedback.snackbar(ctx, "无法打开链接", Toast.LENGTH_SHORT).show();
         }

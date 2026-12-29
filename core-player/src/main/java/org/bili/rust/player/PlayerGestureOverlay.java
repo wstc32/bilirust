@@ -43,6 +43,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
         void onTempSpeedStart(float speed, boolean isFast);
         void onTempSpeedEnd();
         default void onLockedTap() {}
+        default void onRatioSwitchRequested(boolean fill) {}
         /**
          * Vertical page-scroll drag (portrait sticky mini player): dyPx > 0
          * means scroll the page up (finger moving up). Only fired when
@@ -64,7 +65,17 @@ public final class PlayerGestureOverlay extends FrameLayout {
     private boolean pinchRotateEnabled = true;
     private boolean horizontalSeekEnabled = true;
     private boolean brightnessVolumeEnabled = true;
+    private boolean longPressAccelerateEnabled = true;
+    private boolean scaleToSwitchRatio = false;
     private boolean locked = false;
+
+    public void setLongPressAccelerateEnabled(boolean enabled) {
+        this.longPressAccelerateEnabled = enabled;
+    }
+
+    public void setScaleToSwitchRatio(boolean enabled) {
+        this.scaleToSwitchRatio = enabled;
+    }
     private boolean pageScrollEnabled = false;
     private float lastTouchY = 0f;
     private long lastPageScrollEndMs = 0L;
@@ -167,6 +178,19 @@ public final class PlayerGestureOverlay extends FrameLayout {
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
                 if (!pinchRotateEnabled || transformTarget == null) return false;
+                if (scaleToSwitchRatio) {
+                    float factor = detector.getScaleFactor();
+                    if (factor > 1.06f && callbacks != null) {
+                        callbacks.onRatioSwitchRequested(true);
+                        showCenterHud("画面比例：填充");
+                        return true;
+                    } else if (factor < 0.94f && callbacks != null) {
+                        callbacks.onRatioSwitchRequested(false);
+                        showCenterHud("画面比例：适应");
+                        return true;
+                    }
+                    return false;
+                }
                 currentScale = Math.max(0.5f, Math.min(3.0f, currentScale * detector.getScaleFactor()));
                 applyTransform();
                 showCenterHud(String.format("画面缩放 %.2fx · %d°", currentScale, Math.round(currentRotation)));
@@ -212,7 +236,7 @@ public final class PlayerGestureOverlay extends FrameLayout {
 
             @Override
             public void onLongPress(MotionEvent e) {
-                if (callbacks == null || dragMode != DragMode.NONE) return;
+                if (callbacks == null || dragMode != DragMode.NONE || !longPressAccelerateEnabled) return;
                 boolean isRight = e.getX() >= getWidth() * 0.5f;
                 float speed = isRight ? rightLongSpeed : leftLongSpeed;
                 isLongPressSpeedActive = true;

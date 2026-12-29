@@ -166,6 +166,7 @@ public final class TvMainActivity extends AppCompatActivity {
         // overlapping System.loadLibrary/Tokio/TLS/HTTP2 with XML layout inflation.
         ImageLoader.setLowRamMode(true);
         repo = BiliRepository.get(this);
+        repo.setRoamingConfig(org.bili.rust.ui.UiPrefs.get(this).buildRoamingConfigJson());
         earlyHomeFeedInFlight = true;
         final int earlyFresh = homeFreshIdx++;
         repo.getHomeFeed(earlyFresh, 12, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
@@ -487,7 +488,8 @@ public final class TvMainActivity extends AppCompatActivity {
     private boolean bangumiLoadingMore = false;
     private int bangumiFocusedPos = -1;
     private LinearLayout bangumiSubTabRow;
-    private final TextView[] bangumiSubTabPills = new TextView[4];
+    private final java.util.List<TextView> bangumiSubTabPills = new java.util.ArrayList<>();
+    private String lastBangumiTabsSig = "";
     private View activeBangumiSubTabView;
     private int bangumiSpan = 5;
 
@@ -501,17 +503,30 @@ public final class TvMainActivity extends AppCompatActivity {
         if (favRows == null) return;
         favRows.setVisibility(View.VISIBLE);
         int accent = tvAccent();
-        if (bangumiSubTabRow == null || bangumiSubTabRow.getParent() != favRows) {
+        java.util.List<org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab> extraTabs =
+                org.bili.rust.ui.RoamingRuntimeHelper.getEnabledBangumiTabs(org.bili.rust.ui.UiPrefs.get(this));
+        StringBuilder sigSb = new StringBuilder("base");
+        for (org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab et : extraTabs) {
+            sigSb.append('|').append(et.label);
+        }
+        String sig = sigSb.toString();
+        if (bangumiSubTabRow == null || bangumiSubTabRow.getParent() != favRows || !sig.equals(lastBangumiTabsSig)) {
+            lastBangumiTabsSig = sig;
             favRows.removeAllViews();
+            bangumiSubTabPills.clear();
             bangumiSubTabRow = new LinearLayout(this);
             bangumiSubTabRow.setOrientation(LinearLayout.HORIZONTAL);
             bangumiSubTabRow.setGravity(Gravity.CENTER_VERTICAL);
             bangumiSubTabRow.setPadding(0, dp(6), 0, dp(6));
-            String[] labels = {"番剧", "国创", "UP动画", "少儿"};
-            for (int i = 0; i < labels.length; i++) {
+            java.util.List<String> labels = new java.util.ArrayList<>(
+                    java.util.Arrays.asList("番剧", "国创", "UP动画", "少儿"));
+            for (org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab et : extraTabs) {
+                labels.add(et.label);
+            }
+            for (int i = 0; i < labels.size(); i++) {
                 final int idx = i;
                 TextView pill = new TextView(this);
-                pill.setText(labels[i]);
+                pill.setText(labels.get(i));
                 pill.setTextSize(14f);
                 pill.setTypeface(null, android.graphics.Typeface.BOLD);
                 pill.setGravity(Gravity.CENTER);
@@ -545,14 +560,17 @@ public final class TvMainActivity extends AppCompatActivity {
                     bangumiPage = 1;
                     showBangumiTv(false);
                 });
-                bangumiSubTabPills[i] = pill;
+                bangumiSubTabPills.add(pill);
                 bangumiSubTabRow.addView(pill, lp);
             }
-            favRows.addView(bangumiSubTabRow);
+            android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            hsv.addView(bangumiSubTabRow);
+            favRows.addView(hsv);
         }
         activeBangumiSubTabView = null;
-        for (int i = 0; i < bangumiSubTabPills.length; i++) {
-            TextView pill = bangumiSubTabPills[i];
+        for (int i = 0; i < bangumiSubTabPills.size(); i++) {
+            TextView pill = bangumiSubTabPills.get(i);
             if (pill == null) continue;
             boolean sel = i == bangumiSubTab;
             pill.setTextColor(sel ? accent : 0xFFE7E9EB);
@@ -645,6 +663,28 @@ public final class TvMainActivity extends AppCompatActivity {
             };
             if (expectedSubTab == 3) repo.searchVideosOrdered(BiliRegions.KIDS_FALLBACK_QUERY, bangumiPage, "totalrank", cb);
             else repo.getRegionFeed(1, bangumiPage, 24, cb);
+            return;
+        }
+        java.util.List<org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab> extraTabs =
+                org.bili.rust.ui.RoamingRuntimeHelper.getEnabledBangumiTabs(org.bili.rust.ui.UiPrefs.get(this));
+        if (expectedSubTab >= 4 && expectedSubTab - 4 < extraTabs.size()) {
+            org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab et = extraTabs.get(expectedSubTab - 4);
+            repo.getRoamingBangumiSections(et.area, et.seasonType, bangumiPage,
+                    new BiliRepository.Callback<List<BiliModels.BangumiSection>>() {
+                @Override public void onSuccess(List<BiliModels.BangumiSection> data) {
+                    if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                            || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    gridEmpty.setVisibility(View.GONE);
+                    bangumiHasMore = data != null && !data.isEmpty();
+                    bangumiAdapter.setSections(data);
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed() || bGen != bangumiLoadGen
+                            || activeTab != Tab.BANGUMI || bangumiSubTab != expectedSubTab) return;
+                    bangumiAdapter.setSections(java.util.Collections.emptyList());
+                    showGridEmpty(et.label + "加载失败: " + message, false);
+                }
+            });
             return;
         }
         repo.getBangumiSections(expectedSubTab == 1 ? 4 : 1, bangumiPage,

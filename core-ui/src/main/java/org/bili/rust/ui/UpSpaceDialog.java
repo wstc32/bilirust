@@ -102,6 +102,18 @@ public final class UpSpaceDialog {
         tvName.setTextColor(ThemeHelper.textPrimary(ctx));
         tvName.setTextSize(16f);
         tvName.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvName.setOnLongClickListener(v -> {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null && mid > 0) {
+                boolean noPrefix = UiPrefs.get(ctx).isUidCopyNoPrefixEnabled();
+                String text = noPrefix ? String.valueOf(mid) : ("UID:" + mid);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("uid", text));
+                M3Feedback.snackbar(ctx, "已复制 " + text, Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            return false;
+        });
         infoCol.addView(tvName);
 
         TextView tvStats = new TextView(ctx);

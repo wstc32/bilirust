@@ -112,6 +112,55 @@ public final class VideoActionSheetHelper {
             }
         });
 
+        if (card.bvid != null && card.bvid.startsWith("BV")) {
+            labels.add("缓存到本地");
+            actions.add(() -> {
+                UiPrefs prefs = UiPrefs.get(ctx);
+                java.io.File dir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
+                if (dir == null) dir = new java.io.File(ctx.getFilesDir(), "downloads");
+                String dest = new java.io.File(dir, card.bvid + ".mp4").getAbsolutePath();
+                int qn = prefs.getDefaultWifiQn();
+                M3Feedback.snackbar(ctx, "开始缓存：" + card.bvid + "（" + prefs.getCustomDownloadThread() + " 线程）",
+                        Toast.LENGTH_SHORT).show();
+                repo.setRoamingConfig(prefs.buildRoamingConfigJson());
+                long cid = card.cid;
+                if (cid > 0) {
+                    repo.downloadVideo(card.bvid, cid, 0, dest, qn, new BiliRepository.Callback<BiliModels.DownloadResult>() {
+                        @Override public void onSuccess(BiliModels.DownloadResult r) {
+                            long mb = Math.max(1L, r.bytes / (1024L * 1024L));
+                            M3Feedback.snackbar(ctx, "缓存完成：" + r.path + "（" + mb + "MB / " + r.threadsUsed + "线程）",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        @Override public void onError(String message) {
+                            M3Feedback.snackbar(ctx, "缓存失败：" + message, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                } else {
+                    repo.getVideoDetail(card.bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
+                        @Override public void onSuccess(BiliModels.VideoDetail detail) {
+                            if (detail == null || detail.cid <= 0) {
+                                M3Feedback.snackbar(ctx, "缓存失败：无法获取视频 CID", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            repo.downloadVideo(card.bvid, detail.cid, 0, dest, qn, new BiliRepository.Callback<BiliModels.DownloadResult>() {
+                                @Override public void onSuccess(BiliModels.DownloadResult r) {
+                                    long mb = Math.max(1L, r.bytes / (1024L * 1024L));
+                                    M3Feedback.snackbar(ctx, "缓存完成：" + r.path + "（" + mb + "MB / " + r.threadsUsed + "线程）",
+                                            Toast.LENGTH_LONG).show();
+                                }
+                                @Override public void onError(String message) {
+                                    M3Feedback.snackbar(ctx, "缓存失败：" + message, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        }
+                        @Override public void onError(String message) {
+                            M3Feedback.snackbar(ctx, "缓存失败：" + message, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+            });
+        }
+
         if (card.ownerMid > 0) {
             labels.add("不感兴趣 / 屏蔽该 UP 主");
             actions.add(() -> {

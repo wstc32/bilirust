@@ -578,4 +578,30 @@ public final class BiliModels {
         public long chat;
         public long total;
     }
+
+    public static final class ServerTestResult {
+        public String area = "";
+        public String server = "";
+        public boolean ok;
+        public int statusCode;
+        public long latencyMs;
+        public String error = "";
+    }
+
+    public static final class UposTestResult {
+        public String id = "";
+        public String label = "";
+        public String host = "";
+        public boolean ok;
+        public int statusCode;
+        public long latencyMs;
+        public String error = "";
+    }
+
+    public static final class DownloadResult {
+        public String path = "";
+        public long bytes;
+        public int threadsUsed;
+        public int quality;
+    }
 }

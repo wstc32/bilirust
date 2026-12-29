@@ -17,6 +17,8 @@ pub struct DanmakuFilterConfig {
     pub block_scroll: bool,
     #[serde(default)]
     pub block_colorful: bool,
+    #[serde(default)]
+    pub normalize_colorful_to_white: bool,
     #[serde(default = "default_true")]
     pub merge_duplicates: bool,
     #[serde(default = "default_merge_window")]
@@ -38,6 +40,7 @@ impl Default for DanmakuFilterConfig {
             block_bottom: false,
             block_scroll: false,
             block_colorful: false,
+            normalize_colorful_to_white: false,
             merge_duplicates: true,
             merge_window_ms: 8000,
             min_weight: 0,
@@ -95,33 +98,36 @@ pub fn process_danmaku(elems: Vec<DanmakuElem>, cfg: &DanmakuFilterConfig) -> Ve
 
     let mut filtered: Vec<DanmakuElem> = elems
         .into_iter()
-        .filter(|e| {
+        .filter_map(|mut e| {
             if e.content.trim().is_empty() {
-                return false;
+                return None;
             }
             if cfg.min_weight > 0 && e.weight < cfg.min_weight {
-                return false;
+                return None;
             }
             if cfg.block_scroll && (e.mode == 1 || e.mode == 2 || e.mode == 3 || e.mode == 6) {
-                return false;
+                return None;
             }
             if cfg.block_bottom && e.mode == 4 {
-                return false;
+                return None;
             }
             if cfg.block_top && e.mode == 5 {
-                return false;
+                return None;
             }
             if cfg.block_colorful && e.color != 0xFFFFFF && e.color != 0 {
-                return false;
+                return None;
+            }
+            if cfg.normalize_colorful_to_white && e.color != 0xFFFFFF && e.color != 0 {
+                e.color = 0xFFFFFF;
             }
             let lower = e.content.to_lowercase();
             if keywords_lower.iter().any(|kw| lower.contains(kw)) {
-                return false;
+                return None;
             }
             if compiled_regexes.iter().any(|re| re.is_match(&e.content)) {
-                return false;
+                return None;
             }
-            true
+            Some(e)
         })
         .collect();
 
@@ -294,9 +300,30 @@ mod tests {
         assert_eq!(parsed.block_bottom, def.block_bottom);
         assert_eq!(parsed.block_scroll, def.block_scroll);
         assert_eq!(parsed.block_colorful, def.block_colorful);
+        assert_eq!(parsed.normalize_colorful_to_white, def.normalize_colorful_to_white);
         assert_eq!(parsed.merge_duplicates, def.merge_duplicates);
         assert_eq!(parsed.merge_window_ms, def.merge_window_ms);
         assert_eq!(parsed.min_weight, def.min_weight);
         assert_eq!(parsed.max_per_second, def.max_per_second);
+    }
+
+    #[test]
+    fn normalize_colorful_rewrites_to_white_and_filters_weight_and_keywords() {
+        let mut low = elem(1, 1000, 1, 0xFF00AA, "low weight");
+        low.weight = 2;
+        let mut hi_color = elem(2, 2000, 1, 0x00FFCC, "rainbow keep");
+        hi_color.weight = 7;
+        let mut blocked = elem(3, 3000, 1, 0xFFFFFF, "Buy SPAM now");
+        blocked.weight = 9;
+        let cfg = DanmakuFilterConfig {
+            min_weight: 5,
+            block_keywords: vec!["spam".into()],
+            normalize_colorful_to_white: true,
+            ..Default::default()
+        };
+        let out = process_danmaku(vec![low, hi_color, blocked], &cfg);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].content, "rainbow keep");
+        assert_eq!(out[0].color, 0xFFFFFF);
     }
 }

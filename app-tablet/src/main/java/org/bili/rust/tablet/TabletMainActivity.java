@@ -181,6 +181,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         });
 
         repo = BiliRepository.get(this);
+        repo.setRoamingConfig(UiPrefs.get(this).buildRoamingConfigJson());
         swipeRefresh = findViewById(R.id.swipe_refresh);
         rvVideos = findViewById(R.id.rv_videos);
         swipeRefresh.setColorSchemeColors(ThemeHelper.accentColor(this));
@@ -1422,6 +1423,11 @@ public final class TabletMainActivity extends AppCompatActivity {
                 }
             });
         }
+        java.util.List<org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab> extraTabs =
+                org.bili.rust.ui.RoamingRuntimeHelper.getEnabledBangumiTabs(UiPrefs.get(this));
+        java.util.List<String> extraLabels = new java.util.ArrayList<>();
+        for (org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab et : extraTabs) extraLabels.add(et.label);
+        bangumiAdapter.setExtraTabs(extraLabels);
         bangumiAdapter.setSubTab(bangumiSubTab);
         final int bSpan = computeBangumiSpan();
         if (bangumiLayoutManager == null) {
@@ -1444,6 +1450,24 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (bangumiSubTab == 2 || bangumiSubTab == 3) {
             if (bangumiSubTab == 3) repo.searchVideosOrdered(org.bili.rust.ui.BiliRegions.KIDS_FALLBACK_QUERY, bangumiPage, "totalrank", bangumiUpCallback(gen));
             else repo.getRegionFeed(1, bangumiPage, 24, bangumiUpCallback(gen));
+            return;
+        }
+        if (bangumiSubTab >= 4 && bangumiSubTab - 4 < extraTabs.size()) {
+            org.bili.rust.ui.RoamingRuntimeHelper.ExtraBangumiTab et = extraTabs.get(bangumiSubTab - 4);
+            repo.getRoamingBangumiSections(et.area, et.seasonType, bangumiPage,
+                    new BiliRepository.Callback<java.util.List<BiliModels.BangumiSection>>() {
+                @Override public void onSuccess(java.util.List<BiliModels.BangumiSection> data) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    bangumiAdapter.setSections(data);
+                }
+                @Override public void onError(String message) {
+                    if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                    if (swipeRefresh != null) swipeRefresh.setRefreshing(false);
+                    org.bili.rust.ui.M3Feedback.snackbar(TabletMainActivity.this,
+                            et.label + "加载失败: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
             return;
         }
         repo.getBangumiSections(bangumiSubTab == 1 ? 4 : 1, bangumiPage,

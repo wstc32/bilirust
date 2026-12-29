@@ -55,6 +55,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private int liveQn = 10000;
     private int currentAudioId = 0;
     private boolean isLiked = false;
+    private String autoLikedBvid = "";
     private boolean isFaved = false;
     private boolean isFollowing = false;
     private org.bili.rust.ui.LiveDanmakuClient liveDanmakuClient;
@@ -175,8 +176,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 if (deep.startMs > 0) initPos = deep.startMs;
             }
         }
-        int targetQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
-        int targetLiveQn = prefs.getLiveQn();
+        int targetQn = intent.getIntExtra("qn", org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(this, prefs, false, true, false));
+        int targetLiveQn = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(this, prefs, true, true, false);
         long targetSeasonId = intent.getLongExtra("season_id", 0L);
         long targetEpId = intent.getLongExtra("ep_id", 0L);
         earlyGen = loadGen + 1;
@@ -337,7 +338,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             toggleDanmaku();
             showOsdBriefly();
         });
-        currentSpeed = prefs.getSavedSpeed();
+        currentSpeed = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialSpeed(prefs);
         btnTvSpeed.setText("倍速：" + currentSpeed + "x");
         btnTvSpeed.setOnClickListener(v -> {
             float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
@@ -403,7 +404,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
         danmakuView.setSpeedFactor(prefs.getDanmakuSpeed());
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
-        controller.setSponsorBlockEnabled(repo.isSponsorBlockEnabled());
+        controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
+        controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
+        controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
+        controller.setClearUnavailableAudio(prefs.isClearAudioEnabled());
         controller.setSpeed(currentSpeed);
         controller.setListener(new BiliPlayerController.Listener() {
             @Override
@@ -455,6 +459,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override
             public void onPlaybackEnded() {
+                if (prefs.isDisableAutoNextPlayEnabled()) return;
                 if (isFinishing() || isDestroyed() || liveRoomId > 0) return;
                 if (hasNextEpisode()) {
                     playNextEpisode();
@@ -620,8 +625,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 if (deep.startMs > 0) initPos = deep.startMs;
             }
         }
-        currentQn = intent.getIntExtra("qn", prefs.getDefaultWifiQn());
-        liveQn = prefs.getLiveQn();
+        currentQn = intent.getIntExtra("qn", org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(this, prefs, false, true, false));
+        liveQn = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(this, prefs, true, true, false);
         boolean dm = intent.getBooleanExtra("danmaku", repo.isDanmakuEnabled());
         String title = intent.getStringExtra("title");
 
@@ -728,7 +733,23 @@ public final class TvPlayerActivity extends AppCompatActivity {
         videoPages = detail.pages;
         videoBaseTitle = detail.title != null ? detail.title : "";
         updateEpisodeChinVisibility();
-        tvTitle.setText(detail.title);
+        String idTag = org.bili.rust.ui.RoamingRuntimeHelper.formatIdBadge(prefs, bvid, detail.aid);
+        tvTitle.setText(detail.title + ((prefs.isEnableAvEnabled() && !idTag.isEmpty()) ? " · " + idTag : ""));
+        if (prefs.isAutoLikeEnabled() && !repo.isIncognito() && bvid != null && !bvid.equals(autoLikedBvid)) {
+            BiliModels.AccountSession sess = repo.getSavedSession();
+            if (sess != null && sess.mid > 0) {
+                autoLikedBvid = bvid;
+                repo.likeVideo(bvid, true, new BiliRepository.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean ok) {
+                        if (Boolean.TRUE.equals(ok)) {
+                            isLiked = true;
+                            if (btnTvLike != null) btnTvLike.setText("已赞");
+                        }
+                    }
+                    @Override public void onError(String message) {}
+                });
+            }
+        }
         controller.resetDanmakuSegments();
         controller.setSpeed(currentSpeed);
         if (detail.pic != null && !detail.pic.isEmpty()
@@ -827,7 +848,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
             }
             @Override public void onError(String message) {}
         });
-        if (repo.isSponsorBlockEnabled()) {
+        if (prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled()) {
             repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
                 @Override
                 public void onSuccess(List<BiliModels.SponsorSegment> segs) {

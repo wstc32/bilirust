@@ -36,9 +36,16 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
 
     private final Listener listener;
     private int subTab = 0;
+    private final List<String> extraTabs = new ArrayList<>();
     private final List<Object> rows = new ArrayList<>(); // String=section, BangumiItem=poster
 
     public BangumiAdapter(Listener listener) { this.listener = listener; }
+
+    public void setExtraTabs(List<String> labels) {
+        extraTabs.clear();
+        if (labels != null) extraTabs.addAll(labels);
+        notifyItemChanged(0);
+    }
 
     public void setSubTab(int index) { subTab = index; notifyItemChanged(0); }
 
@@ -99,22 +106,15 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        HorizontalScrollView tabScroll = new HorizontalScrollView(ctx);
+        tabScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = new LinearLayout(ctx);
+        tabs.setTag("subtab_bar");
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(IconHelper.dp(ctx, 8), IconHelper.dp(ctx, 6), IconHelper.dp(ctx, 8), 0);
-        for (int i = 0; i < SUB_TABS.length; i++) {
-            final int idx = i;
-            TextView tv = new TextView(ctx);
-            tv.setText(SUB_TABS[i]); tv.setTextSize(16f);
-            tv.setGravity(Gravity.CENTER);
-            tv.setMinHeight(IconHelper.dp(ctx, 44));
-            tv.setPadding(IconHelper.dp(ctx, 14), 0, IconHelper.dp(ctx, 14), 0);
-            tv.setTag("subtab" + i);
-            tv.setFocusable(true); tv.setClickable(true);
-            tv.setOnClickListener(v -> { if (listener != null) listener.onSubTab(idx); });
-            tabs.addView(tv);
-        }
-        root.addView(tabs);
+        populateSubTabs(ctx, tabs);
+        tabScroll.addView(tabs);
+        root.addView(tabScroll);
         HorizontalScrollView scroll = new HorizontalScrollView(ctx);
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout entries = new LinearLayout(ctx);
@@ -200,16 +200,34 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
         return root;
     }
 
+    private void populateSubTabs(Context ctx, LinearLayout tabs) {
+        tabs.removeAllViews();
+        int total = SUB_TABS.length + extraTabs.size();
+        for (int i = 0; i < total; i++) {
+            final int idx = i;
+            String label = i < SUB_TABS.length ? SUB_TABS[i] : extraTabs.get(i - SUB_TABS.length);
+            TextView tv = new TextView(ctx);
+            tv.setText(label);
+            tv.setTextSize(15.5f);
+            tv.setGravity(Gravity.CENTER);
+            tv.setMinHeight(IconHelper.dp(ctx, 44));
+            tv.setPadding(IconHelper.dp(ctx, 14), 0, IconHelper.dp(ctx, 14), 0);
+            tv.setTag("subtab" + i);
+            tv.setFocusable(true);
+            tv.setClickable(true);
+            tv.setTextColor(idx == subTab ? ThemeHelper.brandPink(ctx) : ThemeHelper.textPrimary(ctx));
+            tv.setTypeface(null, Typeface.BOLD);
+            tv.setOnClickListener(v -> { if (listener != null) listener.onSubTab(idx); });
+            tabs.addView(tv);
+        }
+    }
+
     @Override public void onBindViewHolder(RecyclerView.ViewHolder h, int pos) {
         int type = getItemViewType(pos);
         if (type == 0) {
-            for (int i = 0; i < SUB_TABS.length; i++) {
-                TextView tv = h.itemView.findViewWithTag("subtab" + i);
-                if (tv == null) continue;
-                boolean sel = i == subTab;
-                tv.setTextColor(sel ? ThemeHelper.brandPink(tv.getContext())
-                        : ThemeHelper.textPrimary(tv.getContext()));
-                tv.setTypeface(null, Typeface.BOLD);
+            LinearLayout bar = h.itemView.findViewWithTag("subtab_bar");
+            if (bar != null) {
+                populateSubTabs(bar.getContext(), bar);
             }
             return;
         }

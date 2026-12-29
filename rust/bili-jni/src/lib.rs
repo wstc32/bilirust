@@ -310,6 +310,104 @@ pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeSetSponsorBloc
 }
 
 #[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTestRoamingServers(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let results = runtime().block_on(client().test_roaming_servers());
+    ok_json(&mut env, &results)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeTestUposServers(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let results = runtime().block_on(client().test_upos_servers());
+    ok_json(&mut env, &results)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeExportRoamingConfig(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let cfg = runtime().block_on(client().get_roaming_config());
+    match bili_net::roaming::export_config_json(&cfg) {
+        Ok(json) => ok_json(&mut env, &json),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeImportRoamingConfig(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_json: JString,
+) -> jstring {
+    let raw = jstr_to_string(&mut env, raw_json);
+    match bili_net::roaming::import_config_json(&raw) {
+        Ok(cfg) => {
+            let normalized = bili_net::roaming::export_config_json(&cfg).unwrap_or_default();
+            runtime().block_on(client().set_roaming_config(cfg));
+            ok_json(&mut env, &normalized)
+        }
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeResolveEffectiveQn(
+    mut env: JNIEnv,
+    _class: JClass,
+    is_wifi: jboolean,
+    is_fullscreen: jboolean,
+    is_live: jboolean,
+    is_mini: jboolean,
+) -> jstring {
+    let qn = runtime().block_on(client().resolve_effective_qn(
+        is_wifi != 0,
+        is_fullscreen != 0,
+        is_live != 0,
+        is_mini != 0,
+    ));
+    ok_json(&mut env, &qn)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetRoamingBangumiSections(
+    mut env: JNIEnv,
+    _class: JClass,
+    area: JString,
+    season_type: jint,
+    page: jint,
+) -> jstring {
+    let area_str = jstr_to_string(&mut env, area);
+    match runtime().block_on(client().get_roaming_bangumi_sections(&area_str, season_type, page)) {
+        Ok(sections) => ok_json(&mut env, &sections),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeDownloadVideo(
+    mut env: JNIEnv,
+    _class: JClass,
+    bvid: JString,
+    cid: jlong,
+    ep_id: jlong,
+    dest_path: JString,
+    qn: jint,
+) -> jstring {
+    let id = jstr_to_string(&mut env, bvid);
+    let path = jstr_to_string(&mut env, dest_path);
+    match runtime().block_on(client().download_video_to_file(&id, cid, ep_id, &path, qn)) {
+        Ok(res) => ok_json(&mut env, &res),
+        Err(e) => err_json(&mut env, e),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_org_bili_rust_bridge_BiliNative_nativeGetPgcPlayUrl(
     mut env: JNIEnv,
     _class: JClass,

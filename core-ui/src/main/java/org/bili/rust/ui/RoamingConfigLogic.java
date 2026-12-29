@@ -95,4 +95,51 @@ public final class RoamingConfigLogic {
         }
         return "已配置 " + count + "/4 地区（自定义）· 支持逗号填多台";
     }
+
+    public static String areaDisplayName(String area) {
+        if (area == null) return "HK";
+        switch (area.trim().toLowerCase(Locale.ROOT)) {
+            case "tw": return "TW";
+            case "th": return "TH";
+            case "cn": return "CN";
+            default: return "HK";
+        }
+    }
+
+    public static String formatEntrySummary(boolean enabled, String preferredArea,
+                                            String cn, String hk, String tw, String th) {
+        if (!enabled) {
+            return "已关闭";
+        }
+        return "已开启 · 优先 " + areaDisplayName(preferredArea) + " · "
+                + formatRowValue(cn, hk, tw, th);
+    }
+
+    public static String uposDisplayName(String host) {
+        if (host == null || host.trim().isEmpty() || "$1".equals(host.trim())) {
+            return "不替换（默认）";
+        }
+        String h = host.trim().toLowerCase(Locale.ROOT);
+        if (h.contains("mirroraliov")) return "aliov（阿里海外）";
+        if (h.contains("mirroralib")) return "alib（阿里）";
+        if (h.contains("mirroralio1")) return "alio1（阿里）";
+        if (h.contains("mirrorali")) return "ali（阿里）";
+        if (h.contains("mirrorbos")) return "bos（百度）";
+        if (h.contains("mirrorcosov")) return "cosov（腾讯海外）";
+        if (h.contains("mirrorcosb")) return "cosb（腾讯）";
+        if (h.contains("mirrorcoso1")) return "coso1（腾讯）";
+        if (h.contains("mirrorcos")) return "cos（腾讯）";
+        if (h.contains("mirrorhwov")) return "hwov（华为海外）";
+        if (h.contains("mirrorhwb")) return "hwb（华为）";
+        if (h.contains("mirrorhwo1")) return "hwo1（华为）";
+        if (h.contains("mirror08ct")) return "08ct（华为）";
+        if (h.contains("mirror08c")) return "08c（华为）";
+        if (h.contains("mirror08h")) return "08h（华为）";
+        if (h.contains("mirrorhw")) return "hw（华为）";
+        if (h.contains("upos-tf-all-hw")) return "tf_hw（华为）";
+        if (h.contains("upos-tf-all-tx")) return "tf_tx（腾讯）";
+        if (h.contains("akamai")) return "akamai（Akamai海外）";
+        if (h.contains("hk-eq-bcache")) return "hk_bcache（Bilibili海外）";
+        return host.trim();
+    }
 }
