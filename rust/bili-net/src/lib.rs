@@ -5564,10 +5564,16 @@ fn strip_tags(html: &str) -> String {
     html_unescape(&out).trim().to_string()
 }
 
+const MAX_ARTICLE_HTML_DEPTH: usize = 64;
+
 /// Parse article body HTML into paragraph/heading/image/quote nodes.
 fn parse_article_nodes(html: &str) -> Vec<ArticleNode> {
+    parse_article_nodes_depth(html, 0)
+}
+
+fn parse_article_nodes_depth(html: &str, depth: usize) -> Vec<ArticleNode> {
     let mut nodes = Vec::new();
-    let lower = html.to_lowercase();
+    let lower = html.to_ascii_lowercase();
     let mut pos = 0usize;
     while pos < html.len() {
         let Some(rel) = lower[pos..].find('<') else { break };
@@ -5611,8 +5617,8 @@ fn parse_article_nodes(html: &str) -> Vec<ArticleNode> {
         let inner_end = lower[after..].find(&close).map(|i| after + i).unwrap_or(html.len());
         let inner = &html[after..inner_end];
         // Images nested inside a paragraph still become image nodes.
-        if inner.to_lowercase().contains("<img") {
-            nodes.extend(parse_article_nodes(inner));
+        if depth < MAX_ARTICLE_HTML_DEPTH && inner.to_ascii_lowercase().contains("<img") {
+            nodes.extend(parse_article_nodes_depth(inner, depth + 1));
         }
         let text = strip_tags(inner);
         if !text.is_empty() {
@@ -8324,6 +8330,27 @@ mod tests {
         assert_eq!(stream_dimension(&videos, 16), (1080, 1920));
         assert!(is_portrait_dimension(1080, 1920, 0));
         assert_eq!(stream_dimension(&[], 80), (0, 0));
+    }
+
+    #[test]
+    fn parse_article_nodes_handles_non_ascii_case_length_change() {
+        let html = "İK<H2>标题中文</H2><P>前缀İK中文<IMG data-src=\"//i0.hdslb.com/a.jpg\"/></P>";
+        let nodes = parse_article_nodes(html);
+        assert!(nodes.iter().any(|n| n.kind == "heading" && n.level == 2 && n.text == "标题中文"));
+        assert!(nodes.iter().any(|n| n.kind == "image" && n.url == "https://i0.hdslb.com/a.jpg"));
+        assert!(nodes.iter().any(|n| n.kind == "paragraph" && n.text == "前缀İK中文"));
+    }
+
+    #[test]
+    fn parse_article_nodes_deep_nesting_does_not_overflow() {
+        let html = format!(
+            "{}<img src=\"https://example.com/x.png\"/>深层文本{}",
+            "<p>".repeat(300),
+            "</p>".repeat(300)
+        );
+        let nodes = parse_article_nodes(&html);
+        assert!(!nodes.is_empty());
+        assert!(nodes.iter().any(|n| n.text.contains("深层文本")));
     }
 }
 

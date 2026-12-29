@@ -356,7 +356,7 @@ public final class BiliRepository {
                                boolean closeComment, boolean onlyFans, long timerPubTime,
                                long voteId, String voteTitle, String atJson,
                                Callback<String> cb) {
-        runAsync(() -> String.valueOf(unwrapData(BiliNative.nativePublishDynamic(
+        runAsyncNoRetry(() -> String.valueOf(unwrapData(BiliNative.nativePublishDynamic(
                 title != null ? title : "", text != null ? text : "",
                 picsJson != null ? picsJson : "[]", closeComment, onlyFans, timerPubTime,
                 voteId, voteTitle != null ? voteTitle : "",
@@ -365,7 +365,7 @@ public final class BiliRepository {
 
     /** Create a text vote to attach to a dynamic; returns vote_id. */
     public void createVote(String title, java.util.List<String> options, Callback<Long> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             org.json.JSONArray arr = new org.json.JSONArray();
             for (String o : options) arr.put(o);
             Object data = unwrapData(BiliNative.nativeCreateVote(title, arr.toString()));
@@ -429,14 +429,14 @@ public final class BiliRepository {
                                java.util.List<BiliModels.ReplyPicture> pictures,
                                Callback<Boolean> cb) {
         final String picsJson = picturesToJson(pictures);
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(
                 BiliNative.nativePostReplyTyped(oid, replyType, message, root, parent, picsJson))), cb);
     }
 
     /** Upload one picture for a picture comment; returns hosted picture. */
     public void uploadReplyImage(byte[] bytes, String filename, String mime,
                                  Callback<BiliModels.ReplyPicture> cb) {
-        runAsync(() -> parseReplyPicture(
+        runAsyncNoRetry(() -> parseReplyPicture(
                 (JSONObject) unwrapData(BiliNative.nativeUploadReplyImage(bytes, filename, mime))), cb);
     }
 
@@ -519,45 +519,45 @@ public final class BiliRepository {
     }
 
     public void sendLiveDanmaku(long roomId, String msg, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendLiveDanmaku(roomId, msg))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendLiveDanmaku(roomId, msg))), cb);
     }
 
     public void likeVideo(String bvid, boolean like, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeVideo(bvid, like))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeVideo(bvid, like))), cb);
     }
 
     public void coinVideo(String bvid, int multiply, boolean selectLike, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeCoinVideo(bvid, multiply, selectLike))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeCoinVideo(bvid, multiply, selectLike))), cb);
     }
 
     public void favoriteVideo(long aid, String addMediaIds, String delMediaIds, Callback<Boolean> cb) {
         final String add = addMediaIds != null ? addMediaIds : "";
         final String del = delMediaIds != null ? delMediaIds : "";
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeFavoriteVideo(aid, add, del))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeFavoriteVideo(aid, add, del))), cb);
     }
 
     public void addWatchLater(String bvid, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeAddWatchLater(bvid))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeAddWatchLater(bvid))), cb);
     }
 
     public void tripleVideo(String bvid, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeTripleVideo(bvid))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeTripleVideo(bvid))), cb);
     }
 
     public void shareVideo(String bvid, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeShareVideo(bvid))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeShareVideo(bvid))), cb);
     }
 
     public void likeReply(long aid, long rpid, boolean like, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeReply(aid, rpid, like))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeLikeReply(aid, rpid, like))), cb);
     }
 
     public void sendDanmaku(String bvid, long cid, String msg, long progressMs, int mode, int color, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendDanmaku(bvid, cid, msg, progressMs, mode, color))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeSendDanmaku(bvid, cid, msg, progressMs, mode, color))), cb);
     }
 
     public void postReply(long aid, String message, long root, long parent, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativePostReply(aid, message, root, parent))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativePostReply(aid, message, root, parent))), cb);
     }
 
     public void getMessageFeed(String kind, Callback<List<BiliModels.MessageItem>> cb) {
@@ -576,7 +576,7 @@ public final class BiliRepository {
 
     public void sendPrivateMessage(long receiverId, long receiverType, String text,
                                    Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(
                 BiliNative.nativeSendPrivateMessage(receiverId, receiverType, text))), cb);
     }
 
@@ -609,7 +609,7 @@ public final class BiliRepository {
     }
 
     public void modifyRelation(long fid, int act, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeModifyRelation(fid, act))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeModifyRelation(fid, act))), cb);
     }
 
     public void getRelations(long mid, String kind, int pn, int ps, Callback<List<BiliModels.RelationUser>> cb) {
@@ -621,11 +621,11 @@ public final class BiliRepository {
     }
 
     public void deleteHistory(long aid, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeDeleteHistory(aid))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeDeleteHistory(aid))), cb);
     }
 
     public void removeWatchLater(long aid, Callback<Boolean> cb) {
-        runAsync(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeRemoveWatchLater(aid))), cb);
+        runAsyncNoRetry(() -> Boolean.TRUE.equals(unwrapData(BiliNative.nativeRemoveWatchLater(aid))), cb);
     }
 
     public void reportHeartbeat(long aid, long cid, long playedTimeSec) {
@@ -641,7 +641,7 @@ public final class BiliRepository {
     }
 
     public void qrGenerate(String flavor, Callback<BiliModels.QrCodeInfo> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate(flavor));
             BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
             info.url = obj.optString("url", "");
@@ -653,7 +653,7 @@ public final class BiliRepository {
     }
 
     public void qrPoll(String qrcodeKey, String flavor, Callback<BiliModels.QrPollResult> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey, flavor));
             BiliModels.QrPollResult res = new BiliModels.QrPollResult();
             res.code = obj.optLong("code", -1);
@@ -701,13 +701,13 @@ public final class BiliRepository {
     public void castSendCommand(String host, int port, BiliModels.CastCommand cmd, Callback<String> cb) {
         // Protocol struct is assembled in Rust (bili-jni/bili-cast); Java only
         // forwards the typed fields the UI collected.
-        runAsync(() -> unwrapData(BiliNative.nativeCastSendCommand(host, port, cmd.cmd,
+        runAsyncNoRetry(() -> unwrapData(BiliNative.nativeCastSendCommand(host, port, cmd.cmd,
                 cmd.bvid, cmd.cid, cmd.title, cmd.posMs, cmd.qn, cmd.danmaku,
                 cmd.speed, cmd.volume, cmd.pin)).toString(), cb);
     }
 
     public void castSendDlna(String controlUrl, String mediaUrl, String title, Callback<Boolean> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             unwrapData(BiliNative.nativeCastSendDlna(controlUrl, mediaUrl, title));
             return true;
         }, cb);
@@ -732,7 +732,7 @@ public final class BiliRepository {
     }
 
     public void tvReceiverStart(String deviceName, String pin, int port, Callback<Integer> cb) {
-        runAsync(() -> ((Number) unwrapData(BiliNative.nativeTvReceiverStart(deviceName, pin, port))).intValue(), cb);
+        runAsyncNoRetry(() -> ((Number) unwrapData(BiliNative.nativeTvReceiverStart(deviceName, pin, port))).intValue(), cb);
     }
 
     public void tvReceiverStop() {
@@ -740,7 +740,7 @@ public final class BiliRepository {
     }
 
     public void tvReceiverPollCommand(Callback<BiliModels.CastCommand> cb) {
-        runAsync(() -> parseCastCommandEnvelope(BiliNative.nativeTvReceiverPollCommand()), cb);
+        runAsyncNoRetry(() -> parseCastCommandEnvelope(BiliNative.nativeTvReceiverPollCommand()), cb);
     }
 
     /**
@@ -816,7 +816,7 @@ public final class BiliRepository {
     }
 
     public void loginWithCookies(String sessdata, String biliJct, String dedeUserId, Callback<BiliModels.AccountSession> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             BiliModels.AccountSession s = new BiliModels.AccountSession();
             s.sessdata = sessdata != null ? sessdata : "";
             s.biliJct = biliJct != null ? biliJct : "";
@@ -846,7 +846,7 @@ public final class BiliRepository {
 
     /** publicEnv: 用户在确认页选的登录环境，真实传给 Rust 选 env_key。 */
     public void confirmQrLogin(String qrInput, boolean publicEnv, Callback<String> cb) {
-        runAsync(() -> {
+        runAsyncNoRetry(() -> {
             String msg = String.valueOf(unwrapData(
                     BiliNative.nativeConfirmQrLoginEnv(qrInput, publicEnv)));
             // Rust may have exchanged+persisted an app access_token
@@ -878,6 +878,14 @@ public final class BiliRepository {
     }
 
     private <T> void runAsync(Task<T> task, Callback<T> cb) {
+        runAsync(task, true, cb);
+    }
+
+    private <T> void runAsyncNoRetry(Task<T> task, Callback<T> cb) {
+        runAsync(task, false, cb);
+    }
+
+    private <T> void runAsync(Task<T> task, boolean retryable, Callback<T> cb) {
         executor.execute(() -> {
             try {
                 T res = null;
@@ -888,7 +896,7 @@ public final class BiliRepository {
                         break;
                     } catch (Throwable t) {
                         String msg = t.getMessage() != null ? t.getMessage() : t.toString();
-                        if (attempt < 2 && isTransientNetworkError(msg)) {
+                        if (retryable && attempt < 2 && isTransientNetworkError(msg)) {
                             attempt++;
                             try {
                                 Thread.sleep(300L * attempt);

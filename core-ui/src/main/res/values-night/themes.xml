@@ -62,5 +62,5 @@
     </style>
     <!-- TV is always dark; define explicitly so night uiMode never
          falls back to a partially-specified theme. -->
-    <style name="Theme.BiliRust.Tv" parent="@style/Theme.BiliRust.Tv" />
+    <style name="Theme.BiliRust.Tv" parent="Theme.BiliRust.Tv.Base" />
 </resources>

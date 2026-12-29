@@ -61,7 +61,7 @@
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
     </style>
 
-    <style name="Theme.BiliRust.Tv" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.BiliRust.Tv.Base" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/bili_pink_brand</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">@color/bili_pink_translucent</item>
@@ -109,6 +109,8 @@
         <item name="textAppearanceLabelMedium">@style/TextAppearance.Bili.LabelMedium</item>
         <item name="textAppearanceLabelSmall">@style/TextAppearance.Bili.LabelSmall</item>
     </style>
+
+    <style name="Theme.BiliRust.Tv" parent="Theme.BiliRust.Tv.Base" />
 
     <style name="Theme.BiliRust.CinemaDialog" parent="ThemeOverlay.Material3.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>

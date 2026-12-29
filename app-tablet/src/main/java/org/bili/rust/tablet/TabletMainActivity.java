@@ -946,6 +946,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
         applyGridColumns();
+        ensureMainGridLayoutManager();
         rvVideos.setAdapter(videoAdapter);
         applyTopBarForPage();
         loader.run();
@@ -1119,6 +1120,12 @@ public final class TabletMainActivity extends AppCompatActivity {
         reloadCurrent();
     }
 
+    private void ensureMainGridLayoutManager() {
+        if (rvVideos != null && gridLayoutManager != null && rvVideos.getLayoutManager() != gridLayoutManager) {
+            rvVideos.setLayoutManager(gridLayoutManager);
+        }
+    }
+
     private void reloadCurrent() {
         loadingMore = false;
         applyGridColumns();
@@ -1126,6 +1133,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
             searchPage = 1;
             currentListMode = org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED;
+            ensureMainGridLayoutManager();
             rvVideos.setAdapter(videoAdapter);
             repo.searchVideosOrdered(lastSearchQuery, 1, lastSearchOrder, newVideoCallback(gen));
             return;
@@ -1135,6 +1143,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid == 13) { loadBangumiTablet(gen); return; }
+            ensureMainGridLayoutManager();
             rvVideos.setAdapter(videoAdapter);
             if (selectedRegionRid == -2) {
                 repo.getPopular(popularPage, 24, newVideoCallback(gen));
@@ -1144,6 +1153,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                 repo.getHomeFeed(freshIdx, 24, newVideoCallback(gen));
             }
         } else if (currentTab == R.id.rail_popular) {
+            ensureMainGridLayoutManager();
             rvVideos.setAdapter(videoAdapter);
             repo.getPopular(popularPage, 24, newVideoCallback(gen));
         } else if (currentTab == R.id.rail_dynamic) {
@@ -1160,6 +1170,7 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
             dynamicOffset = "";
             dynamicHasMore = true;
+            ensureMainGridLayoutManager();
             rvVideos.setAdapter(dynamicAdapter);
             repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
@@ -1180,9 +1191,12 @@ public final class TabletMainActivity extends AppCompatActivity {
                 }
             });
         } else if (currentTab == R.id.rail_live) {
+            ensureMainGridLayoutManager();
             rvVideos.setAdapter(liveAdapter);
             repo.getLiveRooms(livePage, 24, newLiveCallback(gen));
         } else if (viewingMineSublist && lastMineLoader != null) {
+            ensureMainGridLayoutManager();
+            rvVideos.setAdapter(videoAdapter);
             lastMineLoader.run();
         }
     }
@@ -1213,27 +1227,33 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private void loadMoreCurrent() {
+        if (!viewingSearch && currentTab == R.id.rail_home && selectedRegionRid == 13) {
+            loadingMore = false;
+            return;
+        }
         loadingMore = true;
         final int gen = feedRequestGen;
         if (viewingSearch && lastSearchQuery != null && !lastSearchQuery.isEmpty()) {
-            searchPage++;
-            repo.searchVideosOrdered(lastSearchQuery, searchPage, lastSearchOrder, newVideoAppendCallback(gen));
+            final int nextPage = searchPage + 1;
+            repo.searchVideosOrdered(lastSearchQuery, nextPage, lastSearchOrder,
+                    newVideoAppendCallback(gen, () -> searchPage = nextPage));
             return;
         }
         if (currentTab == R.id.rail_home) {
             if (selectedRegionRid == -2) {
-                popularPage++;
-                repo.getPopular(popularPage, 24, newVideoAppendCallback(gen));
+                final int nextPage = popularPage + 1;
+                repo.getPopular(nextPage, 24, newVideoAppendCallback(gen, () -> popularPage = nextPage));
             } else if (selectedRegionRid > 0) {
-                regionPage++;
-                repo.getRegionFeed(selectedRegionRid, regionPage, 24, newVideoAppendCallback(gen));
+                final int nextPage = regionPage + 1;
+                repo.getRegionFeed(selectedRegionRid, nextPage, 24,
+                        newVideoAppendCallback(gen, () -> regionPage = nextPage));
             } else {
-                freshIdx++;
-                repo.getHomeFeed(freshIdx, 24, newVideoAppendCallback(gen));
+                final int nextIdx = freshIdx + 1;
+                repo.getHomeFeed(nextIdx, 24, newVideoAppendCallback(gen, () -> freshIdx = nextIdx));
             }
         } else if (currentTab == R.id.rail_popular) {
-            popularPage++;
-            repo.getPopular(popularPage, 24, newVideoAppendCallback(gen));
+            final int nextPage = popularPage + 1;
+            repo.getPopular(nextPage, 24, newVideoAppendCallback(gen, () -> popularPage = nextPage));
         } else if (currentTab == R.id.rail_dynamic) {
             if (!dynamicHasMore || dynamicOffset.isEmpty()) {
                 loadingMore = false;
@@ -1252,8 +1272,8 @@ public final class TabletMainActivity extends AppCompatActivity {
                 }
             });
         } else if (currentTab == R.id.rail_live) {
-            livePage++;
-            repo.getLiveRooms(livePage, 24, newLiveAppendCallback(gen));
+            final int nextPage = livePage + 1;
+            repo.getLiveRooms(nextPage, 24, newLiveAppendCallback(gen, () -> livePage = nextPage));
         } else {
             loadingMore = false;
         }
@@ -1277,6 +1297,7 @@ public final class TabletMainActivity extends AppCompatActivity {
         minePanel.setVisibility(View.GONE);
         swipeRefresh.setVisibility(View.VISIBLE);
         applyGridColumns();
+        ensureMainGridLayoutManager();
         rvVideos.setAdapter(videoAdapter);
         tvHeader.setText("搜索 · " + kw);
         applyTopBarForPage();
@@ -1323,10 +1344,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         };
     }
 
-    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoAppendCallback(int gen) {
+    private BiliRepository.Callback<List<BiliModels.VideoCard>> newVideoAppendCallback(int gen, Runnable onSuccessCommit) {
         return new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
             @Override public void onSuccess(List<BiliModels.VideoCard> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (onSuccessCommit != null) onSuccessCommit.run();
                 loadingMore = false;
                 loadMoreRetries = 0;
                 List<BiliModels.VideoCard> filtered = currentListMode == org.bili.rust.ui.VideoActionSheetHelper.ContextMode.FEED
@@ -1339,10 +1361,11 @@ public final class TabletMainActivity extends AppCompatActivity {
         };
     }
 
-    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveAppendCallback(int gen) {
+    private BiliRepository.Callback<List<BiliModels.LiveRoomCard>> newLiveAppendCallback(int gen, Runnable onSuccessCommit) {
         return new BiliRepository.Callback<List<BiliModels.LiveRoomCard>>() {
             @Override public void onSuccess(List<BiliModels.LiveRoomCard> data) {
                 if (isFinishing() || isDestroyed() || feedRequestGen != gen) return;
+                if (onSuccessCommit != null) onSuccessCommit.run();
                 loadingMore = false;
                 loadMoreRetries = 0;
                 afterAppend(gen, liveAdapter.appendItems(data));

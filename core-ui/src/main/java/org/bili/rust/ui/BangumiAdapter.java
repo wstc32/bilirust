@@ -59,13 +59,16 @@ public final class BangumiAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
 
     @Override public int getItemViewType(int pos) {
-        if (pos == 0) return 0;
+        if (pos <= 0 || pos - 1 >= rows.size()) return 0;
         return rows.get(pos - 1) instanceof String ? 1 : 2;
     }
 
     @Override public int getItemCount() { return rows.size() + 1; }
 
-    public boolean isFullSpan(int pos) { return getItemViewType(pos) != 2; }
+    public boolean isFullSpan(int pos) {
+        if (pos <= 0 || pos - 1 >= rows.size()) return true;
+        return getItemViewType(pos) != 2;
+    }
 
     @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
         Context ctx = parent.getContext();
