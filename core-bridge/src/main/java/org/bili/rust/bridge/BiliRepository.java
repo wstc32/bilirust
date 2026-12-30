@@ -48,6 +48,8 @@ public final class BiliRepository {
     private final SharedPreferences prefs;
     private final Object nativeSessionLock = new Object();
     private final Object sessionPrefsLock = new Object();
+    private volatile String pendingRoamingConfigJson = null;
+    private volatile boolean roamingConfigDirty = false;
     private final AtomicLong sessionEpoch = new AtomicLong(0);
     private final AtomicLong incognitoEpoch = new AtomicLong(0);
 
@@ -122,6 +124,22 @@ public final class BiliRepository {
         return prefs.getString(KEY_ROAMING_CONFIG, "");
     }
 
+    private void flushPendingRoamingConfig() {
+        String toApply;
+        synchronized (nativeSessionLock) {
+            if (!roamingConfigDirty || pendingRoamingConfigJson == null || pendingRoamingConfigJson.isEmpty()) {
+                return;
+            }
+            toApply = pendingRoamingConfigJson;
+            try {
+                BiliNative.nativeSetRoamingConfig(toApply);
+                if (toApply.equals(pendingRoamingConfigJson)) {
+                    roamingConfigDirty = false;
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
     public void setRoamingConfig(String configJson) {
         final String safe = configJson != null ? configJson : "";
         prefs.edit()
@@ -129,11 +147,11 @@ public final class BiliRepository {
                 .putInt(KEY_ROAMING_DEFAULTS_VER, ROAMING_DEFAULTS_VER)
                 .apply();
         if (safe.isEmpty()) return;
-        executor.execute(() -> {
-            try {
-                BiliNative.nativeSetRoamingConfig(safe);
-            } catch (Throwable ignored) {}
-        });
+        synchronized (nativeSessionLock) {
+            pendingRoamingConfigJson = safe;
+            roamingConfigDirty = true;
+        }
+        executor.execute(this::flushPendingRoamingConfig);
     }
 
     public void setSponsorBlockApi(String apiUrl) {
@@ -518,12 +536,18 @@ public final class BiliRepository {
     }
 
     public void getPlayUrl(String bvid, long cid, int qn, Callback<BiliModels.PlayStreamInfo> cb) {
-        runAsync(() -> parsePlayStream((JSONObject) unwrapData(BiliNative.nativeGetPlayUrl(bvid, cid, qn))), cb);
+        runAsync(() -> {
+            flushPendingRoamingConfig();
+            return parsePlayStream((JSONObject) unwrapData(BiliNative.nativeGetPlayUrl(bvid, cid, qn)));
+        }, cb);
     }
 
     public void getPgcPlayUrl(String bvid, long cid, long epId, long seasonId, int qn, Callback<BiliModels.PlayStreamInfo> cb) {
-        runAsync(() -> parsePlayStream((JSONObject) unwrapData(
-                BiliNative.nativeGetPgcPlayUrl(bvid != null ? bvid : "", cid, epId, seasonId, qn))), cb);
+        runAsync(() -> {
+            flushPendingRoamingConfig();
+            return parsePlayStream((JSONObject) unwrapData(
+                    BiliNative.nativeGetPgcPlayUrl(bvid != null ? bvid : "", cid, epId, seasonId, qn)));
+        }, cb);
     }
 
     public void getPlayUrlMp4(String bvid, long cid, int qn, Callback<String> cb) {
@@ -1442,7 +1466,7 @@ public final class BiliRepository {
         return d;
     }
 
-    private static BiliModels.PlayStreamInfo parsePlayStream(JSONObject o) throws Exception {
+    static BiliModels.PlayStreamInfo parsePlayStream(JSONObject o) throws Exception {
         BiliModels.PlayStreamInfo info = new BiliModels.PlayStreamInfo();
         info.quality = o.optInt("quality", 80);
         info.durlFallback = o.optString("durl_fallback", "");
@@ -1453,6 +1477,10 @@ public final class BiliRepository {
         info.isPortrait = o.optBoolean("is_portrait",
                 info.width > 0 && info.height > info.width);
         info.isPreview = o.optBoolean("is_preview", false);
+        info.requestedQn = o.optInt("requested_qn", 0);
+        info.sourceEndpoint = o.optString("source_endpoint", "");
+        info.tryLookUsed = o.optBoolean("try_look_used", false);
+        info.fallbackReason = o.optString("fallback_reason", "");
 
         JSONArray qArr = o.optJSONArray("accept_qualities");
         if (qArr != null) {

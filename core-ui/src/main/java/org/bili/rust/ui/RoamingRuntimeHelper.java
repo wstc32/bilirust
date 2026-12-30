@@ -66,6 +66,25 @@ public final class RoamingRuntimeHelper {
         return useFull ? prefs.getFullScreenQualityCell() : prefs.getHalfScreenQualityCell();
     }
 
+    public static void persistUserSelectedVodQn(Context ctx, UiPrefs prefs,
+                                                boolean isFullscreen, int qn) {
+        if (prefs == null || qn <= 0) return;
+        boolean wifi = isWifiConnected(ctx);
+        if (wifi) {
+            if (QualitySelectionLogic.shouldPersistToWifiFull(true, isFullscreen)) {
+                prefs.setDefaultWifiQn(qn);
+            } else {
+                prefs.setHalfScreenQualityWifi(qn);
+            }
+        } else {
+            if (isFullscreen) {
+                prefs.setFullScreenQualityCell(qn);
+            } else {
+                prefs.setHalfScreenQualityCell(qn);
+            }
+        }
+    }
+
     public static float resolveInitialSpeed(UiPrefs prefs) {
         if (prefs.isRememberPlaybackSpeedEnabled()) {
             return prefs.getSavedSpeed();

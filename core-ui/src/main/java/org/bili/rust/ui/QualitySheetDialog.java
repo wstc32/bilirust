@@ -31,6 +31,53 @@ public final class QualitySheetDialog {
         void onAudioSelected(int audioId, String desc);
     }
 
+    public static final class Handle {
+        private final Dialog dialog;
+        private final int[] selQn;
+        private final java.util.List<TextView> qnRows;
+        private final java.util.List<Integer> qnIds;
+        private final java.util.List<BiliModels.QualityOption> qnOpts;
+        private final java.util.List<String> qnLabels;
+        private final Runnable updateStates;
+        private BiliModels.PlayStreamInfo currentStream;
+
+        Handle(Dialog dialog, int[] selQn,
+               java.util.List<TextView> qnRows,
+               java.util.List<Integer> qnIds,
+               java.util.List<BiliModels.QualityOption> qnOpts,
+               java.util.List<String> qnLabels,
+               BiliModels.PlayStreamInfo initialStream,
+               Runnable updateStates) {
+            this.dialog = dialog;
+            this.selQn = selQn;
+            this.qnRows = qnRows;
+            this.qnIds = qnIds;
+            this.qnOpts = qnOpts;
+            this.qnLabels = qnLabels;
+            this.currentStream = initialStream;
+            this.updateStates = updateStates;
+        }
+
+        public boolean isShowing() {
+            return dialog != null && dialog.isShowing();
+        }
+
+        public void syncState(int actualQn, BiliModels.PlayStreamInfo updatedStream) {
+            if (!isShowing()) return;
+            if (updatedStream != null) {
+                this.currentStream = updatedStream;
+            }
+            this.selQn[0] = actualQn;
+            for (int i = 0; i < qnLabels.size(); i++) {
+                BiliModels.QualityOption opt = i < qnOpts.size() ? qnOpts.get(i) : null;
+                if (opt != null) {
+                    qnLabels.set(i, QualitySelectionLogic.formatMenuOptionLabel(opt, this.currentStream));
+                }
+            }
+            updateStates.run();
+        }
+    }
+
     private QualitySheetDialog() {}
 
     public static void show(
@@ -39,10 +86,20 @@ public final class QualitySheetDialog {
             int currentQn,
             int currentAudioId,
             OnSelectListener listener) {
-        show(ctx, stream, currentQn, currentAudioId, null, listener);
+        showWithHandle(ctx, stream, currentQn, currentAudioId, null, listener);
     }
 
     public static void show(
+            Context ctx,
+            BiliModels.PlayStreamInfo stream,
+            int currentQn,
+            int currentAudioId,
+            String hardwareBadge,
+            OnSelectListener listener) {
+        showWithHandle(ctx, stream, currentQn, currentAudioId, hardwareBadge, listener);
+    }
+
+    public static Handle showWithHandle(
             Context ctx,
             BiliModels.PlayStreamInfo stream,
             int currentQn,
@@ -124,6 +181,7 @@ public final class QualitySheetDialog {
         final int[] selAudio = {currentAudioId};
         final java.util.List<android.widget.TextView> qnRows = new java.util.ArrayList<>();
         final java.util.List<Integer> qnIds = new java.util.ArrayList<>();
+        final java.util.List<BiliModels.QualityOption> qnOpts = new java.util.ArrayList<>();
         final java.util.List<String> qnLabels = new java.util.ArrayList<>();
         final java.util.List<android.widget.TextView> audioRows = new java.util.ArrayList<>();
         final java.util.List<Integer> audioIds = new java.util.ArrayList<>();
@@ -144,30 +202,36 @@ public final class QualitySheetDialog {
         addSectionHeader(list, ctx, "清晰度", d);
         if (stream != null && !stream.acceptQualities.isEmpty()) {
             for (BiliModels.QualityOption opt : stream.acceptQualities) {
-                String label = (opt.desc != null && !opt.desc.isEmpty()) ? opt.desc : defaultQnDesc(opt.qn);
+                String baseDesc = (opt.desc != null && !opt.desc.isEmpty()) ? opt.desc : defaultQnDesc(opt.qn);
+                String label = QualitySelectionLogic.formatMenuOptionLabel(opt, stream);
                 boolean active = (opt.qn == selQn[0]) || (stream.quality == opt.qn && selQn[0] <= 0);
                 TextView row = addOptionRow(ctx, list, label, active, accent, d, () -> {
                     if (selQn[0] == opt.qn) return;
                     selQn[0] = opt.qn;
                     updateStates.run();
-                    if (listener != null) listener.onQualitySelected(opt.qn, label);
+                    if (listener != null) listener.onQualitySelected(opt.qn, baseDesc);
                 });
                 qnRows.add(row);
                 qnIds.add(opt.qn);
+                qnOpts.add(opt);
                 qnLabels.add(label);
             }
         } else {
             int[] fallbackQns = {126, 125, 120, 116, 112, 80, 64, 32};
             for (int q : fallbackQns) {
-                String label = defaultQnDesc(q);
+                BiliModels.QualityOption opt = new BiliModels.QualityOption();
+                opt.qn = q;
+                opt.desc = defaultQnDesc(q);
+                String label = QualitySelectionLogic.formatMenuOptionLabel(opt, stream);
                 TextView row = addOptionRow(ctx, list, label, q == selQn[0], accent, d, () -> {
                     if (selQn[0] == q) return;
                     selQn[0] = q;
                     updateStates.run();
-                    if (listener != null) listener.onQualitySelected(q, label);
+                    if (listener != null) listener.onQualitySelected(q, opt.desc);
                 });
                 qnRows.add(row);
                 qnIds.add(q);
+                qnOpts.add(opt);
                 qnLabels.add(label);
             }
         }
@@ -213,6 +277,7 @@ public final class QualitySheetDialog {
                 }
             }
         });
+        return new Handle(dialog, selQn, qnRows, qnIds, qnOpts, qnLabels, stream, updateStates);
     }
 
     private static void addSectionHeader(LinearLayout parent, Context ctx, String text, float d) {

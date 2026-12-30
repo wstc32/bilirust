@@ -162,4 +162,35 @@ public final class BiliRepositoryParseTest {
         assertEquals(2000L, cues.get(0).toMs);
         assertEquals("你好世界", cues.get(0).content);
     }
+
+    @Test
+    public void parsePlayStream_parsesDiagnosticFieldsAndDefaults() throws Exception {
+        String raw = "{"
+                + "\"quality\":80,"
+                + "\"requested_qn\":120,"
+                + "\"source_endpoint\":\"ugc_non_wbi\","
+                + "\"try_look_used\":true,"
+                + "\"fallback_reason\":\"server_no_track\","
+                + "\"accept_qualities\":[{\"qn\":120,\"desc\":\"4K 超清\"},{\"qn\":80,\"desc\":\"1080P 高清\"}],"
+                + "\"dash_videos\":[{\"id\":80,\"base_url\":\"https://cdn/80.m4s\",\"width\":1920,\"height\":1080,\"codecs\":\"avc1.640028\"}],"
+                + "\"dash_audios\":[]"
+                + "}";
+        BiliModels.PlayStreamInfo info = BiliRepository.parsePlayStream(new org.json.JSONObject(raw));
+        assertEquals(80, info.quality);
+        assertEquals(120, info.requestedQn);
+        assertEquals("ugc_non_wbi", info.sourceEndpoint);
+        assertTrue(info.tryLookUsed);
+        assertEquals("server_no_track", info.fallbackReason);
+        assertEquals(2, info.acceptQualities.size());
+        assertEquals(1, info.dashVideos.size());
+
+        // Legacy payload without diagnostic fields defaults cleanly
+        String legacy = "{\"quality\":80,\"accept_qualities\":[],\"dash_videos\":[],\"dash_audios\":[]}";
+        BiliModels.PlayStreamInfo legacyInfo = BiliRepository.parsePlayStream(new org.json.JSONObject(legacy));
+        assertEquals(80, legacyInfo.quality);
+        assertEquals(0, legacyInfo.requestedQn);
+        assertEquals("", legacyInfo.sourceEndpoint);
+        assertEquals(false, legacyInfo.tryLookUsed);
+        assertEquals("", legacyInfo.fallbackReason);
+    }
 }

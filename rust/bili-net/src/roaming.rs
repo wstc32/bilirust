@@ -992,6 +992,10 @@ mod tests {
             height: 0,
             is_portrait: false,
             is_preview: false,
+            requested_qn: 80,
+            source_endpoint: String::new(),
+            try_look_used: false,
+            fallback_reason: String::new(),
         }
     }
 

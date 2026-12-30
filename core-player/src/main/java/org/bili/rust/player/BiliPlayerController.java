@@ -49,6 +49,10 @@ public final class BiliPlayerController {
         default void onPlaybackEnded() {}
     }
 
+    public interface QualityFallbackListener {
+        void onQualityFallback(int requestedQn, int actualQn, String reason);
+    }
+
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
 
     private final Context appContext;
@@ -89,6 +93,8 @@ public final class BiliPlayerController {
     private boolean forceAvcFallback = false;
     private volatile boolean released = false;
     private BiliModels.PlayStreamInfo lastStream;
+    private BiliModels.DashTrack activeVideoTrack;
+    private QualityFallbackListener qualityFallbackListener;
     private int lastPreferredAudioId = 0;
     private int dashBackupIndex = 0;
     private boolean triedDurlFallback = false;
@@ -351,6 +357,14 @@ public final class BiliPlayerController {
         this.listener = listener;
     }
 
+    public void setQualityFallbackListener(QualityFallbackListener listener) {
+        this.qualityFallbackListener = listener;
+    }
+
+    public BiliModels.DashTrack getActiveVideoTrack() {
+        return activeVideoTrack;
+    }
+
     public void setSponsorBlockEnabled(boolean enabled) {
         this.sponsorBlockEnabled = enabled;
     }
@@ -425,6 +439,7 @@ public final class BiliPlayerController {
         boolean isHdr10OrDv = false;
         BiliModels.DashTrack chosenVideo = null;
         BiliModels.DashTrack chosenAudio = null;
+        int requestedQnBeforeSelect = stream.requestedQn > 0 ? stream.requestedQn : stream.quality;
         if (!stream.dashVideos.isEmpty()) {
             BiliModels.DashTrack bestVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
                     stream.dashVideos, stream.quality, forceAvcFallback);
@@ -451,6 +466,15 @@ public final class BiliPlayerController {
             triedDurlFallback = true;
             source = new ProgressiveMediaSource.Factory(dsFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
+        }
+
+        this.activeVideoTrack = chosenVideo;
+        String diagReason = forceAvcFallback && chosenVideo != null && chosenVideo.id < requestedQnBeforeSelect
+                ? "decoder_avc_fallback" : "";
+        QualityDiagnostics.logStreamSelection(stream, chosenVideo, forceAvcFallback, diagReason);
+        if (forceAvcFallback && chosenVideo != null && chosenVideo.id < requestedQnBeforeSelect
+                && qualityFallbackListener != null) {
+            qualityFallbackListener.onQualityFallback(requestedQnBeforeSelect, chosenVideo.id, "decoder_avc_fallback");
         }
 
         // Quality filter tiers for SDR: CAS sharpening (restored in 6de0ae4)

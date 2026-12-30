@@ -86,6 +86,7 @@ public final class SettingsCenterDialog {
                                 if (qns[i] == cur) { next = qns[(i + 1) % qns.length]; break; }
                             }
                             prefs.setDefaultWifiQn(next);
+                            prefs.setHalfScreenQualityWifi(next);
                             repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                             tv.setText(qnLabel(next));
                         });

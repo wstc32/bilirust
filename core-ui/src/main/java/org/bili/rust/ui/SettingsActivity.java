@@ -492,6 +492,7 @@ public final class SettingsActivity extends AppCompatActivity {
                     .setTitle("默认 Wi-Fi 画质")
                     .setSingleChoiceItems(labels, checked, (di, which) -> {
                         prefs.setDefaultWifiQn(qns[which]);
+                        prefs.setHalfScreenQualityWifi(qns[which]);
                         repo.setRoamingConfig(prefs.buildRoamingConfigJson());
                         di.dismiss();
                         renderSubPage(host, SubPage.PLAYBACK);

@@ -58,6 +58,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private String currentOwnerName = "";
     private int currentQn = 80;
     private int liveQn = 10000;
+    private int pendingUserRequestedQn = 0;
     private int currentAudioId = 0;
     private boolean isLiked = false;
     private String autoLikedBvid = "";
@@ -309,6 +310,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         entryStartElapsed = android.os.SystemClock.elapsedRealtime();
         repo = BiliRepository.get(this);
         prefs = UiPrefs.get(this);
+        repo.setRoamingConfig(prefs.buildRoamingConfigJson());
         kickoffEarlyPrefetch(getIntent());
         super.onCreate(savedInstanceState);
         org.bili.rust.ui.MotionHelper.applyTvActivityTransitions(this);
@@ -432,6 +434,17 @@ public final class TvPlayerActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed() || liveRoomId > 0 || currentCid <= 0) return;
             fetchPlayUrl(currentCid, controller.getCurrentPosition());
         });
+        controller.setQualityFallbackListener((requestedQn, actualQn, reason) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || liveRoomId > 0) return;
+            currentQn = actualQn;
+            if (lastStream != null) lastStream.quality = actualQn;
+            if (btnTvQuality != null) btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(actualQn));
+            String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                    requestedQn, actualQn, lastStream, true);
+            if (notice != null) {
+                org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, notice, Toast.LENGTH_LONG).show();
+            }
+        }));
         controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
         controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
         controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
@@ -803,11 +816,31 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     private void applyPlayStream(BiliModels.PlayStreamInfo stream, long seekMs) {
         lastStream = stream;
-        if (stream.quality > 0) {
-            currentQn = stream.quality;
-            btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(stream.quality));
-        }
+        int requestedForResolve = pendingUserRequestedQn > 0 ? pendingUserRequestedQn : currentQn;
+        int preSelectQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(stream, requestedForResolve, 0);
+        stream.quality = preSelectQn;
         controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+        BiliModels.DashTrack active = controller.getActiveVideoTrack();
+        int activeId = active != null ? active.id : 0;
+        int effectiveQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(stream, requestedForResolve, activeId);
+        if (effectiveQn > 0) {
+            currentQn = effectiveQn;
+            stream.quality = effectiveQn;
+            if (btnTvQuality != null) btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(effectiveQn));
+        }
+        if (pendingUserRequestedQn > 0) {
+            int req = pendingUserRequestedQn;
+            pendingUserRequestedQn = 0;
+            String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                    req, effectiveQn, stream, false);
+            if (notice != null) {
+                org.bili.rust.ui.M3Feedback.snackbar(this, notice, Toast.LENGTH_LONG).show();
+            } else {
+                org.bili.rust.ui.RoamingRuntimeHelper.persistUserSelectedVodQn(this, prefs, true, effectiveQn);
+                org.bili.rust.ui.M3Feedback.snackbar(this,
+                        "已切换画质: " + QualitySheetDialog.defaultQnDesc(effectiveQn), Toast.LENGTH_SHORT).show();
+            }
+        }
         controller.setSpeed(currentSpeed);
     }
 
@@ -1124,8 +1157,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         int qChecked = -1;
         for (int i = 0; i < qualities.size(); i++) {
             BiliModels.QualityOption q = qualities.get(i);
-            qLabels[i] = q.desc != null && !q.desc.isEmpty()
-                    ? q.desc : QualitySheetDialog.defaultQnDesc(q.qn);
+            qLabels[i] = org.bili.rust.ui.QualitySelectionLogic.formatMenuOptionLabel(q, lastStream);
             if (q.qn == currentQn) qChecked = i;
         }
         String[] aLabels = new String[audios.size()];
@@ -1180,22 +1212,33 @@ public final class TvPlayerActivity extends AppCompatActivity {
     /** Switch VOD quality (shared by the OSD sheet and the phone remote). */
     private void switchVodQn(int qn, String desc) {
         if (qn <= 0) return;
-        currentQn = qn;
-        prefs.setDefaultWifiQn(qn);
-        if (btnTvQuality != null) btnTvQuality.setText(desc);
-        if (lastStream != null && lastStream.dashVideos != null) {
-            for (BiliModels.DashTrack t : lastStream.dashVideos) {
-                if (t.id == qn) {
-                    lastStream.quality = qn;
-                    controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
-                    controller.setSpeed(currentSpeed);
-                    org.bili.rust.ui.M3Feedback.snackbar(this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
-                    return;
-                }
+        String cleanDesc = QualitySheetDialog.defaultQnDesc(qn);
+        if (lastStream != null && org.bili.rust.ui.QualitySelectionLogic.hasDashTrack(lastStream, qn)) {
+            lastStream.quality = qn;
+            controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
+            controller.setSpeed(currentSpeed);
+            BiliModels.DashTrack active = controller.getActiveVideoTrack();
+            int activeId = active != null ? active.id : 0;
+            int actualQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(lastStream, qn, activeId);
+            currentQn = actualQn;
+            lastStream.quality = actualQn;
+            if (btnTvQuality != null) btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(actualQn));
+            String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                    qn, actualQn, lastStream, actualQn < qn);
+            if (notice != null) {
+                org.bili.rust.ui.M3Feedback.snackbar(this, notice, Toast.LENGTH_LONG).show();
+            } else {
+                org.bili.rust.ui.RoamingRuntimeHelper.persistUserSelectedVodQn(this, prefs, true, actualQn);
+                org.bili.rust.ui.M3Feedback.snackbar(this,
+                        "已切换画质: " + QualitySheetDialog.defaultQnDesc(actualQn), Toast.LENGTH_SHORT).show();
             }
+            return;
         }
+        pendingUserRequestedQn = qn;
+        currentQn = qn;
+        if (btnTvQuality != null) btnTvQuality.setText(cleanDesc);
         if (currentCid > 0) fetchPlayUrl(currentCid, controller.getCurrentPosition());
-        org.bili.rust.ui.M3Feedback.snackbar(this, "切换画质: " + desc, Toast.LENGTH_SHORT).show();
+        org.bili.rust.ui.M3Feedback.snackbar(this, "正在请求 " + cleanDesc + "…", Toast.LENGTH_SHORT).show();
     }
 
     private int currentVolumePercent() {

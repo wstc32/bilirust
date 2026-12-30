@@ -100,6 +100,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private long currentAid = 0;
     private long currentCid = 0;
     private int currentQn = 80;
+    private int pendingUserRequestedQn = 0;
+    private QualitySheetDialog.Handle activeQualitySheetHandle;
     private int currentLiveQn = 10000;
     private String currentLiveUname = "";
     private BiliModels.LiveStreamInfo lastLiveStream;
@@ -376,6 +378,20 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed() || liveRoomId > 0 || currentCid <= 0) return;
             fetchPlayUrl(currentCid, controller.getCurrentPosition());
         });
+        controller.setQualityFallbackListener((requestedQn, actualQn, reason) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || liveRoomId > 0) return;
+            currentQn = actualQn;
+            if (lastStream != null) lastStream.quality = actualQn;
+            btnQuality.setText(QualitySheetDialog.defaultQnDesc(actualQn));
+            if (activeQualitySheetHandle != null && activeQualitySheetHandle.isShowing()) {
+                activeQualitySheetHandle.syncState(actualQn, lastStream);
+            }
+            String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                    requestedQn, actualQn, lastStream, true);
+            if (notice != null) {
+                org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, notice, Toast.LENGTH_LONG).show();
+            }
+        }));
         controller.setSponsorBlockEnabled(prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled());
         controller.setReleaseAudioFocusOnPause(prefs.isReleaseAudioFocusEnabled());
         controller.setPreferLosslessAudio(prefs.isPreferLosslessEnabled());
@@ -966,19 +982,40 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 return;
             }
             String hwBadge = org.bili.rust.player.HdrDolbyEngine.probe(this).buildBadgeSummary();
-            QualitySheetDialog.show(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
+            activeQualitySheetHandle = QualitySheetDialog.showWithHandle(this, lastStream, currentQn, currentAudioId, hwBadge, new QualitySheetDialog.OnSelectListener() {
                 @Override
                 public void onQualitySelected(int qn, String desc) {
-                    currentQn = qn;
-                    btnQuality.setText(desc);
-                    if (lastStream != null && hasDashTrack(lastStream, qn)) {
+                    if (lastStream != null && org.bili.rust.ui.QualitySelectionLogic.hasDashTrack(lastStream, qn)) {
                         lastStream.quality = qn;
                         controller.playStreamWithAudio(lastStream, controller.getCurrentPosition(), currentAudioId);
                         if (Math.abs(currentSpeed - 1.0f) > 0.01f) controller.setSpeed(currentSpeed);
+                        BiliModels.DashTrack active = controller.getActiveVideoTrack();
+                        int activeId = active != null ? active.id : 0;
+                        int actualQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(lastStream, qn, activeId);
+                        currentQn = actualQn;
+                        lastStream.quality = actualQn;
+                        btnQuality.setText(QualitySheetDialog.defaultQnDesc(actualQn));
+                        if (activeQualitySheetHandle != null && activeQualitySheetHandle.isShowing()) {
+                            activeQualitySheetHandle.syncState(actualQn, lastStream);
+                        }
+                        String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                                qn, actualQn, lastStream, actualQn < qn);
+                        if (notice != null) {
+                            org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, notice, Toast.LENGTH_LONG).show();
+                        } else {
+                            org.bili.rust.ui.RoamingRuntimeHelper.persistUserSelectedVodQn(
+                                    TabletPlayerActivity.this, prefs, isTabletFullscreen, actualQn);
+                            org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                    "已切换画质: " + QualitySheetDialog.defaultQnDesc(actualQn), Toast.LENGTH_SHORT).show();
+                        }
                     } else if (currentCid > 0) {
+                        pendingUserRequestedQn = qn;
+                        currentQn = qn;
+                        btnQuality.setText(desc);
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                "正在请求 " + desc + "…", Toast.LENGTH_SHORT).show();
                         fetchPlayUrl(currentCid, controller.getCurrentPosition());
                     }
-                    org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
                 }
                 @Override
                 public void onAudioSelected(int audioId, String desc) {
@@ -2331,15 +2368,38 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
                 if (isFinishing() || isDestroyed()) return;
                 lastStream = stream;
-                int effectiveQn = hasDashTrack(stream, currentQn) ? currentQn : (stream.quality > 0 ? stream.quality : currentQn);
+                int requestedForResolve = pendingUserRequestedQn > 0 ? pendingUserRequestedQn : currentQn;
+                int preSelectQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(stream, requestedForResolve, 0);
+                stream.quality = preSelectQn;
+                controller.playStreamWithAudio(stream, seekMs, currentAudioId);
+                BiliModels.DashTrack active = controller.getActiveVideoTrack();
+                int activeId = active != null ? active.id : 0;
+                int effectiveQn = org.bili.rust.ui.QualitySelectionLogic.resolveEffectiveQn(stream, requestedForResolve, activeId);
                 currentQn = effectiveQn;
                 stream.quality = effectiveQn;
                 String desc = QualitySheetDialog.defaultQnDesc(effectiveQn);
                 btnQuality.setText(desc);
-                controller.playStreamWithAudio(stream, seekMs, currentAudioId);
-                String spec = controller.getActiveMediaBadge();
-                if (!spec.isEmpty()) {
-                    org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, "已激活：" + spec, Toast.LENGTH_SHORT).show();
+                if (activeQualitySheetHandle != null && activeQualitySheetHandle.isShowing()) {
+                    activeQualitySheetHandle.syncState(effectiveQn, stream);
+                }
+                if (pendingUserRequestedQn > 0) {
+                    int req = pendingUserRequestedQn;
+                    pendingUserRequestedQn = 0;
+                    String notice = org.bili.rust.ui.QualitySelectionLogic.buildFallbackNotice(
+                            req, effectiveQn, stream, false);
+                    if (notice != null) {
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, notice, Toast.LENGTH_LONG).show();
+                    } else {
+                        org.bili.rust.ui.RoamingRuntimeHelper.persistUserSelectedVodQn(
+                                TabletPlayerActivity.this, prefs, isTabletFullscreen, effectiveQn);
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this,
+                                "已切换画质: " + desc, Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    String spec = controller.getActiveMediaBadge();
+                    if (!spec.isEmpty()) {
+                        org.bili.rust.ui.M3Feedback.snackbar(TabletPlayerActivity.this, "已激活：" + spec, Toast.LENGTH_SHORT).show();
+                    }
                 }
                 if (Math.abs(currentSpeed - 1.0f) > 0.01f) {
                     controller.setSpeed(currentSpeed);

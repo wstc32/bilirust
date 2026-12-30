@@ -290,6 +290,14 @@ pub struct PlayStreamInfo {
     pub is_portrait: bool,
     #[serde(default)]
     pub is_preview: bool,
+    #[serde(default)]
+    pub requested_qn: i32,
+    #[serde(default)]
+    pub source_endpoint: String,
+    #[serde(default)]
+    pub try_look_used: bool,
+    #[serde(default)]
+    pub fallback_reason: String,
 }
 
 /// One rich-text segment: plain text or an inline emote image.
@@ -2014,9 +2022,11 @@ impl BiliClient {
                 attempts.push(fallback_qn);
             }
         }
+        let mut used_attempt_qn = requested;
         for attempt_qn in &attempts {
             match self.get_play_url_once(bvid, cid, *attempt_qn).await {
                 Ok(info) if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() => {
+                    used_attempt_qn = *attempt_qn;
                     best = Some(info);
                     break;
                 }
@@ -2038,11 +2048,15 @@ impl BiliClient {
             .map(|b| max_dash_qn(b) < requested)
             .unwrap_or(true);
         if roaming.enabled && roaming.prefer_tv_playurl && need_upgrade && cid > 0 {
-            if let Ok(tv_info) = self
+            if let Ok(mut tv_info) = self
                 .fetch_tv_signed_playurl("https://api.bilibili.com/x/tv/playurl", bvid, cid, 0, requested, None)
                 .await
             {
                 if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
+                    tv_info.source_endpoint = "ugc_tv".to_string();
+                    tv_info.requested_qn = requested;
+                    tv_info.try_look_used = false;
+                    used_attempt_qn = requested;
                     best = Some(match best {
                         Some(cur) => pick_better_stream(cur, tv_info),
                         None => tv_info,
@@ -2051,6 +2065,14 @@ impl BiliClient {
             }
         }
         if let Some(mut info) = best {
+            info.requested_qn = requested;
+            info.quality = resolve_effective_stream_quality(requested, info.quality, &info.dash_videos);
+            info.fallback_reason = compute_fallback_reason(
+                requested,
+                used_attempt_qn,
+                &info.dash_videos,
+                false,
+            );
             roaming::apply_vod_stream_policy(&mut info, &roaming, false);
             return Ok(info);
         }
@@ -2071,6 +2093,10 @@ impl BiliClient {
                     height: 0,
                     is_portrait: false,
                     is_preview: false,
+                    requested_qn: requested,
+                    source_endpoint: "mp4_fallback".to_string(),
+                    try_look_used: false,
+                    fallback_reason: "mp4_fallback".to_string(),
                 });
             }
         }
@@ -2121,7 +2147,9 @@ impl BiliClient {
                     let vi = r.get("video_info").unwrap_or(r);
                     let v1_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
                         || vi["is_preview"].as_i64().unwrap_or(0) == 1;
-                    let info = parse_play_stream_from_value(&json, requested);
+                    let mut info = parse_play_stream_from_value(&json, requested);
+                    info.source_endpoint = "pgc_v1".to_string();
+                    info.try_look_used = try_look == 1;
                     if has_playable_stream(&info) {
                         is_preview = v1_preview;
                         best = Some(info);
@@ -2147,7 +2175,9 @@ impl BiliClient {
                     let vi = r.get("video_info").unwrap_or(r);
                     let v2_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
                         || vi["is_preview"].as_i64().unwrap_or(0) == 1;
-                    let info = parse_play_stream_from_value(&json, requested);
+                    let mut info = parse_play_stream_from_value(&json, requested);
+                    info.source_endpoint = "pgc_v2".to_string();
+                    info.try_look_used = try_look == 1;
                     if has_playable_stream(&info) {
                         match best.take() {
                             None => {
@@ -2198,7 +2228,9 @@ impl BiliClient {
                         .fetch_roaming_web_playurl_anon(&base, cid, ep_id, requested, area)
                         .await
                     {
-                        Ok((info, anon_preview)) => {
+                        Ok((mut info, anon_preview)) => {
+                            info.source_endpoint = format!("pgc_roaming_{}", area);
+                            info.try_look_used = true;
                             credential_may_help = true;
                             if !anon_preview {
                                 best = Some(match best {
@@ -2223,11 +2255,13 @@ impl BiliClient {
                     // Step B: Credentialed API endpoint only when logged in and not incognito.
                     if has_access_key && credential_may_help {
                         let endpoint = format!("{}/pgc/player/api/playurl", base);
-                        if let Ok(info) = self
+                        if let Ok(mut info) = self
                             .fetch_tv_signed_playurl(&endpoint, bvid, cid, ep_id, requested, Some(area))
                             .await
                         {
                             if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
+                                info.source_endpoint = format!("pgc_roaming_{}", area);
+                                info.try_look_used = false;
                                 best = Some(match best {
                                     Some(cur) if !is_preview => pick_better_stream(cur, info),
                                     _ => info,
@@ -2245,7 +2279,7 @@ impl BiliClient {
             if roaming.prefer_tv_playurl
                 && (best.is_none() || is_preview || max_dash_qn(best.as_ref().unwrap()) < requested)
             {
-                if let Ok(tv_info) = self
+                if let Ok(mut tv_info) = self
                     .fetch_tv_signed_playurl(
                         "https://api.bilibili.com/pgc/player/api/playurl",
                         bvid,
@@ -2257,6 +2291,8 @@ impl BiliClient {
                     .await
                 {
                     if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
+                        tv_info.source_endpoint = "pgc_tv".to_string();
+                        tv_info.try_look_used = false;
                         best = Some(match best {
                             Some(cur) if !is_preview => pick_better_stream(cur, tv_info),
                             _ => tv_info,
@@ -2267,6 +2303,14 @@ impl BiliClient {
         }
 
         if let Some(mut info) = best {
+            info.requested_qn = requested;
+            info.quality = resolve_effective_stream_quality(requested, info.quality, &info.dash_videos);
+            info.fallback_reason = compute_fallback_reason(
+                requested,
+                requested,
+                &info.dash_videos,
+                false,
+            );
             roaming::apply_vod_stream_policy(&mut info, &roaming, true);
             return Ok(info);
         }
@@ -2406,7 +2450,7 @@ impl BiliClient {
         trial_enabled: bool,
         disable_try_watch: bool,
     ) -> Result<PlayStreamInfo, NetError> {
-        let json = match endpoint {
+        let (json, endpoint_tag, try_look_used) = match endpoint {
             PlayUrlEndpoint::NonWbi => {
                 let params = build_non_wbi_playurl_params(
                     bvid,
@@ -2416,17 +2460,27 @@ impl BiliClient {
                     trial_enabled,
                     disable_try_watch,
                 );
-                self.get_plain_json_authed("https://api.bilibili.com/x/player/playurl", params)
-                    .await?
+                let used = params.get("try_look").map(|v| v == "1").unwrap_or(false);
+                let val = self
+                    .get_plain_json_authed("https://api.bilibili.com/x/player/playurl", params)
+                    .await?;
+                (val, "ugc_non_wbi", used)
             }
             PlayUrlEndpoint::Wbi => {
                 let params =
                     build_wbi_playurl_params(bvid, cid, qn, trial_enabled, disable_try_watch);
-                self.get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
-                    .await?
+                let used = params.get("try_look").map(|v| v == "1").unwrap_or(false);
+                let val = self
+                    .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
+                    .await?;
+                (val, "ugc_wbi", used)
             }
         };
-        Ok(parse_play_stream_from_value(&json, qn))
+        let mut info = parse_play_stream_from_value(&json, qn);
+        info.requested_qn = qn;
+        info.source_endpoint = endpoint_tag.to_string();
+        info.try_look_used = try_look_used;
+        Ok(info)
     }
 
     async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
@@ -5476,21 +5530,72 @@ fn max_dash_qn(info: &PlayStreamInfo) -> i32 {
         .unwrap_or(info.quality)
 }
 
+fn resolve_effective_stream_quality(
+    requested_qn: i32,
+    raw_quality: i32,
+    dash_videos: &[DashMediaTrack],
+) -> i32 {
+    if dash_videos.is_empty() {
+        return raw_quality;
+    }
+    if dash_videos.iter().any(|t| t.id == requested_qn) {
+        return requested_qn;
+    }
+    if let Some(best_le) = dash_videos
+        .iter()
+        .map(|t| t.id)
+        .filter(|&id| id > 0 && id <= requested_qn)
+        .max()
+    {
+        return best_le;
+    }
+    dash_videos
+        .iter()
+        .map(|t| t.id)
+        .filter(|&id| id > 0)
+        .max()
+        .unwrap_or(raw_quality)
+}
+
+fn compute_fallback_reason(
+    requested_qn: i32,
+    attempt_qn: i32,
+    dash_videos: &[DashMediaTrack],
+    used_mp4_fallback: bool,
+) -> String {
+    if used_mp4_fallback {
+        return "mp4_fallback".to_string();
+    }
+    if attempt_qn < requested_qn {
+        return "step_down_retry".to_string();
+    }
+    if !dash_videos.is_empty() && !dash_videos.iter().any(|t| t.id == requested_qn) {
+        return "server_no_track".to_string();
+    }
+    String::new()
+}
+
 fn pick_better_stream(a: PlayStreamInfo, b: PlayStreamInfo) -> PlayStreamInfo {
     let qa = max_dash_qn(&a);
     let qb = max_dash_qn(&b);
-    if qb > qa {
-        return b;
+    let pick_b = if qb > qa {
+        true
+    } else if qb < qa {
+        false
+    } else {
+        let pa = (a.width as i64) * (a.height as i64);
+        let pb = (b.width as i64) * (b.height as i64);
+        if pb > pa {
+            true
+        } else {
+            a.dash_videos.is_empty() && !b.dash_videos.is_empty()
+        }
+    };
+    let (mut winner, loser) = if pick_b { (b, a) } else { (a, b) };
+    if winner.accept_qualities.is_empty() && !loser.accept_qualities.is_empty() {
+        winner.accept_qualities = loser.accept_qualities;
     }
-    if qb < qa {
-        return a;
-    }
-    let pa = (a.width as i64) * (a.height as i64);
-    let pb = (b.width as i64) * (b.height as i64);
-    if pb > pa {
-        return b;
-    }
-    if !a.dash_videos.is_empty() { a } else { b }
+    winner
 }
 
 fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
@@ -5557,7 +5662,8 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
         .unwrap_or("")
         .to_string();
 
-    let quality = d["quality"].as_i64().unwrap_or(qn as i64) as i32;
+    let raw_quality = d["quality"].as_i64().unwrap_or(qn as i64) as i32;
+    let quality = resolve_effective_stream_quality(qn, raw_quality, &dash_videos);
     let (mut width, mut height, rotate) = parse_dimension(d);
     if width <= 0 || height <= 0 {
         let (tw, th) = stream_dimension(&dash_videos, quality);
@@ -5578,6 +5684,10 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
         height,
         is_portrait: is_portrait_dimension(width, height, rotate),
         is_preview,
+        requested_qn: qn,
+        source_endpoint: String::new(),
+        try_look_used: false,
+        fallback_reason: String::new(),
     }
 }
 
@@ -8431,6 +8541,10 @@ mod tests {
             height,
             is_portrait: false,
             is_preview: false,
+            requested_qn: qn,
+            source_endpoint: String::new(),
+            try_look_used: false,
+            fallback_reason: String::new(),
         }
     }
 
@@ -8447,7 +8561,75 @@ mod tests {
             height: 0,
             is_portrait: false,
             is_preview: false,
+            requested_qn: 32,
+            source_endpoint: String::new(),
+            try_look_used: false,
+            fallback_reason: String::new(),
         }
+    }
+
+    #[test]
+    fn resolve_effective_stream_quality_matches_delivered_tracks() {
+        let mk = |id: i32| DashMediaTrack {
+            id,
+            base_url: format!("https://cdn/{id}.m4s"),
+            backup_urls: Vec::new(),
+            codecs: "hev1".into(),
+            bandwidth: 0,
+            width: 0,
+            height: 0,
+            frame_rate: "30".into(),
+            mime_type: "video/mp4".into(),
+        };
+        // Server reported raw_quality=80 even though dash delivered 120
+        assert_eq!(resolve_effective_stream_quality(120, 80, &[mk(80), mk(120)]), 120);
+        // Server capped at 80/112 when 120 requested -> highest <= requested
+        assert_eq!(resolve_effective_stream_quality(120, 120, &[mk(64), mk(80), mk(112)]), 112);
+        // All tracks above requested -> highest available
+        assert_eq!(resolve_effective_stream_quality(32, 32, &[mk(64), mk(80)]), 80);
+        // DURL only (no dash) -> keep raw_quality
+        assert_eq!(resolve_effective_stream_quality(120, 64, &[]), 64);
+    }
+
+    #[test]
+    fn pick_better_stream_preserves_high_qn_and_accept_qualities() {
+        let mut web_1080 = dummy_stream_with_qn(80, 1920, 1080);
+        web_1080.accept_qualities = vec![
+            QualityOption { qn: 120, desc: "4K 超清".into() },
+            QualityOption { qn: 80, desc: "1080P 高清".into() },
+        ];
+        let mut tv_4k = dummy_stream_with_qn(120, 3840, 2160);
+        tv_4k.source_endpoint = "ugc_tv".into();
+        // TV wins on qn=120 but lacks accept_qualities -> inherit web_1080's list
+        let merged = pick_better_stream(web_1080.clone(), tv_4k.clone());
+        assert_eq!(max_dash_qn(&merged), 120);
+        assert_eq!(merged.source_endpoint, "ugc_tv");
+        assert_eq!(merged.accept_qualities.len(), 2);
+        assert_eq!(merged.accept_qualities[0].qn, 120);
+
+        // Reverse order: high-qn stream is never overwritten by 1080P
+        let merged_rev = pick_better_stream(tv_4k, web_1080);
+        assert_eq!(max_dash_qn(&merged_rev), 120);
+        assert_eq!(merged_rev.accept_qualities.len(), 2);
+    }
+
+    #[test]
+    fn fallback_reason_marks_server_no_track_when_capped() {
+        let mk = |id: i32| DashMediaTrack {
+            id,
+            base_url: format!("https://cdn/{id}.m4s"),
+            backup_urls: Vec::new(),
+            codecs: "avc1".into(),
+            bandwidth: 0,
+            width: 0,
+            height: 0,
+            frame_rate: "30".into(),
+            mime_type: "video/mp4".into(),
+        };
+        assert_eq!(compute_fallback_reason(120, 120, &[mk(80), mk(120)], false), "");
+        assert_eq!(compute_fallback_reason(120, 120, &[mk(64), mk(80)], false), "server_no_track");
+        assert_eq!(compute_fallback_reason(120, 64, &[mk(64)], false), "step_down_retry");
+        assert_eq!(compute_fallback_reason(120, 120, &[], true), "mp4_fallback");
     }
 
     #[test]

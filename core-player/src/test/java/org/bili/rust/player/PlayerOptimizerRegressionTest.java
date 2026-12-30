@@ -58,4 +58,67 @@ public final class PlayerOptimizerRegressionTest {
         assertEquals(0, BiliPlayerController.computeMaxBackups(video, null));
         assertEquals(0, BiliPlayerController.computeMaxBackups(null, null));
     }
+
+    @Test
+    public void selectOptimalVideoTrack_doesNotDowngrade4kHevc10OnPreferAvcDevice() {
+        BiliModels.DashTrack t4kHevc10 = makeTrack(120, "hev1.2.4.L150.90", 3840, 2160, 18_000_000L);
+        BiliModels.DashTrack t1080Avc = makeTrack(80, "avc1.640028", 1920, 1080, 4_000_000L);
+        HardwareCodecOptimizer.DeviceCodecProfile avcFirst = new HardwareCodecOptimizer.DeviceCodecProfile(
+                HardwareCodecOptimizer.SocFamily.MEDIATEK_MID_LOW, "test", true, true, false, false, true);
+
+        BiliModels.DashTrack picked = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                java.util.Arrays.asList(t4kHevc10, t1080Avc), 120, false, avcFirst);
+        assertEquals(120, picked.id);
+
+        // On actual decoder error (forceAvcFallback=true), fall back to AVC
+        BiliModels.DashTrack fallback = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                java.util.Arrays.asList(t4kHevc10, t1080Avc), 120, true, avcFirst);
+        assertEquals(80, fallback.id);
+    }
+
+    @Test
+    public void selectOptimalVideoTrack_matchesAllDolbyVisionCodecs() {
+        String[] dvCodecs = {"dvh1.05.06", "dvhe.05.06", "dav1.10.08", "dvav.09.06", "dva1.09.06"};
+        HardwareCodecOptimizer.DeviceCodecProfile flagship = new HardwareCodecOptimizer.DeviceCodecProfile(
+                HardwareCodecOptimizer.SocFamily.QUALCOMM, "test", true, true, true, true, false);
+        for (String codec : dvCodecs) {
+            BiliModels.DashTrack dv = makeTrack(126, codec, 3840, 2160, 20_000_000L);
+            BiliModels.DashTrack avc = makeTrack(126, "avc1.640032", 3840, 2160, 16_000_000L);
+            BiliModels.DashTrack picked = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                    java.util.Arrays.asList(avc, dv), 126, false, flagship);
+            assertEquals("Failed for codec " + codec, codec, picked.codecs);
+        }
+    }
+
+    @Test
+    public void qualityDiagnostics_formatsSanitizedLineWithoutCredentials() {
+        BiliModels.PlayStreamInfo stream = new BiliModels.PlayStreamInfo();
+        stream.sourceEndpoint = "ugc_non_wbi";
+        stream.requestedQn = 120;
+        stream.tryLookUsed = true;
+        stream.fallbackReason = "server_no_track";
+        stream.durlFallback = "https://secret.example/video?SESSDATA=abc&access_key=xyz";
+        BiliModels.DashTrack t80 = makeTrack(80, "avc1.640028", 1920, 1080, 4_200_000L);
+        t80.baseUrl = "https://cdn.example/seg.m4s?token=secret123";
+        stream.dashVideos.add(t80);
+
+        String line = QualityDiagnostics.formatLogLine(stream, t80, false, "");
+        assertEquals(
+                "endpoint=ugc_non_wbi req_qn=120 try_look=true tracks=[80] chosen_id=80 res=1920x1080 bw=4200000 codec=avc1.640028 fallback_reason=server_no_track",
+                line);
+        assertEquals(false, line.contains("http"));
+        assertEquals(false, line.contains("SESSDATA"));
+        assertEquals(false, line.contains("access_key"));
+        assertEquals(false, line.contains("token"));
+    }
+
+    private static BiliModels.DashTrack makeTrack(int id, String codecs, int w, int h, long bw) {
+        BiliModels.DashTrack t = new BiliModels.DashTrack();
+        t.id = id;
+        t.codecs = codecs;
+        t.width = w;
+        t.height = h;
+        t.bandwidth = bw;
+        return t;
+    }
 }

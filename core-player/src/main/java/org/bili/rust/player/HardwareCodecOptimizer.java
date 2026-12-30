@@ -206,8 +206,19 @@ public final class HardwareCodecOptimizer {
      */
     public static BiliModels.DashTrack selectOptimalVideoTrack(
             List<BiliModels.DashTrack> tracks, int targetQn, boolean forceAvcFallback) {
+        return selectOptimalVideoTrack(tracks, targetQn, forceAvcFallback, getProfile());
+    }
+
+    /**
+     * Deterministic overload accepting an explicit {@link DeviceCodecProfile} so JVM unit tests
+     * can verify track selection across flagship and AVC-first devices without Android codecs.
+     */
+    static BiliModels.DashTrack selectOptimalVideoTrack(
+            List<BiliModels.DashTrack> tracks,
+            int targetQn,
+            boolean forceAvcFallback,
+            DeviceCodecProfile p) {
         if (tracks == null || tracks.isEmpty()) return null;
-        DeviceCodecProfile p = getProfile();
         boolean wantAvcOnly = forceAvcFallback || p.preferAvcFirst;
 
         BiliModels.DashTrack avcMatch = null;
@@ -221,7 +232,8 @@ public final class HardwareCodecOptimizer {
         for (BiliModels.DashTrack t : tracks) {
             String c = t.codecs != null ? t.codecs.toLowerCase(Locale.US) : "";
             boolean isAvc = c.startsWith("avc");
-            boolean isDv = c.startsWith("dvh1") || c.startsWith("dvhe") || c.startsWith("dav1");
+            boolean isDv = c.startsWith("dvh1") || c.startsWith("dvhe")
+                    || c.startsWith("dav1") || c.startsWith("dvav") || c.startsWith("dva1");
             boolean isHevc10 = c.startsWith("hev1.2.") || c.startsWith("hvc1.2.");
             boolean isHevc = c.startsWith("hev") || c.startsWith("hvc");
             boolean isAv1 = c.startsWith("av01");
@@ -246,11 +258,22 @@ public final class HardwareCodecOptimizer {
             if ((targetQn == 125 || targetQn == 126) && hevc10Match != null) return hevc10Match;
         }
 
-        if (wantAvcOnly) {
+        if (forceAvcFallback) {
             if (avcMatch != null) return avcMatch;
-            if (p.hwHevc && hevcMatch != null && !forceAvcFallback) return hevcMatch;
             if (anyAvc != null) return anyAvc;
             return anyQnMatch != null ? anyQnMatch : tracks.get(0);
+        }
+
+        if (wantAvcOnly) {
+            // Prefer AVC at the requested qn, but never silently downgrade targetQn (e.g. 4K 120)
+            // to a lower-resolution AVC track (e.g. 1080P 80) when targetQn is HEVC/AV1-only.
+            if (avcMatch != null) return avcMatch;
+            if (p.hwHevc && hevcMatch != null) return hevcMatch;
+            if (p.hwHevc && hevc10Match != null) return hevc10Match;
+            if (p.hwAv1 && av1Match != null) return av1Match;
+            if (anyQnMatch != null) return anyQnMatch;
+            if (anyAvc != null) return anyAvc;
+            return tracks.get(0);
         }
 
         // Flagship Qualcomm / Dimensity / Kirin / Exynos:

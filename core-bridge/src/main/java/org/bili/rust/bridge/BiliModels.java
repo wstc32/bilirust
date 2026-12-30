@@ -115,6 +115,10 @@ public final class BiliModels {
         public int height;
         public boolean isPortrait;
         public boolean isPreview;
+        public int requestedQn;
+        public String sourceEndpoint = "";
+        public boolean tryLookUsed;
+        public String fallbackReason = "";
     }
 
     public static final class SubtitleTrack {
