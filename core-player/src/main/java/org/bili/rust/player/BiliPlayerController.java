@@ -80,6 +80,7 @@ public final class BiliPlayerController {
     private boolean trialVipQualityEnabled = false;
     private Runnable trialRenewalListener;
     private long lastTrialRenewalMs = 0L;
+    private int consecutiveStreamRenewals = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<BiliModels.SponsorSegment> sponsorSegments = new ArrayList<>();
     private final Set<String> skippedSponsorIds = new HashSet<>();
@@ -248,6 +249,9 @@ public final class BiliPlayerController {
                 if (released) return;
                 dispatchVideoSizeIfChanged();
                 if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
+                    if (playbackState == Player.STATE_READY) {
+                        consecutiveStreamRenewals = 0;
+                    }
                     startTicking();
                 } else if (playbackState == Player.STATE_ENDED) {
                     if (tryTriggerTrialRenewal(player.getCurrentPosition(), Math.max(0L, player.getDuration()))) {
@@ -489,8 +493,11 @@ public final class BiliPlayerController {
 
         this.activeMediaBadge = HdrDolbyEngine.describeTrackSpec(chosenVideo, chosenAudio, stream.quality);
         applyControllerMode(false);
-        if (!isRetry && playerView != null) {
-            playerView.hideController();
+        if (!isRetry) {
+            consecutiveStreamRenewals = 0;
+            if (playerView != null) {
+                playerView.hideController();
+            }
         }
 
         if (source != null) {
@@ -1098,8 +1105,37 @@ public final class BiliPlayerController {
         this.trialRenewalListener = listener;
     }
 
+    static boolean shouldRenewStreamOnHttpError(
+            boolean trialEnabled,
+            boolean isPreview,
+            boolean tryLookUsed,
+            int quality,
+            long expiresAtSec,
+            long nowSec,
+            int consecutiveRenewals) {
+        if (consecutiveRenewals >= 2) {
+            return false;
+        }
+        return isPreview
+                || tryLookUsed
+                || quality > 80
+                || trialEnabled
+                || (expiresAtSec > 0L && nowSec + 60L >= expiresAtSec);
+    }
+
     private boolean tryTriggerTrialRenewal(long posMs, long durMs) {
-        if (!trialVipQualityEnabled || trialRenewalListener == null || lastStream == null || !lastStream.isPreview) {
+        if (trialRenewalListener == null || lastStream == null) {
+            return false;
+        }
+        long nowSec = System.currentTimeMillis() / 1000L;
+        if (!shouldRenewStreamOnHttpError(
+                trialVipQualityEnabled,
+                lastStream.isPreview,
+                lastStream.tryLookUsed,
+                lastStream.quality,
+                lastStream.expiresAtSec,
+                nowSec,
+                consecutiveStreamRenewals)) {
             return false;
         }
         if (durMs > 0 && posMs >= durMs - 5000L) {
@@ -1110,6 +1146,7 @@ public final class BiliPlayerController {
             return false;
         }
         lastTrialRenewalMs = now;
+        consecutiveStreamRenewals++;
         handler.post(trialRenewalListener);
         return true;
     }

@@ -171,6 +171,7 @@ public final class BiliRepositoryParseTest {
                 + "\"source_endpoint\":\"ugc_non_wbi\","
                 + "\"try_look_used\":true,"
                 + "\"fallback_reason\":\"server_no_track\","
+                + "\"expires_at_sec\":1700007200,"
                 + "\"accept_qualities\":[{\"qn\":120,\"desc\":\"4K 超清\"},{\"qn\":80,\"desc\":\"1080P 高清\"}],"
                 + "\"dash_videos\":[{\"id\":80,\"base_url\":\"https://cdn/80.m4s\",\"width\":1920,\"height\":1080,\"codecs\":\"avc1.640028\"}],"
                 + "\"dash_audios\":[]"
@@ -181,6 +182,7 @@ public final class BiliRepositoryParseTest {
         assertEquals("ugc_non_wbi", info.sourceEndpoint);
         assertTrue(info.tryLookUsed);
         assertEquals("server_no_track", info.fallbackReason);
+        assertEquals(1700007200L, info.expiresAtSec);
         assertEquals(2, info.acceptQualities.size());
         assertEquals(1, info.dashVideos.size());
 
@@ -192,5 +194,6 @@ public final class BiliRepositoryParseTest {
         assertEquals("", legacyInfo.sourceEndpoint);
         assertEquals(false, legacyInfo.tryLookUsed);
         assertEquals("", legacyInfo.fallbackReason);
+        assertEquals(0L, legacyInfo.expiresAtSec);
     }
 }

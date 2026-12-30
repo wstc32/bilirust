@@ -75,6 +75,8 @@ pub struct AccountSession {
     #[serde(default)]
     pub access_token: String,
     #[serde(default)]
+    pub access_token_flavor: String,
+    #[serde(default)]
     pub refresh_token: String,
     /// Mobile-app (mobi_app=android) credential used by Go to
     /// authorize HD/TV/web QR logins. Kept separate from the
@@ -298,6 +300,8 @@ pub struct PlayStreamInfo {
     pub try_look_used: bool,
     #[serde(default)]
     pub fallback_reason: String,
+    #[serde(default)]
+    pub expires_at_sec: i64,
 }
 
 /// One rich-text segment: plain text or an inline emote image.
@@ -2041,21 +2045,36 @@ impl BiliClient {
         }
 
         // BiliRoaming-style high-resolution upgrade: when Web API caps resolution below
-        // requested (e.g. 1080P instead of 4K/HDR/1080P60), query TV-signed playurl for
-        // genuine high-resolution DASH tracks and pick the higher real stream.
+        // requested (e.g. 1080P instead of 4K/HDR/1080P60/1080P), query official TV UGC
+        // DASH playurl (avid+cid, android_tv_yst) and pick the higher real stream.
+        let disable_try_watch = roaming.enabled && roaming.disable_try_watch_vip_quality;
         let need_upgrade = best
             .as_ref()
             .map(|b| max_dash_qn(b) < requested)
             .unwrap_or(true);
-        if roaming.enabled && roaming.prefer_tv_playurl && need_upgrade && cid > 0 {
+        let try_tv_ugc = need_upgrade
+            && cid > 0
+            && bv2av(bvid).is_some()
+            && ((roaming.enabled && (roaming.prefer_tv_playurl || roaming.trial_vip_quality))
+                || (!disable_try_watch
+                    && best.as_ref().map(|b| max_dash_qn(b) < 80).unwrap_or(true)));
+        if try_tv_ugc {
             if let Ok(mut tv_info) = self
-                .fetch_tv_signed_playurl("https://api.bilibili.com/x/tv/playurl", bvid, cid, 0, requested, None)
+                .fetch_tv_signed_playurl(
+                    "https://api.bilibili.com/x/tv/ugc/playurl",
+                    bvid,
+                    cid,
+                    0,
+                    requested,
+                    None,
+                    !disable_try_watch,
+                )
                 .await
             {
                 if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
-                    tv_info.source_endpoint = "ugc_tv".to_string();
+                    tv_info.source_endpoint = "ugc_tv_ugc".to_string();
                     tv_info.requested_qn = requested;
-                    tv_info.try_look_used = false;
+                    tv_info.try_look_used = !disable_try_watch;
                     used_attempt_qn = requested;
                     best = Some(match best {
                         Some(cur) => pick_better_stream(cur, tv_info),
@@ -2081,6 +2100,7 @@ impl BiliClient {
         // DASH manifest is missing but a durl exists).
         if let Ok(durl) = self.get_play_url_mp4(bvid, cid, requested).await {
             if !durl.is_empty() {
+                let expires_at_sec = extract_stream_deadline_sec(&[], &durl);
                 return Ok(PlayStreamInfo {
                     quality: requested.min(80),
                     accept_qualities: Vec::new(),
@@ -2097,6 +2117,7 @@ impl BiliClient {
                     source_endpoint: "mp4_fallback".to_string(),
                     try_look_used: false,
                     fallback_reason: "mp4_fallback".to_string(),
+                    expires_at_sec,
                 });
             }
         }
@@ -2200,6 +2221,53 @@ impl BiliClient {
             }
         }
 
+        // Stage 1C: Official TV-signed PGC API (/pgc/player/api/playurl) before roaming proxies.
+        // Live anonymous probes confirm TV identity yields 1080P (80) where Web v1/v2 cap at 480P (32).
+        let disable_try_watch = roaming.enabled && roaming.disable_try_watch_vip_quality;
+        let need_tv_stage1c = best
+            .as_ref()
+            .map(|b| is_preview || max_dash_qn(b) < requested)
+            .unwrap_or(true);
+        if need_tv_stage1c
+            && (ep_id > 0 || cid > 0)
+            && (!disable_try_watch || (roaming.enabled && roaming.prefer_tv_playurl))
+        {
+            if let Ok(mut tv_info) = self
+                .fetch_tv_signed_playurl(
+                    "https://api.bilibili.com/pgc/player/api/playurl",
+                    bvid,
+                    cid,
+                    ep_id,
+                    requested,
+                    None,
+                    try_look == 1,
+                )
+                .await
+            {
+                if has_playable_stream(&tv_info) {
+                    let tv_preview = tv_info.is_preview;
+                    tv_info.source_endpoint = "pgc_tv".to_string();
+                    tv_info.try_look_used = try_look == 1;
+                    best = Some(match best.take() {
+                        None => {
+                            is_preview = tv_preview;
+                            tv_info
+                        }
+                        Some(cur) => {
+                            if is_preview && !tv_preview {
+                                is_preview = false;
+                                tv_info
+                            } else if !is_preview && tv_preview {
+                                cur
+                            } else {
+                                pick_better_stream(cur, tv_info)
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
         // Stage 2: BiliRoaming proxy servers (HK -> TW -> TH -> CN) + TV-signed PGC endpoint
         let need_roaming = best
             .as_ref()
@@ -2209,7 +2277,7 @@ impl BiliClient {
             let has_access_key = {
                 let incognito = *self.incognito.read().await;
                 let session = self.session.read().await;
-                !incognito && (!session.app_access_token.is_empty() || !session.access_token.is_empty())
+                select_tv_access_key(&session, incognito).is_some()
             };
             // Follow configured priority area order (default: hk -> tw -> th -> cn).
             let areas = roaming.normalized_area_order();
@@ -2256,12 +2324,20 @@ impl BiliClient {
                     if has_access_key && credential_may_help {
                         let endpoint = format!("{}/pgc/player/api/playurl", base);
                         if let Ok(mut info) = self
-                            .fetch_tv_signed_playurl(&endpoint, bvid, cid, ep_id, requested, Some(area))
+                            .fetch_tv_signed_playurl(
+                                &endpoint,
+                                bvid,
+                                cid,
+                                ep_id,
+                                requested,
+                                Some(area),
+                                try_look == 1,
+                            )
                             .await
                         {
                             if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
                                 info.source_endpoint = format!("pgc_roaming_{}", area);
-                                info.try_look_used = false;
+                                info.try_look_used = try_look == 1;
                                 best = Some(match best {
                                     Some(cur) if !is_preview => pick_better_stream(cur, info),
                                     _ => info,
@@ -2272,31 +2348,6 @@ impl BiliClient {
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            if roaming.prefer_tv_playurl
-                && (best.is_none() || is_preview || max_dash_qn(best.as_ref().unwrap()) < requested)
-            {
-                if let Ok(mut tv_info) = self
-                    .fetch_tv_signed_playurl(
-                        "https://api.bilibili.com/pgc/player/api/playurl",
-                        bvid,
-                        cid,
-                        ep_id,
-                        requested,
-                        None,
-                    )
-                    .await
-                {
-                    if !tv_info.dash_videos.is_empty() || !tv_info.durl_fallback.is_empty() {
-                        tv_info.source_endpoint = "pgc_tv".to_string();
-                        tv_info.try_look_used = false;
-                        best = Some(match best {
-                            Some(cur) if !is_preview => pick_better_stream(cur, tv_info),
-                            _ => tv_info,
-                        });
                     }
                 }
             }
@@ -2388,12 +2439,14 @@ impl BiliClient {
         ep_id: i64,
         qn: i32,
         area: Option<&str>,
+        try_look: bool,
     ) -> Result<PlayStreamInfo, NetError> {
         let session = self.session.read().await.clone();
         let incognito = *self.incognito.read().await;
         let is_roaming = area.is_some() || !is_official_bilibili_endpoint(endpoint);
+        let is_tv_ugc = endpoint.ends_with("/x/tv/ugc/playurl");
         let id = &TV_IDENTITY;
-        let mut params = vec![
+        let mut base_params = vec![
             ("fnval".into(), "4048".into()),
             ("fnver".into(), "0".into()),
             ("fourk".into(), "1".into()),
@@ -2402,42 +2455,67 @@ impl BiliClient {
             ("mobi_app".into(), id.mobi_app.into()),
             ("device".into(), "android".into()),
             ("build".into(), "2001100".into()),
+            ("try_look".into(), if try_look { "1" } else { "0" }.into()),
         ];
-        if ep_id > 0 {
-            params.push(("ep_id".into(), ep_id.to_string()));
+        if is_tv_ugc {
+            let aid = bv2av(bvid)
+                .ok_or_else(|| NetError::Invalid(format!("invalid bvid for tv ugc: {}", bvid)))?;
+            base_params.push(("avid".into(), aid.to_string()));
+            if cid > 0 {
+                base_params.push(("cid".into(), cid.to_string()));
+            }
+        } else {
+            if ep_id > 0 {
+                base_params.push(("ep_id".into(), ep_id.to_string()));
+            }
+            if cid > 0 {
+                base_params.push(("cid".into(), cid.to_string()));
+            }
+            if !bvid.trim().is_empty() {
+                base_params.push(("bvid".into(), bvid.trim().to_string()));
+            }
         }
-        if cid > 0 {
-            params.push(("cid".into(), cid.to_string()));
-        }
-        if !bvid.trim().is_empty() {
-            params.push(("bvid".into(), bvid.trim().to_string()));
-        }
-        if !incognito && !session.app_access_token.is_empty() {
-            params.push(("access_key".into(), session.app_access_token.clone()));
-        } else if !incognito && !session.access_token.is_empty() {
-            params.push(("access_key".into(), session.access_token.clone()));
-        }
-        let query = build_tv_signed_playurl_query(params, id.appkey, id.appsec, area);
-        let url = format!("{}?{}", endpoint, query);
-        let headers = build_tv_playurl_headers(id, endpoint, &session, incognito, area);
-        let mut req = self.http.get(&url).headers(headers);
-        if is_roaming {
-            req = req.timeout(ROAMING_REQUEST_TIMEOUT);
-        }
-        let json: Value = req.send().await?.json().await?;
-        let Some(code) = json["code"].as_i64() else {
-            let msg = json["message"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("missing or invalid api code")
-                .to_string();
-            return Err(NetError::Api { code: -1, message: msg });
+
+        let tv_key = select_tv_access_key(&session, incognito).map(str::to_string);
+        let attempt_order: Vec<Option<&str>> = match tv_key.as_deref() {
+            Some(key) => vec![Some(key), None],
+            None => vec![None],
         };
-        if code != 0 {
+        let mut last_err: Option<NetError> = None;
+        for (idx, maybe_key) in attempt_order.iter().enumerate() {
+            let mut params = base_params.clone();
+            if let Some(key) = maybe_key {
+                params.push(("access_key".into(), (*key).to_string()));
+            }
+            let query = build_tv_signed_playurl_query(params, id.appkey, id.appsec, area);
+            let url = format!("{}?{}", endpoint, query);
+            let headers = build_tv_playurl_headers(id, endpoint, &session, incognito, area);
+            let mut req = self.http.get(&url).headers(headers);
+            if is_roaming {
+                req = req.timeout(ROAMING_REQUEST_TIMEOUT);
+            }
+            let json: Value = req.send().await?.json().await?;
+            let Some(code) = json["code"].as_i64() else {
+                let msg = json["message"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("missing or invalid api code")
+                    .to_string();
+                return Err(NetError::Api { code: -1, message: msg });
+            };
+            if code == 0 {
+                return Ok(parse_play_stream_from_value(&json, qn));
+            }
             let msg = json["message"].as_str().unwrap_or("tv playurl failed").to_string();
-            return Err(NetError::Api { code, message: msg });
+            let err = NetError::Api { code, message: msg };
+            if idx == 0 && maybe_key.is_some() && (code == -663 || code == -101) {
+                // Legacy or mismatched-flavor access_key: retry once anonymously (TV signed).
+                last_err = Some(err);
+                continue;
+            }
+            return Err(err);
         }
-        Ok(parse_play_stream_from_value(&json, qn))
+        Err(last_err.unwrap_or_else(|| NetError::Invalid("tv playurl failed".into())))
     }
 
     async fn fetch_ugc_playurl_endpoint(
@@ -2504,7 +2582,7 @@ impl BiliClient {
             .await;
 
         let need_secondary = match &primary_res {
-            Ok(info) => should_try_secondary_playurl(info, requested, trial_enabled),
+            Ok(info) => should_try_secondary_playurl(info, requested, trial_enabled, disable_try_watch),
             Err(_) => true,
         };
         let secondary_res = if need_secondary {
@@ -4591,6 +4669,7 @@ impl BiliClient {
             }
             let prev = self.session.read().await.clone();
             let mut session = session_from_token_data(&json["data"], &prev);
+            session.access_token_flavor = id.name.to_string();
             self.set_session(session.clone()).await;
             if let Ok(full) = self.refresh_profile().await {
                 if full.mid > 0 {
@@ -4663,6 +4742,7 @@ impl BiliClient {
                 buvid3: prev.buvid3.clone(),
                 buvid: prev.buvid.clone(),
                 access_token: if same { prev.access_token.clone() } else { String::new() },
+                access_token_flavor: if same { prev.access_token_flavor.clone() } else { String::new() },
                 refresh_token: if same { prev.refresh_token.clone() } else { String::new() },
                 app_access_token: if same { prev.app_access_token.clone() } else { String::new() },
                 app_refresh_token: if same { prev.app_refresh_token.clone() } else { String::new() },
@@ -5357,6 +5437,7 @@ fn session_from_token_data(data: &Value, prev: &AccountSession) -> AccountSessio
         access_token: data["access_token"].as_str()
             .or_else(|| data["token_info"]["access_token"].as_str())
             .unwrap_or("").to_string(),
+        access_token_flavor: String::new(),
         refresh_token: data["refresh_token"].as_str()
             .or_else(|| data["token_info"]["refresh_token"].as_str())
             .unwrap_or("").to_string(),
@@ -5418,19 +5499,80 @@ fn has_playable_stream(info: &PlayStreamInfo) -> bool {
     !info.dash_videos.is_empty() || !info.durl_fallback.is_empty()
 }
 
+fn bv2av(bvid: &str) -> Option<i64> {
+    const XOR_CODE: u64 = 23_442_827_791_579;
+    const MASK_CODE: u64 = 2_251_799_813_685_247;
+    const MAX_AID: u64 = 1 << 51;
+    const ALPHABET: &[u8] = b"FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf";
+
+    let trimmed = bvid.trim();
+    if trimmed.len() != 12 {
+        return None;
+    }
+    let mut chars: Vec<u8> = trimmed.bytes().collect();
+    if !(chars[0] == b'B' && chars[1] == b'V') && !(chars[0] == b'b' && chars[1] == b'v') {
+        return None;
+    }
+    chars.swap(3, 9);
+    chars.swap(4, 7);
+    let mut tmp: u64 = 0;
+    for &b in &chars[3..] {
+        let idx = ALPHABET.iter().position(|&c| c == b)? as u64;
+        tmp = tmp.checked_mul(58)?.checked_add(idx)?;
+    }
+    let aid = (tmp & MASK_CODE) ^ XOR_CODE;
+    if aid == 0 || aid >= MAX_AID {
+        return None;
+    }
+    i64::try_from(aid).ok()
+}
+
+fn extract_stream_deadline_sec(dash_videos: &[DashMediaTrack], durl_fallback: &str) -> i64 {
+    let url = dash_videos
+        .iter()
+        .max_by_key(|t| (t.id, t.bandwidth))
+        .map(|t| t.base_url.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            if durl_fallback.is_empty() {
+                None
+            } else {
+                Some(durl_fallback)
+            }
+        });
+    let Some(url) = url else {
+        return 0;
+    };
+    extract_query_param(url, "deadline")
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(0)
+}
+
+fn select_tv_access_key(session: &AccountSession, incognito: bool) -> Option<&str> {
+    if incognito || session.access_token.is_empty() {
+        return None;
+    }
+    if session.access_token_flavor.is_empty() || session.access_token_flavor == "android_tv" {
+        Some(session.access_token.as_str())
+    } else {
+        None
+    }
+}
+
 fn should_try_secondary_playurl(
     primary: &PlayStreamInfo,
     requested_qn: i32,
     trial_vip_quality: bool,
+    disable_try_watch: bool,
 ) -> bool {
     if !has_playable_stream(primary) {
         return true;
     }
-    if trial_vip_quality {
-        max_dash_qn(primary) < requested_qn
-    } else {
-        false
+    if (trial_vip_quality || !disable_try_watch) && max_dash_qn(primary) < requested_qn {
+        return true;
     }
+    false
 }
 
 fn select_dual_endpoint_stream(
@@ -5486,13 +5628,11 @@ fn build_non_wbi_playurl_params(
         params.insert("web_location".into(), "1315873".into());
         params.insert("gaia_source".into(), "pre-load".into());
         params.insert("isGaiaAvoided".into(), "true".into());
-        if trial_enabled {
-            params.insert("try_look".into(), "1".into());
-        } else if disable_try_watch {
-            params.insert("try_look".into(), "0".into());
-        }
-    } else if trial_enabled {
+    }
+    if trial_enabled || !disable_try_watch {
         params.insert("try_look".into(), "1".into());
+    } else {
+        params.insert("try_look".into(), "0".into());
     }
     params
 }
@@ -5672,6 +5812,7 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
     }
     let is_preview = d["is_preview"].as_i64().unwrap_or(0) == 1
         || json["result"]["is_preview"].as_i64().unwrap_or(0) == 1;
+    let expires_at_sec = extract_stream_deadline_sec(&dash_videos, &durl_fallback);
     PlayStreamInfo {
         quality,
         accept_qualities,
@@ -5688,6 +5829,7 @@ fn parse_play_stream_from_value(json: &Value, qn: i32) -> PlayStreamInfo {
         source_endpoint: String::new(),
         try_look_used: false,
         fallback_reason: String::new(),
+        expires_at_sec,
     }
 }
 
@@ -8545,6 +8687,7 @@ mod tests {
             source_endpoint: String::new(),
             try_look_used: false,
             fallback_reason: String::new(),
+            expires_at_sec: 0,
         }
     }
 
@@ -8565,6 +8708,7 @@ mod tests {
             source_endpoint: String::new(),
             try_look_used: false,
             fallback_reason: String::new(),
+            expires_at_sec: 0,
         }
     }
 
@@ -8645,6 +8789,65 @@ mod tests {
     }
 
     #[test]
+    fn bv2av_decodes_known_test_videos() {
+        assert_eq!(bv2av("BV1NGZtBwELa"), Some(116_075_081_571_954));
+        assert_eq!(bv2av("BV1HEf2YWEvs"), Some(113_898_824_998_659));
+        assert_eq!(bv2av("invalid"), None);
+        assert_eq!(bv2av(""), None);
+        assert_eq!(bv2av("BV123456789!"), None);
+    }
+
+    #[test]
+    fn extract_stream_deadline_sec_parses_url_deadline() {
+        let mk = |id: i32, bw: i64, url: &str| DashMediaTrack {
+            id,
+            base_url: url.into(),
+            backup_urls: Vec::new(),
+            codecs: "hev1".into(),
+            bandwidth: bw,
+            width: 0,
+            height: 0,
+            frame_rate: "30".into(),
+            mime_type: "video/mp4".into(),
+        };
+        let tracks = vec![
+            mk(80, 2_000_000, "https://cdn/80.m4s?deadline=1700001000&trid=1"),
+            mk(120, 9_000_000, "https://cdn/120.m4s?deadline=1700007200&trid=2"),
+        ];
+        assert_eq!(extract_stream_deadline_sec(&tracks, ""), 1_700_007_200);
+        assert_eq!(
+            extract_stream_deadline_sec(&[], "https://cdn/durl.mp4?e=1&deadline=1700003600"),
+            1_700_003_600
+        );
+        assert_eq!(extract_stream_deadline_sec(&[], "https://cdn/durl.mp4?e=1"), 0);
+    }
+
+    #[test]
+    fn select_tv_access_key_rejects_android_and_hd_tokens() {
+        let mut s = AccountSession {
+            access_token: "tv_tok".into(),
+            access_token_flavor: "android_tv".into(),
+            app_access_token: "android_tok".into(),
+            ..Default::default()
+        };
+        assert_eq!(select_tv_access_key(&s, false), Some("tv_tok"));
+        assert_eq!(select_tv_access_key(&s, true), None);
+
+        s.access_token_flavor = "android_hd".into();
+        assert_eq!(select_tv_access_key(&s, false), None);
+
+        s.access_token_flavor = "android".into();
+        assert_eq!(select_tv_access_key(&s, false), None);
+
+        // Legacy empty flavor falls back to access_token (never app_access_token)
+        s.access_token_flavor.clear();
+        assert_eq!(select_tv_access_key(&s, false), Some("tv_tok"));
+
+        s.access_token.clear();
+        assert_eq!(select_tv_access_key(&s, false), None);
+    }
+
+    #[test]
     fn non_wbi_playurl_params_match_bv_semantics() {
         let anon_trial = build_non_wbi_playurl_params(" BV1TEST ", 123, 120, false, true, false);
         assert_eq!(anon_trial.get("bvid").map(String::as_str), Some("BV1TEST"));
@@ -8657,7 +8860,7 @@ mod tests {
         let anon_plain = build_non_wbi_playurl_params("BV1TEST", 123, 120, false, false, false);
         assert_eq!(anon_plain.get("platform").map(String::as_str), Some("oc"));
         assert_eq!(anon_plain.get("gaia_source").map(String::as_str), Some("pre-load"));
-        assert!(!anon_plain.contains_key("try_look"));
+        assert_eq!(anon_plain.get("try_look").map(String::as_str), Some("1"));
 
         let anon_disabled = build_non_wbi_playurl_params("BV1TEST", 123, 120, false, false, true);
         assert_eq!(anon_disabled.get("try_look").map(String::as_str), Some("0"));
@@ -8671,10 +8874,13 @@ mod tests {
 
         let authed_plain = build_non_wbi_playurl_params("BV1TEST", 123, 120, true, false, false);
         assert_eq!(authed_plain.get("platform").map(String::as_str), Some("oc"));
-        assert!(!authed_plain.contains_key("try_look"));
+        assert_eq!(authed_plain.get("try_look").map(String::as_str), Some("1"));
         assert!(!authed_plain.contains_key("gaia_source"));
         assert!(!authed_plain.contains_key("isGaiaAvoided"));
         assert!(!authed_plain.contains_key("web_location"));
+
+        let authed_disabled = build_non_wbi_playurl_params("BV1TEST", 123, 120, true, false, true);
+        assert_eq!(authed_disabled.get("try_look").map(String::as_str), Some("0"));
 
         let wbi_trial = build_wbi_playurl_params("BV1TEST", 123, 120, true, false);
         assert_eq!(wbi_trial.get("try_look").map(String::as_str), Some("1"));
@@ -8691,12 +8897,18 @@ mod tests {
         let s32 = dummy_stream_with_qn(32, 852, 480);
         let empty = empty_stream();
 
-        assert!(should_try_secondary_playurl(&s80, 120, true));
-        assert!(!should_try_secondary_playurl(&s120, 120, true));
-        assert!(should_try_secondary_playurl(&empty, 120, true));
+        assert!(should_try_secondary_playurl(&s80, 120, true, false));
+        assert!(!should_try_secondary_playurl(&s120, 120, true, false));
+        assert!(should_try_secondary_playurl(&empty, 120, true, false));
 
-        assert!(!should_try_secondary_playurl(&s32, 120, false));
-        assert!(should_try_secondary_playurl(&empty, 120, false));
+        // Ordinary (non-trial) non-VIP upgrade still tries secondary when capped
+        assert!(should_try_secondary_playurl(&s32, 120, false, false));
+        assert!(!should_try_secondary_playurl(&s120, 120, false, false));
+        assert!(should_try_secondary_playurl(&empty, 120, false, false));
+
+        // Explicit disable_try_watch suppresses secondary upgrade when stream is playable
+        assert!(!should_try_secondary_playurl(&s32, 120, false, true));
+        assert!(should_try_secondary_playurl(&empty, 120, false, true));
     }
 
     #[test]

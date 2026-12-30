@@ -996,6 +996,7 @@ mod tests {
             source_endpoint: String::new(),
             try_look_used: false,
             fallback_reason: String::new(),
+            expires_at_sec: 0,
         }
     }
 

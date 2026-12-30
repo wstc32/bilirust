@@ -1481,6 +1481,7 @@ public final class BiliRepository {
         info.sourceEndpoint = o.optString("source_endpoint", "");
         info.tryLookUsed = o.optBoolean("try_look_used", false);
         info.fallbackReason = o.optString("fallback_reason", "");
+        info.expiresAtSec = o.optLong("expires_at_sec", 0L);
 
         JSONArray qArr = o.optJSONArray("accept_qualities");
         if (qArr != null) {

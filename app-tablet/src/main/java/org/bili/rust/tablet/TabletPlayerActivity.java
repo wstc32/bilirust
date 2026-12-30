@@ -376,6 +376,9 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         controller.setTrialVipQualityEnabled(prefs.isTrialVipQualityEnabled());
         controller.setTrialRenewalListener(() -> {
             if (isFinishing() || isDestroyed() || liveRoomId > 0 || currentCid <= 0) return;
+            if (lastStream != null && lastStream.requestedQn > currentQn) {
+                currentQn = lastStream.requestedQn;
+            }
             fetchPlayUrl(currentCid, controller.getCurrentPosition());
         });
         controller.setQualityFallbackListener((requestedQn, actualQn, reason) -> runOnUiThread(() -> {

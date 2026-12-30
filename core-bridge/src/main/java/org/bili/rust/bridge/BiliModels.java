@@ -119,6 +119,7 @@ public final class BiliModels {
         public String sourceEndpoint = "";
         public boolean tryLookUsed;
         public String fallbackReason = "";
+        public long expiresAtSec;
     }
 
     public static final class SubtitleTrack {

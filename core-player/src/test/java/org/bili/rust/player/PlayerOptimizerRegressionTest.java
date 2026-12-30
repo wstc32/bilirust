@@ -112,6 +112,26 @@ public final class PlayerOptimizerRegressionTest {
         assertEquals(false, line.contains("token"));
     }
 
+    @Test
+    public void shouldRenewStreamOnHttpError_coversHighTierTrialAndDeadline() {
+        long now = 1_700_000_000L;
+        // (a) UGC try_look=true, isPreview=false -> true
+        assertEquals(true, BiliPlayerController.shouldRenewStreamOnHttpError(
+                false, false, true, 80, now + 3600, now, 0));
+        // (b) 4K quality=120, isPreview=false -> true
+        assertEquals(true, BiliPlayerController.shouldRenewStreamOnHttpError(
+                false, false, false, 120, now + 3600, now, 0));
+        // (c) expired (or within 60s of expiring) expiresAtSec -> true
+        assertEquals(true, BiliPlayerController.shouldRenewStreamOnHttpError(
+                false, false, false, 80, now + 30, now, 0));
+        // (d) consecutiveRenewals >= 2 -> false (no infinite loop)
+        assertEquals(false, BiliPlayerController.shouldRenewStreamOnHttpError(
+                true, true, true, 120, now - 10, now, 2));
+        // (e) normal non-expired 1080P with trialEnabled=false, tryLookUsed=false -> false
+        assertEquals(false, BiliPlayerController.shouldRenewStreamOnHttpError(
+                false, false, false, 80, now + 3600, now, 0));
+    }
+
     private static BiliModels.DashTrack makeTrack(int id, String codecs, int w, int h, long bw) {
         BiliModels.DashTrack t = new BiliModels.DashTrack();
         t.id = id;
