@@ -1463,6 +1463,28 @@ impl BiliClient {
         Ok(json)
     }
 
+    /// Plain (non-WBI) GET request with the same official credential semantics as
+    /// `get_wbi_json_authed`. Only used against official `api.bilibili.com` endpoints.
+    async fn get_plain_json_authed(
+        &self,
+        base_url: &str,
+        params: BTreeMap<String, String>,
+    ) -> Result<Value, NetError> {
+        let headers = self.build_headers_internal(true).await;
+        let json: Value = self
+            .http
+            .get(base_url)
+            .headers(headers)
+            .header(REFERER, DEFAULT_REFERER)
+            .query(&params)
+            .send()
+            .await?
+            .json()
+            .await?;
+        check_api_code(&json)?;
+        Ok(json)
+    }
+
     /// Fetch home recommendation feed with dynamic session salt so every refresh yields fresh items.
     pub async fn get_home_feed(&self, fresh_idx: i32, page_size: i32) -> Result<Vec<VideoCard>, NetError> {
         let now_sec = std::time::SystemTime::now()
@@ -2083,7 +2105,7 @@ impl BiliClient {
             1
         };
 
-        // Stage 1: Official PGC Web PlayURL
+        // Stage 1: Official PGC Web PlayURL (v1 + v2 fallback/upgrade)
         if ep_id > 0 || cid > 0 {
             let mut qs = format!("qn={}&fnval=4048&fnver=0&fourk=1&try_look={}", requested, try_look);
             if ep_id > 0 {
@@ -2092,15 +2114,16 @@ impl BiliClient {
             if cid > 0 {
                 qs.push_str(&format!("&cid={}", cid));
             }
-            let url = format!("https://api.bilibili.com/pgc/player/web/playurl?{}", qs);
-            match self.pgc_json(&url).await {
+            let v1_url = format!("https://api.bilibili.com/pgc/player/web/playurl?{}", qs);
+            match self.pgc_json(&v1_url).await {
                 Some(json) => {
                     let r = json.get("result").unwrap_or(&json);
                     let vi = r.get("video_info").unwrap_or(r);
-                    is_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
+                    let v1_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
                         || vi["is_preview"].as_i64().unwrap_or(0) == 1;
                     let info = parse_play_stream_from_value(&json, requested);
-                    if !info.dash_videos.is_empty() || !info.durl_fallback.is_empty() {
+                    if has_playable_stream(&info) {
+                        is_preview = v1_preview;
                         best = Some(info);
                     }
                 }
@@ -2109,6 +2132,40 @@ impl BiliClient {
                         code: -10403,
                         message: "PGC 播放地址解析受限或为空".into(),
                     });
+                }
+            }
+
+            // Stage 1B: Official PGC Web v2 PlayURL when v1 fails, is empty, previews, or caps qn.
+            let need_v2 = best
+                .as_ref()
+                .map(|b| is_preview || max_dash_qn(b) < requested)
+                .unwrap_or(true);
+            if need_v2 {
+                let v2_url = format!("https://api.bilibili.com/pgc/player/web/v2/playurl?{}", qs);
+                if let Some(json) = self.pgc_json(&v2_url).await {
+                    let r = json.get("result").unwrap_or(&json);
+                    let vi = r.get("video_info").unwrap_or(r);
+                    let v2_preview = r["is_preview"].as_i64().unwrap_or(0) == 1
+                        || vi["is_preview"].as_i64().unwrap_or(0) == 1;
+                    let info = parse_play_stream_from_value(&json, requested);
+                    if has_playable_stream(&info) {
+                        match best.take() {
+                            None => {
+                                is_preview = v2_preview;
+                                best = Some(info);
+                            }
+                            Some(cur) => {
+                                if is_preview && !v2_preview {
+                                    is_preview = false;
+                                    best = Some(info);
+                                } else if !is_preview && v2_preview {
+                                    best = Some(cur);
+                                } else {
+                                    best = Some(pick_better_stream(cur, info));
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2339,28 +2396,81 @@ impl BiliClient {
         Ok(parse_play_stream_from_value(&json, qn))
     }
 
-    async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
-        let roaming = self.get_roaming_config().await;
-        let try_look = if roaming.enabled && roaming.trial_vip_quality {
-            "1"
-        } else if roaming.enabled && roaming.disable_try_watch_vip_quality {
-            "0"
-        } else {
-            "1"
+    async fn fetch_ugc_playurl_endpoint(
+        &self,
+        endpoint: PlayUrlEndpoint,
+        bvid: &str,
+        cid: i64,
+        qn: i32,
+        has_session: bool,
+        trial_enabled: bool,
+        disable_try_watch: bool,
+    ) -> Result<PlayStreamInfo, NetError> {
+        let json = match endpoint {
+            PlayUrlEndpoint::NonWbi => {
+                let params = build_non_wbi_playurl_params(
+                    bvid,
+                    cid,
+                    qn,
+                    has_session,
+                    trial_enabled,
+                    disable_try_watch,
+                );
+                self.get_plain_json_authed("https://api.bilibili.com/x/player/playurl", params)
+                    .await?
+            }
+            PlayUrlEndpoint::Wbi => {
+                let params =
+                    build_wbi_playurl_params(bvid, cid, qn, trial_enabled, disable_try_watch);
+                self.get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
+                    .await?
+            }
         };
-        let mut params = BTreeMap::new();
-        params.insert("bvid".into(), bvid.trim().to_string());
-        params.insert("cid".into(), cid.to_string());
-        params.insert("qn".into(), qn.max(16).to_string());
-        params.insert("fnval".into(), "4048".into());
-        params.insert("fnver".into(), "0".into());
-        params.insert("fourk".into(), "1".into());
-        params.insert("try_look".into(), try_look.into());
-
-        let json = self
-            .get_wbi_json_authed("https://api.bilibili.com/x/player/wbi/playurl", params)
-            .await?;
         Ok(parse_play_stream_from_value(&json, qn))
+    }
+
+    async fn get_play_url_once(&self, bvid: &str, cid: i64, qn: i32) -> Result<PlayStreamInfo, NetError> {
+        let requested = qn.max(16);
+        let roaming = self.get_roaming_config().await;
+        let trial_enabled = roaming.enabled && roaming.trial_vip_quality;
+        let disable_try_watch = roaming.enabled && roaming.disable_try_watch_vip_quality;
+        let has_session = !self.session.read().await.sessdata.is_empty();
+        let [first, second] = playurl_endpoint_order(trial_enabled);
+
+        let primary_res = self
+            .fetch_ugc_playurl_endpoint(
+                first,
+                bvid,
+                cid,
+                requested,
+                has_session,
+                trial_enabled,
+                disable_try_watch,
+            )
+            .await;
+
+        let need_secondary = match &primary_res {
+            Ok(info) => should_try_secondary_playurl(info, requested, trial_enabled),
+            Err(_) => true,
+        };
+        let secondary_res = if need_secondary {
+            Some(
+                self.fetch_ugc_playurl_endpoint(
+                    second,
+                    bvid,
+                    cid,
+                    requested,
+                    has_session,
+                    trial_enabled,
+                    disable_try_watch,
+                )
+                .await,
+            )
+        } else {
+            None
+        };
+
+        select_dual_endpoint_stream(primary_res, secondary_res)
     }
 
     /// Fetch a progressive MP4 direct URL (fnval=1) for DLNA fallback casting.
@@ -5234,6 +5344,128 @@ fn form_urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlayUrlEndpoint {
+    NonWbi,
+    Wbi,
+}
+
+fn playurl_endpoint_order(trial_vip_quality: bool) -> [PlayUrlEndpoint; 2] {
+    if trial_vip_quality {
+        [PlayUrlEndpoint::NonWbi, PlayUrlEndpoint::Wbi]
+    } else {
+        [PlayUrlEndpoint::Wbi, PlayUrlEndpoint::NonWbi]
+    }
+}
+
+fn has_playable_stream(info: &PlayStreamInfo) -> bool {
+    !info.dash_videos.is_empty() || !info.durl_fallback.is_empty()
+}
+
+fn should_try_secondary_playurl(
+    primary: &PlayStreamInfo,
+    requested_qn: i32,
+    trial_vip_quality: bool,
+) -> bool {
+    if !has_playable_stream(primary) {
+        return true;
+    }
+    if trial_vip_quality {
+        max_dash_qn(primary) < requested_qn
+    } else {
+        false
+    }
+}
+
+fn select_dual_endpoint_stream(
+    primary: Result<PlayStreamInfo, NetError>,
+    secondary: Option<Result<PlayStreamInfo, NetError>>,
+) -> Result<PlayStreamInfo, NetError> {
+    let Some(secondary) = secondary else {
+        return primary;
+    };
+    match (primary, secondary) {
+        (Ok(p), Ok(s)) => match (has_playable_stream(&p), has_playable_stream(&s)) {
+            (true, true) => Ok(pick_better_stream(p, s)),
+            (true, false) => Ok(p),
+            (false, true) => Ok(s),
+            (false, false) => Ok(p),
+        },
+        (Ok(p), Err(se)) => {
+            if has_playable_stream(&p) {
+                Ok(p)
+            } else {
+                Err(se)
+            }
+        }
+        (Err(pe), Ok(s)) => {
+            if has_playable_stream(&s) {
+                Ok(s)
+            } else {
+                Err(pe)
+            }
+        }
+        (Err(pe), Err(_)) => Err(pe),
+    }
+}
+
+fn build_non_wbi_playurl_params(
+    bvid: &str,
+    cid: i64,
+    qn: i32,
+    has_session: bool,
+    trial_enabled: bool,
+    disable_try_watch: bool,
+) -> BTreeMap<String, String> {
+    let mut params = BTreeMap::new();
+    params.insert("bvid".into(), bvid.trim().to_string());
+    params.insert("cid".into(), cid.to_string());
+    params.insert("qn".into(), qn.max(16).to_string());
+    params.insert("fnval".into(), "4048".into());
+    params.insert("fnver".into(), "0".into());
+    params.insert("fourk".into(), "1".into());
+    params.insert("platform".into(), "oc".into());
+
+    if !has_session {
+        params.insert("web_location".into(), "1315873".into());
+        params.insert("gaia_source".into(), "pre-load".into());
+        params.insert("isGaiaAvoided".into(), "true".into());
+        if trial_enabled {
+            params.insert("try_look".into(), "1".into());
+        } else if disable_try_watch {
+            params.insert("try_look".into(), "0".into());
+        }
+    } else if trial_enabled {
+        params.insert("try_look".into(), "1".into());
+    }
+    params
+}
+
+fn build_wbi_playurl_params(
+    bvid: &str,
+    cid: i64,
+    qn: i32,
+    trial_enabled: bool,
+    disable_try_watch: bool,
+) -> BTreeMap<String, String> {
+    let try_look = if trial_enabled {
+        "1"
+    } else if disable_try_watch {
+        "0"
+    } else {
+        "1"
+    };
+    let mut params = BTreeMap::new();
+    params.insert("bvid".into(), bvid.trim().to_string());
+    params.insert("cid".into(), cid.to_string());
+    params.insert("qn".into(), qn.max(16).to_string());
+    params.insert("fnval".into(), "4048".into());
+    params.insert("fnver".into(), "0".into());
+    params.insert("fourk".into(), "1".into());
+    params.insert("try_look".into(), try_look.into());
+    params
 }
 
 fn max_dash_qn(info: &PlayStreamInfo) -> i32 {
@@ -8174,6 +8406,165 @@ mod tests {
         assert_eq!(max_dash_qn(&best), 120);
         assert_eq!(best.width, 3840);
         assert_eq!(best.height, 2160);
+    }
+
+    fn dummy_stream_with_qn(qn: i32, width: i32, height: i32) -> PlayStreamInfo {
+        PlayStreamInfo {
+            quality: qn,
+            accept_qualities: Vec::new(),
+            dash_videos: vec![DashMediaTrack {
+                id: qn,
+                base_url: format!("https://cdn/{qn}.m4s"),
+                backup_urls: Vec::new(),
+                codecs: "avc1".into(),
+                bandwidth: 0,
+                width,
+                height,
+                frame_rate: "30".into(),
+                mime_type: "video/mp4".into(),
+            }],
+            dash_audios: Vec::new(),
+            durl_fallback: String::new(),
+            referer: DEFAULT_REFERER.into(),
+            user_agent: DEFAULT_UA.into(),
+            width,
+            height,
+            is_portrait: false,
+            is_preview: false,
+        }
+    }
+
+    fn empty_stream() -> PlayStreamInfo {
+        PlayStreamInfo {
+            quality: 32,
+            accept_qualities: Vec::new(),
+            dash_videos: Vec::new(),
+            dash_audios: Vec::new(),
+            durl_fallback: String::new(),
+            referer: DEFAULT_REFERER.into(),
+            user_agent: DEFAULT_UA.into(),
+            width: 0,
+            height: 0,
+            is_portrait: false,
+            is_preview: false,
+        }
+    }
+
+    #[test]
+    fn playurl_endpoint_order_switches_on_trial_flag() {
+        assert_eq!(
+            playurl_endpoint_order(true),
+            [PlayUrlEndpoint::NonWbi, PlayUrlEndpoint::Wbi]
+        );
+        assert_eq!(
+            playurl_endpoint_order(false),
+            [PlayUrlEndpoint::Wbi, PlayUrlEndpoint::NonWbi]
+        );
+    }
+
+    #[test]
+    fn non_wbi_playurl_params_match_bv_semantics() {
+        let anon_trial = build_non_wbi_playurl_params(" BV1TEST ", 123, 120, false, true, false);
+        assert_eq!(anon_trial.get("bvid").map(String::as_str), Some("BV1TEST"));
+        assert_eq!(anon_trial.get("platform").map(String::as_str), Some("oc"));
+        assert_eq!(anon_trial.get("web_location").map(String::as_str), Some("1315873"));
+        assert_eq!(anon_trial.get("gaia_source").map(String::as_str), Some("pre-load"));
+        assert_eq!(anon_trial.get("isGaiaAvoided").map(String::as_str), Some("true"));
+        assert_eq!(anon_trial.get("try_look").map(String::as_str), Some("1"));
+
+        let anon_plain = build_non_wbi_playurl_params("BV1TEST", 123, 120, false, false, false);
+        assert_eq!(anon_plain.get("platform").map(String::as_str), Some("oc"));
+        assert_eq!(anon_plain.get("gaia_source").map(String::as_str), Some("pre-load"));
+        assert!(!anon_plain.contains_key("try_look"));
+
+        let anon_disabled = build_non_wbi_playurl_params("BV1TEST", 123, 120, false, false, true);
+        assert_eq!(anon_disabled.get("try_look").map(String::as_str), Some("0"));
+
+        let authed_trial = build_non_wbi_playurl_params("BV1TEST", 123, 120, true, true, false);
+        assert_eq!(authed_trial.get("platform").map(String::as_str), Some("oc"));
+        assert_eq!(authed_trial.get("try_look").map(String::as_str), Some("1"));
+        assert!(!authed_trial.contains_key("gaia_source"));
+        assert!(!authed_trial.contains_key("isGaiaAvoided"));
+        assert!(!authed_trial.contains_key("web_location"));
+
+        let authed_plain = build_non_wbi_playurl_params("BV1TEST", 123, 120, true, false, false);
+        assert_eq!(authed_plain.get("platform").map(String::as_str), Some("oc"));
+        assert!(!authed_plain.contains_key("try_look"));
+        assert!(!authed_plain.contains_key("gaia_source"));
+        assert!(!authed_plain.contains_key("isGaiaAvoided"));
+        assert!(!authed_plain.contains_key("web_location"));
+
+        let wbi_trial = build_wbi_playurl_params("BV1TEST", 123, 120, true, false);
+        assert_eq!(wbi_trial.get("try_look").map(String::as_str), Some("1"));
+        let wbi_disabled = build_wbi_playurl_params("BV1TEST", 123, 120, false, true);
+        assert_eq!(wbi_disabled.get("try_look").map(String::as_str), Some("0"));
+        let wbi_default = build_wbi_playurl_params("BV1TEST", 123, 120, false, false);
+        assert_eq!(wbi_default.get("try_look").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn should_try_secondary_playurl_respects_mode_and_quality() {
+        let s80 = dummy_stream_with_qn(80, 1920, 1080);
+        let s120 = dummy_stream_with_qn(120, 3840, 2160);
+        let s32 = dummy_stream_with_qn(32, 852, 480);
+        let empty = empty_stream();
+
+        assert!(should_try_secondary_playurl(&s80, 120, true));
+        assert!(!should_try_secondary_playurl(&s120, 120, true));
+        assert!(should_try_secondary_playurl(&empty, 120, true));
+
+        assert!(!should_try_secondary_playurl(&s32, 120, false));
+        assert!(should_try_secondary_playurl(&empty, 120, false));
+    }
+
+    #[test]
+    fn select_dual_endpoint_stream_picks_higher_and_falls_back() {
+        // Trial on: NonWbi(80) vs Wbi(32) -> keep 80
+        let picked = select_dual_endpoint_stream(
+            Ok(dummy_stream_with_qn(80, 1920, 1080)),
+            Some(Ok(dummy_stream_with_qn(32, 852, 480))),
+        )
+        .unwrap();
+        assert_eq!(max_dash_qn(&picked), 80);
+
+        // Trial on + logged in: NonWbi(80) vs Wbi(120) -> upgrade to 120
+        let upgraded = select_dual_endpoint_stream(
+            Ok(dummy_stream_with_qn(80, 1920, 1080)),
+            Some(Ok(dummy_stream_with_qn(120, 3840, 2160))),
+        )
+        .unwrap();
+        assert_eq!(max_dash_qn(&upgraded), 120);
+
+        // Primary failed -> fallback to secondary
+        let fallback = select_dual_endpoint_stream(
+            Err(NetError::Invalid("primary failed".into())),
+            Some(Ok(dummy_stream_with_qn(32, 852, 480))),
+        )
+        .unwrap();
+        assert_eq!(max_dash_qn(&fallback), 32);
+
+        // Primary good, secondary failed -> keep primary
+        let kept = select_dual_endpoint_stream(
+            Ok(dummy_stream_with_qn(80, 1920, 1080)),
+            Some(Err(NetError::Invalid("secondary failed".into()))),
+        )
+        .unwrap();
+        assert_eq!(max_dash_qn(&kept), 80);
+
+        // Primary empty stream, secondary playable -> fallback to secondary
+        let empty_fb = select_dual_endpoint_stream(
+            Ok(empty_stream()),
+            Some(Ok(dummy_stream_with_qn(64, 1280, 720))),
+        )
+        .unwrap();
+        assert_eq!(max_dash_qn(&empty_fb), 64);
+
+        // Primary empty stream, secondary failed -> surface error
+        let empty_err = select_dual_endpoint_stream(
+            Ok(empty_stream()),
+            Some(Err(NetError::Invalid("boom".into()))),
+        );
+        assert!(empty_err.is_err());
     }
 
     #[test]
