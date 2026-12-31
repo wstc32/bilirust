@@ -51,6 +51,19 @@ public final class SearchActivity extends AppCompatActivity {
     private UiPrefs prefs;
     private EditText input;
     private ImageView clearBtn;
+    private View wideTopBar;
+    private View wideContent;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 16);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
     private LinearLayout hotBox;
     private LinearLayout discoverBox;
     private LinearLayout historyBox;
@@ -131,15 +144,18 @@ public final class SearchActivity extends AppCompatActivity {
         searchBtn.setOnClickListener(v -> submit(input.getText().toString()));
         top.addView(searchBtn);
         root.addView(top);
+        wideTopBar = top;
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(6), dp(16), dp(24));
+        wideContent = content;
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        applyWideLayout();
 
         // 大家都在搜
         content.addView(sectionHeader("大家都在搜", "完整榜单",

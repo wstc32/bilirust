@@ -55,6 +55,19 @@ public final class ScanQrActivity extends AppCompatActivity
     private Camera camera;
     private SurfaceView preview;
     private TextView status;
+    private View wideTopBar;
+    private View wideBottomBar;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.SCAN_OVERLAY_MAX_DP, 6);
+        WideLayoutHelper.applyCenteredMaxWidth(wideBottomBar, LandscapeLayoutLogic.SCAN_OVERLAY_MAX_DP, 24);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
     private volatile boolean decoding;
     private boolean handled;
     private int previewW = 0;
@@ -88,6 +101,7 @@ public final class ScanQrActivity extends AppCompatActivity
         back.setOnClickListener(v -> finish());
         top.addView(back);
         top.addView(tv("扫一扫", 19f, 0xFFFFFFFF, true));
+        wideTopBar = top;
         root.addView(top, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -118,11 +132,13 @@ public final class ScanQrActivity extends AppCompatActivity
         manual.setClickable(true);
         manual.setOnClickListener(v -> showManualInput());
         bottom.addView(manual);
+        wideBottomBar = bottom;
         FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bottomLp.gravity = Gravity.BOTTOM;
         root.addView(bottom, bottomLp);
         setContentView(root);
+        applyWideLayout();
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {

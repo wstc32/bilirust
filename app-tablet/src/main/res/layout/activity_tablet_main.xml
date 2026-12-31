@@ -1106,6 +1106,12 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/tablet_mine_menu_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                <LinearLayout
                     android:id="@+id/btn_tablet_messages"
                     style="@style/Bili.MenuRow"
                     android:layout_marginTop="@dimen/space_16">
@@ -1136,6 +1142,7 @@
                         android:src="@drawable/ic_line_people" />
 
                     <TextView
+                        android:id="@+id/tv_tablet_relations_label"
                         style="@style/Bili.MenuRowLabel"
                         android:text="关注与粉丝" />
 
@@ -1178,6 +1185,7 @@
                         android:text="退出登录" />
 
                     <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
+                </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>

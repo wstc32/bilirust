@@ -80,6 +80,20 @@ public final class DynamicDetailActivity extends AppCompatActivity {
     private OnLiveClick liveClick;
     private ScrollView scrollView;
     private View commentsSection;
+    private View wideTopBar;
+    private View wideComposer;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(contentBox, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16);
+        WideLayoutHelper.applyCenteredMaxWidth(wideComposer, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 12);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
     private boolean focusComment;
     private boolean didAutoScrollToComments;
     private LinearLayout contentBox;
@@ -142,6 +156,7 @@ public final class DynamicDetailActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(6), dp(16), dp(6));
+        wideTopBar = top;
         TextView back = text("返回", 16f, ThemeHelper.textPrimary(this), true);
         IconHelper.compoundStart(back, R.drawable.ic_line_chevron_left,
                 ThemeHelper.textPrimary(this), 18);
@@ -167,9 +182,11 @@ public final class DynamicDetailActivity extends AppCompatActivity {
             if (diff < dp(400)) loadReplies(false);
         });
 
-        root.addView(buildComposer());
+        wideComposer = buildComposer();
+        root.addView(wideComposer);
         DisplaySafeAreaHelper.applySafePadding(root);
         setContentView(root);
+        applyWideLayout();
 
         if (item != null) {
             renderItem(item);

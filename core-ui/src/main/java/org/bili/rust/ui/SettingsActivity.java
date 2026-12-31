@@ -158,6 +158,7 @@ public final class SettingsActivity extends AppCompatActivity {
         badge.setPadding(dp(10), dp(4), dp(10), dp(4));
         topBar.addView(badge);
         root.addView(topBar);
+        wideTopBar = topBar;
 
         View topDiv = new View(this);
         topDiv.setBackgroundColor(dividerColor);
@@ -187,15 +188,35 @@ public final class SettingsActivity extends AppCompatActivity {
             split.addView(vDiv, new LinearLayout.LayoutParams(Math.max(1, dp(0.8f)), ViewGroup.LayoutParams.MATCH_PARENT));
 
             split.addView(detailScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            wideBody = split;
             root.addView(split, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             activeSubPage = SubPage.PLAYBACK;
         } else {
+            wideBody = detailScroll;
             root.addView(detailScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             activeSubPage = SubPage.ROOT;
         }
 
         setContentView(root);
+        applyWideLayout();
         renderCurrent();
+    }
+
+    private View wideTopBar;
+    private View wideBody;
+
+    private void applyWideLayout() {
+        if (isTv) return;
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        if (wide) {
+            WideLayoutHelper.applyCenteredMaxWidth(wideBody, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
     }
 
     @Override

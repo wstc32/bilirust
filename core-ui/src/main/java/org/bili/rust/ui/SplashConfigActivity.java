@@ -153,6 +153,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
             topBar.addView(btnAdd);
         }
         root.addView(topBar);
+        wideTopBar = topBar;
 
         // Toggle row (strictly aligned with actual cold-start behavior)
         LinearLayout toggleRow = new LinearLayout(this);
@@ -185,6 +186,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
         });
         toggleRow.addView(sw);
         root.addView(toggleRow);
+        wideToggleRow = toggleRow;
 
         // Tabs: 官方开屏 / 本地自定义
         LinearLayout tabRow = new LinearLayout(this);
@@ -217,6 +219,7 @@ public final class SplashConfigActivity extends AppCompatActivity {
             tabRow.addView(wrap);
         }
         root.addView(tabRow);
+        wideTabRow = tabRow;
 
         View div = new View(this);
         div.setBackgroundColor(divColor);
@@ -261,12 +264,34 @@ public final class SplashConfigActivity extends AppCompatActivity {
         btnSave.setOnClickListener(v -> saveAndExit());
         bottomBar.addView(btnSave);
         root.addView(bottomBar);
+        wideBottomBar = bottomBar;
 
         setContentView(root);
+        applyWideLayout();
         renderTabs();
         renderContent();
         updateSummary();
         fetchOfficialSplash(officialItems.isEmpty());
+    }
+
+    private View wideTopBar;
+    private View wideToggleRow;
+    private View wideTabRow;
+    private View wideBottomBar;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideToggleRow, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 18);
+        WideLayoutHelper.applyCenteredMaxWidth(wideTabRow, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 16);
+        WideLayoutHelper.applyCenteredMaxWidth(contentHost, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideBottomBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 18);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+        if (contentHost != null) renderContent();
     }
 
     private void fetchOfficialSplash(boolean force) {

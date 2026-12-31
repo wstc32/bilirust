@@ -303,4 +303,66 @@ public final class MineLibraryHelper {
         container.addView(row, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
+
+    /**
+     * Re-arranges stacked library rows into {@code cols} columns (1 or 2)
+     * without losing existing row views or click listeners.
+     */
+    public static void relayoutLibraryColumns(LinearLayout container, int cols) {
+        if (container == null) return;
+        int targetCols = Math.max(1, Math.min(2, cols));
+        java.util.List<View> items = new java.util.ArrayList<>();
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View child = container.getChildAt(i);
+            if ("library_grid_row".equals(child.getTag()) && child instanceof LinearLayout) {
+                LinearLayout row = (LinearLayout) child;
+                for (int j = 0; j < row.getChildCount(); j++) {
+                    View cell = row.getChildAt(j);
+                    if (!"library_grid_spacer".equals(cell.getTag())) {
+                        items.add(cell);
+                    }
+                }
+            } else {
+                items.add(child);
+            }
+        }
+        container.removeAllViews();
+        for (View v : items) {
+            if (v.getParent() instanceof ViewGroup) {
+                ((ViewGroup) v.getParent()).removeView(v);
+            }
+        }
+        if (targetCols == 1) {
+            for (View v : items) {
+                container.addView(v, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            return;
+        }
+        Context ctx = container.getContext();
+        int gapPx = Math.round(16 * ctx.getResources().getDisplayMetrics().density);
+        for (int i = 0; i < items.size(); i += targetCols) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setTag("library_grid_row");
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setBaselineAligned(false);
+            for (int c = 0; c < targetCols; c++) {
+                if (c > 0) {
+                    View spacer = new View(ctx);
+                    spacer.setTag("library_grid_spacer");
+                    row.addView(spacer, new LinearLayout.LayoutParams(gapPx, 1));
+                }
+                if (i + c < items.size()) {
+                    row.addView(items.get(i + c), new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                } else {
+                    View empty = new View(ctx);
+                    empty.setTag("library_grid_spacer");
+                    row.addView(empty, new LinearLayout.LayoutParams(0, 1, 1f));
+                }
+            }
+            container.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
 }

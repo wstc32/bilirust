@@ -69,9 +69,11 @@ public final class RelationListActivity extends AppCompatActivity {
         top.addView(back);
         top.addView(tv("关注与粉丝", 19f, ThemeHelper.textPrimary(this), true));
         root.addView(top);
+        wideTopBar = top;
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
+        wideTabs = tabs;
         tabFollowing = tabView("关注", false);
         tabFollowers = tabView("粉丝", true);
         tabs.addView(tabFollowing, new LinearLayout.LayoutParams(0,
@@ -98,7 +100,23 @@ public final class RelationListActivity extends AppCompatActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        applyWideLayout();
         selectTab(followers);
+    }
+
+    private View wideTopBar;
+    private View wideTabs;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(wideTabs, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
     }
 
     private TextView tabView(String label, boolean isFollowers) {

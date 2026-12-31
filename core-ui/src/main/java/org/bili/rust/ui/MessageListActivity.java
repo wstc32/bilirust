@@ -35,6 +35,18 @@ public final class MessageListActivity extends AppCompatActivity {
     }
 
     private LinearLayout listBox;
+    private View wideTopBar;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
     private String playerClassName;
     private String kind = "reply_at";
 
@@ -66,6 +78,7 @@ public final class MessageListActivity extends AppCompatActivity {
         top.addView(back);
         top.addView(tv(titleText, 19f, ThemeHelper.textPrimary(this), true));
         root.addView(top);
+        wideTopBar = top;
         View div = new View(this);
         div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
                 this, R.color.cinema_divider));
@@ -79,6 +92,7 @@ public final class MessageListActivity extends AppCompatActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        applyWideLayout();
 
         TextView loading = tv("正在加载…", 13f, ThemeHelper.textSecondary(this), false);
         loading.setGravity(Gravity.CENTER);

@@ -86,6 +86,7 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         View spacer = new View(this);
         topBar.addView(spacer, new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
         root.addView(topBar);
+        wideTopBar = topBar;
 
         // Tab Strip
         LinearLayout tabs = new LinearLayout(this);
@@ -128,6 +129,7 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         });
         tabs.addView(nightPill);
         root.addView(tabs);
+        wideTabs = tabs;
 
         View div = new View(this);
         div.setBackgroundColor(dividerColor);
@@ -172,10 +174,30 @@ public final class ThemeCenterActivity extends AppCompatActivity {
         });
         bottomBar.addView(btnApply);
         root.addView(bottomBar);
+        wideBottomBar = bottomBar;
 
         setContentView(root);
+        applyWideLayout();
         renderGrid();
         updateBottomBar();
+    }
+
+    private View wideTopBar;
+    private View wideTabs;
+    private View wideBottomBar;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideTabs, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 20);
+        WideLayoutHelper.applyCenteredMaxWidth(gridHost, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideBottomBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 18);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+        if (gridHost != null) renderGrid();
     }
 
     private void notifyAppliedAndFinish(String toastMsg) {

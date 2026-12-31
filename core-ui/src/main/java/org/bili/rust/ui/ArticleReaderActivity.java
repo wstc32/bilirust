@@ -62,6 +62,20 @@ public final class ArticleReaderActivity extends AppCompatActivity {
     private BiliModels.ReplyItem replyTarget;
     private EditText etInput;
     private boolean sending;
+    private View wideTopBar;
+    private View wideComposer;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(contentBox, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16);
+        WideLayoutHelper.applyCenteredMaxWidth(wideComposer, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 12);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
 
     private long articleId() {
         long id = getIntent().getLongExtra("article_id", 0);
@@ -89,6 +103,7 @@ public final class ArticleReaderActivity extends AppCompatActivity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(6), dp(16), dp(6));
+        wideTopBar = top;
         TextView back = text("返回", 16f, ThemeHelper.textPrimary(this), true);
         IconHelper.compoundStart(back, R.drawable.ic_line_chevron_left,
                 ThemeHelper.textPrimary(this), 18);
@@ -114,9 +129,11 @@ public final class ArticleReaderActivity extends AppCompatActivity {
             if (diff < dp(400)) loadReplies(false);
         });
 
-        root.addView(buildComposer());
+        wideComposer = buildComposer();
+        root.addView(wideComposer);
         DisplaySafeAreaHelper.applySafePadding(root);
         setContentView(root);
+        applyWideLayout();
 
         renderFallback();
         buildCommentsSection();

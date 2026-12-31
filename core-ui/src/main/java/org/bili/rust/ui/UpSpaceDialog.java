@@ -227,11 +227,21 @@ public final class UpSpaceDialog {
         root.addView(tvSection);
 
         RecyclerView rv = new RecyclerView(ctx);
-        rv.setLayoutManager(new LinearLayoutManager(ctx));
+        int dialogWDp = LandscapeLayoutLogic.dialogWidthDp(
+                WideLayoutHelper.windowWidthDp(ctx),
+                LandscapeLayoutLogic.DIALOG_CONTENT_MAX_DP, 0.94f);
+        int upCols = LandscapeLayoutLogic.upSpaceGridColumns(dialogWDp);
+        if (upCols >= 2) {
+            rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(ctx, upCols));
+        } else {
+            rv.setLayoutManager(new LinearLayoutManager(ctx));
+        }
         VideoCardAdapter adapter = new VideoCardAdapter(card -> {
             dialog.dismiss();
             if (onOpenVideo != null) onOpenVideo.onOpenVideo(card);
         }, VideoCardAdapter.CardStyle.TABLET_BORDERLESS);
+        adapter.setColumns(upCols, Math.max(240f, dialogWDp - 32f));
+        adapter.setShowAvatar(upCols == 1);
         rv.setAdapter(adapter);
 
         int listH = Math.min((int) (420 * d), (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.54f));
@@ -331,12 +341,7 @@ public final class UpSpaceDialog {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         swipeRoot.setOnSwipeDismiss(dialog::dismiss);
         dialog.setContentView(swipeRoot);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min((int) (screenW * 0.94f), (int) (540 * d)), ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        WideLayoutHelper.configureDialogWindow(dialog, ctx, LandscapeLayoutLogic.DIALOG_CONTENT_MAX_DP, false);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }

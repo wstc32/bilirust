@@ -110,6 +110,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
                 }).show());
         top.addView(more);
         root.addView(top);
+        wideTopBar = top;
 
         LinearLayout entries = new LinearLayout(this);
         entries.setOrientation(LinearLayout.HORIZONTAL);
@@ -127,6 +128,7 @@ public final class MessageCenterActivity extends AppCompatActivity {
                     MessageListActivity.launch(this, "fans", playerClassName);
                 });
         root.addView(entries);
+        wideEntries = entries;
 
         View div = new View(this);
         div.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
@@ -141,7 +143,23 @@ public final class MessageCenterActivity extends AppCompatActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        applyWideLayout();
         loadAll();
+    }
+
+    private View wideTopBar;
+    private View wideEntries;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(wideEntries, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(sessionBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
     }
 
     private TextView addEntry(LinearLayout parent, int icon, int color, String label,

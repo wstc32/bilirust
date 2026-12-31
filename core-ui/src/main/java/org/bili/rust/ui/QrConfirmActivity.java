@@ -152,6 +152,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
+        wideContent = content;
         DisplaySafeAreaHelper.applySafePadding(content, true, false, true, true);
 
         // 中部 logo：粉色圆角块 + 白字，下方「哔哩哔哩」
@@ -238,6 +239,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
         spinner.setVisibility(View.GONE);
         wrap.addView(spinner, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
         setContentView(wrap);
+        applyWideLayout();
 
         boolean ready = loggedIn();
         AuthDiagnostics.logConfirmEnter(ready, authCodePath);
@@ -247,6 +249,18 @@ public final class QrConfirmActivity extends AppCompatActivity {
             statusTv.setText("请先登录本机账号后再扫码授权其他设备");
         }
     }
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.QR_CARD_MAX_DP, 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
+    }
+
+    private View wideContent;
 
     @Override
     protected void onDestroy() {

@@ -90,7 +90,8 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         root.setBackgroundColor(ContextCompat.getColor(this, R.color.yt_surface_root));
         DisplaySafeAreaHelper.applySafePadding(root);
 
-        root.addView(buildTopBar());
+        wideTopBar = buildTopBar();
+        root.addView(wideTopBar);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
@@ -98,6 +99,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(6), dp(16), dp(16));
+        wideContent = content;
         scroll.addView(content);
         root.addView(scroll);
 
@@ -170,9 +172,27 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         visibilityValue = tv("所有人可见", 14f, secondary(), false);
         content.addView(optionRow(R.drawable.ic_line_eye, "可见范围", visibilityValue, v -> pickVisibility()));
 
-        root.addView(buildToolbar());
+        wideToolbar = buildToolbar();
+        root.addView(wideToolbar);
         setContentView(root);
+        applyWideLayout();
         refreshPublishState();
+    }
+
+    private View wideTopBar;
+    private View wideContent;
+    private View wideToolbar;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16);
+        WideLayoutHelper.applyCenteredMaxWidth(wideToolbar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 10);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
     }
 
     private View buildTopBar() {

@@ -98,6 +98,7 @@ public final class ChoiceSheetDialog {
         root.addView(cancel);
 
         dialog.setContentView(root);
+        WideLayoutHelper.configureBottomSheetForWide(dialog, ctx, LandscapeLayoutLogic.DIALOG_STANDARD_MAX_DP);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }

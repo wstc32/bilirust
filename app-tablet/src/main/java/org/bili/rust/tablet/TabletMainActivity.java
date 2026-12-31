@@ -53,8 +53,7 @@ public final class TabletMainActivity extends AppCompatActivity {
     private boolean bangumiHasMore = true;
 
     private int computeBangumiSpan() {
-        float w = getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
+        float w = contentWidthDp();
         return Math.max(2, Math.min(6, Math.round(w / 120f)));
     }
     private View minePanel;
@@ -644,11 +643,12 @@ public final class TabletMainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed() || tabletLibraryContainer == null) return;
                 String cover = (wl != null && !wl.isEmpty()) ? wl.get(0).pic : "";
                 int cnt = wl != null ? wl.size() : 0;
-                org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
-                        TabletMainActivity.this, tabletLibraryContainer,
-                        "稍后观看", cnt + " 个视频 · 私享", cover, "稍后",
-                        () -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
-            }
+                        org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
+                                TabletMainActivity.this, tabletLibraryContainer,
+                                "稍后观看", cnt + " 个视频 · 私享", cover, "稍后",
+                                () -> openMineSublist("稍后再看", () -> repo.getWatchLater(videoCallback)));
+                        applyTabletMineLibraryColumns();
+                    }
             @Override public void onError(String message) {}
         });
 
@@ -668,6 +668,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                                     TabletMainActivity.this, tabletLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", cov, "收藏",
                                     () -> openFavFolder(f));
+                            applyTabletMineLibraryColumns();
                         }
                         @Override
                         public void onError(String message) {
@@ -676,6 +677,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                                     TabletMainActivity.this, tabletLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", "", "收藏",
                                     () -> openFavFolder(f));
+                            applyTabletMineLibraryColumns();
                         }
                     });
                 }
@@ -684,6 +686,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                             TabletMainActivity.this, tabletLibraryContainer,
                             "查看全部收藏夹 (" + folders.size() + ")", "点击选择更多收藏夹", "", "全部",
                             TabletMainActivity.this::openFavorites);
+                    applyTabletMineLibraryColumns();
                 }
             }
             @Override public void onError(String message) {}
@@ -1019,10 +1022,17 @@ public final class TabletMainActivity extends AppCompatActivity {
         }
     }
 
+    private void applyTabletMineLibraryColumns() {
+        if (tabletLibraryContainer == null) return;
+        int cols = org.bili.rust.ui.LandscapeLayoutLogic.mineLibraryColumns(contentWidthDp());
+        org.bili.rust.ui.MineLibraryHelper.relayoutLibraryColumns(tabletLibraryContainer, cols);
+    }
+
     private void applyTabletMineSafePadding(int baseCardTop, int baseCardBot,
                                             int baseBodyTop, int baseBodyBot) {
         float density = getResources().getDisplayMetrics().density;
-        float sideDp = Math.max(24f, (contentWidthDp() - 1120f) / 2f);
+        int sideDp = org.bili.rust.ui.LandscapeLayoutLogic.centeredSidePaddingDp(
+                contentWidthDp(), org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP, 24);
         int sidePx = Math.round(sideDp * density);
         View card = findViewById(R.id.tablet_card_account);
         if (card != null) {
@@ -1034,6 +1044,13 @@ public final class TabletMainActivity extends AppCompatActivity {
             body.setPadding(sidePx, Math.max(0, baseBodyTop),
                     sidePx + safeInsetRight, Math.max(0, baseBodyBot));
         }
+        View menuContainer = findViewById(R.id.tablet_mine_menu_container);
+        if (menuContainer != null) {
+            int menuSide = Math.max(0, sidePx - Math.round(8 * density));
+            menuContainer.setPadding(menuSide, menuContainer.getPaddingTop(),
+                    menuSide + safeInsetRight, menuContainer.getPaddingBottom());
+        }
+        applyTabletMineLibraryColumns();
     }
 
     private void applyTabletFeedSafeInsets() {

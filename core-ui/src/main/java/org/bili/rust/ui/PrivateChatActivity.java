@@ -95,6 +95,7 @@ public final class PrivateChatActivity extends AppCompatActivity {
         top.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(top);
+        wideTopBar = top;
         root.addView(divider());
 
         scroll = new ScrollView(this);
@@ -159,10 +160,27 @@ public final class PrivateChatActivity extends AppCompatActivity {
                         });
             });
             composer.addView(send);
+            wideComposer = composer;
             root.addView(composer);
         }
         setContentView(root);
+        applyWideLayout();
         load(0, false);
+    }
+
+    private View wideTopBar;
+    private View wideComposer;
+
+    private void applyWideLayout() {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
+        WideLayoutHelper.applyCenteredMaxWidth(bubbleBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+        WideLayoutHelper.applyCenteredMaxWidth(wideComposer, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyWideLayout();
     }
 
     private void load(long endSeqno, boolean older) {

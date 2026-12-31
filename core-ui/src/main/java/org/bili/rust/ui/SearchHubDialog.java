@@ -230,12 +230,7 @@ public final class SearchHubDialog {
         });
 
         dialog.setContentView(card);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min((int) (screenW * 0.92f), (int) (500 * d)), ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        WideLayoutHelper.configureDialogWindow(dialog, ctx, LandscapeLayoutLogic.DIALOG_STANDARD_MAX_DP, false);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }

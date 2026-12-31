@@ -49,6 +49,7 @@ public final class BangumiDetailDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, maxH));
         dialog.setContentView(root);
+        WideLayoutHelper.configureBottomSheetForWide(dialog, act, LandscapeLayoutLogic.DIALOG_CONTENT_MAX_DP);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
         BiliRepository.get(act).getBangumiDetail(item.seasonId, item.epId,

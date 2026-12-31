@@ -930,13 +930,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         sheet.addView(cancel);
 
         dialog.setContentView(sheet);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setGravity(Gravity.BOTTOM);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        WideLayoutHelper.configureDialogWindow(dialog, ctx, LandscapeLayoutLogic.DIALOG_STANDARD_MAX_DP, true);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
     }
