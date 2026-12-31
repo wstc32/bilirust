@@ -31,6 +31,8 @@ import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 
+import org.bili.rust.bridge.AuthDiagnostics;
+import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 
 import java.util.List;
@@ -339,31 +341,60 @@ public final class ScanQrActivity extends AppCompatActivity
                 .show();
     }
 
-    private static final int REQ_CONFIRM = 43;
-
-    /** 扫到码后进完整确认页（官方扫码登录布局），不再只弹个窗。 */
     private void confirmAuthorize(String qrInput) {
         if (handled || qrInput == null || qrInput.isEmpty()) return;
         handled = true;
         stopCamera();
-        startActivityForResult(QrConfirmActivity.intent(this, qrInput), REQ_CONFIRM);
+        final boolean authCodePath = isAuthCodeInput(qrInput);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("确认授权登录")
+                .setMessage("将使用本机已登录账号授权另一台设备（HD / TV）登录，确认继续？")
+                .setNegativeButton("取消", (d, w) -> {
+                    handled = false;
+                    if (preview.getHolder().getSurface() != null
+                            && preview.getHolder().getSurface().isValid()) {
+                        startCamera(preview.getHolder());
+                    }
+                })
+                .setPositiveButton("确认授权", (d, w) -> {
+                    BiliModels.AccountSession saved = BiliRepository.get(this).getSavedSession();
+                    boolean loggedIn = saved != null && saved.mid > 0
+                            && saved.sessdata != null && !saved.sessdata.isEmpty();
+                    AuthDiagnostics.logConfirmTap(loggedIn, authCodePath);
+                    status.setText("正在授权…");
+                    BiliRepository.get(this).confirmQrLogin(qrInput,
+                            new BiliRepository.Callback<String>() {
+                                @Override public void onSuccess(String data) {
+                                    AuthDiagnostics.logAuthorizeResult(true, authCodePath, false, null);
+                                    M3Feedback.snackbar(ScanQrActivity.this, data,
+                                            Toast.LENGTH_LONG).show();
+                                    finish();
+                                }
+                                @Override public void onError(String message) {
+                                    AuthDiagnostics.logAuthorizeResult(false, authCodePath, false, message);
+                                    status.setText("授权失败：" + message);
+                                    handled = false;
+                                    if (preview.getHolder().getSurface() != null
+                                            && preview.getHolder().getSurface().isValid()) {
+                                        startCamera(preview.getHolder());
+                                    }
+                                }
+                            });
+                })
+                .setCancelable(false)
+                .show();
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_CONFIRM) return;
-        if (resultCode == QrConfirmActivity.RESULT_AUTHORIZED) {
-            finish();
-        } else {
-            // 放弃/返回：回扫一扫继续扫
-            handled = false;
-            status.setText("将 HD / TV 上的登录二维码放入框内");
-            if (preview.getHolder().getSurface() != null
-                    && preview.getHolder().getSurface().isValid()) {
-                startCamera(preview.getHolder());
+    private static boolean isAuthCodeInput(String input) {
+        if (input == null || input.isEmpty()) return false;
+        int q = input.indexOf('?');
+        String query = q >= 0 ? input.substring(q + 1) : input;
+        for (String pair : query.split("&")) {
+            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
+                return true;
             }
         }
+        return false;
     }
 
     private TextView tv(String s, float size, int color, boolean bold) {

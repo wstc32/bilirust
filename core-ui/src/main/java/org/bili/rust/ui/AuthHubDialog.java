@@ -28,6 +28,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.bili.rust.bridge.AuthDiagnostics;
 import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 
@@ -615,8 +616,23 @@ public final class AuthHubDialog {
         ok.setOnClickListener(v -> {
             String input = et.getText().toString().trim();
             if (input.isEmpty()) return;
-            if (dialog.isShowing()) dialog.dismiss();
-            QrConfirmActivity.launch(ctx, input);
+            boolean authCodePath = isAuthCodeInput(input);
+            BiliModels.AccountSession saved = repo.getSavedSession();
+            boolean loggedIn = saved != null && saved.mid > 0
+                    && saved.sessdata != null && !saved.sessdata.isEmpty();
+            AuthDiagnostics.logConfirmTap(loggedIn, authCodePath);
+            repo.confirmQrLogin(input, new BiliRepository.Callback<String>() {
+                @Override
+                public void onSuccess(String data) {
+                    AuthDiagnostics.logAuthorizeResult(true, authCodePath, false, null);
+                    M3Feedback.snackbar(ctx, data, Toast.LENGTH_LONG).show();
+                    if (dialog.isShowing()) dialog.dismiss();
+                }
+                @Override public void onError(String message) {
+                    AuthDiagnostics.logAuthorizeResult(false, authCodePath, false, message);
+                    M3Feedback.snackbar(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show();
+                }
+            });
         });
         row.addView(ok, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -629,6 +645,18 @@ public final class AuthHubDialog {
         }
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+    }
+
+    private static boolean isAuthCodeInput(String input) {
+        if (input == null || input.isEmpty()) return false;
+        int q = input.indexOf('?');
+        String query = q >= 0 ? input.substring(q + 1) : input;
+        for (String pair : query.split("&")) {
+            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void addPrimaryPinkBtn(Context ctx, LinearLayout root, String label, float d, Runnable onClick) {

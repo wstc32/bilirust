@@ -871,7 +871,6 @@ fn build_tv_playurl_headers(
 pub struct BiliClient {
     http: reqwest::Client,
     session: Arc<RwLock<AccountSession>>,
-    session_epoch: Arc<AtomicU64>,
     incognito: Arc<RwLock<bool>>,
     wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
     roaming: Arc<RwLock<RoamingConfig>>,
@@ -896,7 +895,6 @@ impl BiliClient {
         Ok(Self {
             http,
             session: Arc::new(RwLock::new(AccountSession::default())),
-            session_epoch: Arc::new(AtomicU64::new(0)),
             incognito: Arc::new(RwLock::new(false)),
             wbi_keys: Arc::new(RwLock::new(None)),
             roaming: Arc::new(RwLock::new(RoamingConfig::default())),
@@ -1306,7 +1304,6 @@ impl BiliClient {
     pub async fn set_session(&self, session: AccountSession) {
         let mut guard = self.session.write().await;
         *guard = session;
-        self.session_epoch.fetch_add(1, Ordering::SeqCst);
     }
 
     pub async fn get_session(&self) -> AccountSession {
@@ -4742,7 +4739,6 @@ impl BiliClient {
                 buvid3: prev.buvid3.clone(),
                 buvid: prev.buvid.clone(),
                 access_token: if same { prev.access_token.clone() } else { String::new() },
-                access_token_flavor: if same { prev.access_token_flavor.clone() } else { String::new() },
                 refresh_token: if same { prev.refresh_token.clone() } else { String::new() },
                 app_access_token: if same { prev.app_access_token.clone() } else { String::new() },
                 app_refresh_token: if same { prev.app_refresh_token.clone() } else { String::new() },
@@ -4999,17 +4995,6 @@ impl BiliClient {
     ///   via oauth2/info + oauth2/refresh_token, then
     ///   check -> scene -> confirm signed with the android identity.
     pub async fn confirm_qr_login(&self, qr_input: &str) -> Result<String, NetError> {
-        self.confirm_qr_login_env(qr_input, false).await
-    }
-
-    /// `public_env`: user picked 公共环境 on the confirm page (one-day
-    /// validity) vs 安全环境. Only the web qrcode_key path carries an
-    /// env_key; the HD/TV auth_code h5 confirm has no environment
-    /// parameter (device session lifetime decides), so it is ignored
-    /// there and the UI says so.
-    pub async fn confirm_qr_login_env(
-        &self, qr_input: &str, public_env: bool,
-    ) -> Result<String, NetError> {
         let session = self.session.read().await.clone();
         if session.sessdata.is_empty() || session.bili_jct.is_empty() {
             return Err(NetError::Api {
@@ -5037,10 +5022,11 @@ impl BiliClient {
             // Exchange may have rotated cookies; confirm must use the
             // freshest csrf paired with this credential.
             let session = self.session.read().await.clone();
-            match self.web_qr_confirm_signed(&qrcode_key, &session, &token, public_env).await {
+            match self.web_qr_confirm_signed(&qrcode_key, &session, &token).await {
                 Ok(()) => return Ok("已成功授权对方设备登录".to_string()),
                 Err(e) => {
-                    let auth_failed = should_retry_qr_confirm_with_fresh_app_token(&e);
+                    let auth_failed = matches!(&e, NetError::Api { code, .. }
+                        if *code == -663 || *code == -101 || *code == 61000);
                     last_err = Some(e);
                     if attempt == 0 && auth_failed {
                         // Stored app credential is stale/revoked or was
@@ -5061,7 +5047,6 @@ impl BiliClient {
 
     async fn web_qr_confirm_signed(
         &self, qrcode_key: &str, session: &AccountSession, access_token: &str,
-        public_env: bool,
     ) -> Result<(), NetError> {
         let id = &ANDROID_IDENTITY;
         let buvid = self.ensure_device_buvid(session).await;
@@ -5098,19 +5083,10 @@ impl BiliClient {
                     transient = t.to_string();
                 }
                 if let Some(list) = data["env_show_list"].as_array() {
-                    // 用户在确认页选的环境决定 env_key：公共 vs 安全，
-                    // 找不到对应项才回退安全/首项，不假装生效。
                     let pick = list.iter().find(|e| {
                         let n = e["name"].as_str().unwrap_or("");
-                        if public_env {
-                            n.contains("公共") || n.to_lowercase().contains("public")
-                        } else {
-                            n.contains("安全") || n.to_lowercase().contains("secure")
-                        }
-                    }).or_else(|| list.iter().find(|e| {
-                        let n = e["name"].as_str().unwrap_or("");
                         n.contains("安全") || n.to_lowercase().contains("secure")
-                    })).or_else(|| list.first());
+                    }).or_else(|| list.first());
                     if let Some(e) = pick {
                         for k in ["env_key", "key", "id", "value"] {
                             if let Some(v) = e[k].as_str() { env_key = v.to_string(); break; }
@@ -5179,9 +5155,10 @@ impl BiliClient {
                 .map(|d| d.as_nanos()).unwrap_or(0))
         };
         let buvid = generate_buvid(&seed);
-        let mut guard = self.session.write().await;
-        if guard.buvid.is_empty() {
-            guard.buvid = buvid.clone();
+        let mut updated = self.session.read().await.clone();
+        if updated.buvid.is_empty() {
+            updated.buvid = buvid.clone();
+            self.set_session(updated).await;
         }
         buvid
     }
@@ -5224,7 +5201,6 @@ impl BiliClient {
     async fn oauth2_refresh(&self, session: &AccountSession) -> Result<String, NetError> {
         let id = &ANDROID_IDENTITY;
         let buvid = self.ensure_device_buvid(session).await;
-        let expected_mid = session.mid;
         let form = app_sign(vec![
             ("access_key".into(), session.app_access_token.clone()),
             ("refresh_token".into(), session.app_refresh_token.clone()),
@@ -5241,14 +5217,14 @@ impl BiliClient {
         if token.is_empty() {
             return Err(NetError::Invalid("刷新授权凭证失败：未返回 access_token".into()));
         }
-        let mut guard = self.session.write().await;
-        merge_app_token_into_session(
-            &mut guard,
-            expected_mid,
-            &token,
-            data,
-            "会话已变更，丢弃过期的刷新结果",
-        )?;
+        let mut updated = self.session.read().await.clone();
+        updated.app_access_token = token.clone();
+        if let Some(rt) = data["refresh_token"].as_str()
+            .or_else(|| data["token_info"]["refresh_token"].as_str()) {
+            if !rt.is_empty() { updated.app_refresh_token = rt.to_string(); }
+        }
+        apply_cookie_info(&mut updated, data);
+        self.set_session(updated).await;
         Ok(token)
     }
 
@@ -5259,7 +5235,6 @@ impl BiliClient {
         let id = &ANDROID_IDENTITY;
         let session = self.session.read().await.clone();
         let buvid = self.ensure_device_buvid(&session).await;
-        let expected_mid = session.mid;
         let headers = id.headers(&buvid, None);
         let form = app_sign(vec![
             ("local_id".into(), "0".into()),
@@ -5303,50 +5278,19 @@ impl BiliClient {
             if token.is_empty() {
                 return Err(NetError::Invalid("换取授权凭证失败：poll 未返回 access_token".into()));
             }
-            let mut guard = self.session.write().await;
-            merge_app_token_into_session(
-                &mut guard,
-                expected_mid,
-                &token,
-                data,
-                "会话已变更，丢弃过期的授权换取结果",
-            )?;
+            let mut updated = self.session.read().await.clone();
+            updated.app_access_token = token.clone();
+            if let Some(rt) = data["refresh_token"].as_str()
+                .or_else(|| data["token_info"]["refresh_token"].as_str()) {
+                if !rt.is_empty() { updated.app_refresh_token = rt.to_string(); }
+            }
+            apply_cookie_info(&mut updated, data);
+            self.set_session(updated).await;
             return Ok(token);
         }
         Err(NetError::Invalid("换取授权凭证超时，请重试".into()))
     }
 
-}
-
-fn should_retry_qr_confirm_with_fresh_app_token(err: &NetError) -> bool {
-    matches!(
-        err,
-        NetError::Api { code, .. }
-            if *code == -663 || *code == -101 || *code == 61000 || *code == -400
-    )
-}
-
-fn merge_app_token_into_session(
-    guard: &mut AccountSession,
-    expected_mid: i64,
-    token: &str,
-    data: &Value,
-    stale_err: &str,
-) -> Result<(), NetError> {
-    if guard.mid <= 0 || (expected_mid > 0 && guard.mid != expected_mid) {
-        return Err(NetError::Invalid(stale_err.into()));
-    }
-    guard.app_access_token = token.to_string();
-    if let Some(rt) = data["refresh_token"]
-        .as_str()
-        .or_else(|| data["token_info"]["refresh_token"].as_str())
-    {
-        if !rt.is_empty() {
-            guard.app_refresh_token = rt.to_string();
-        }
-    }
-    apply_cookie_info(guard, data);
-    Ok(())
 }
 
 /// One original-client flavor identity: appkey/appsec, mobi_app,
@@ -8603,107 +8547,6 @@ mod tests {
         assert_eq!(s.mid, 0);
         assert!(s.sessdata.is_empty());
         assert!(s.cookie_header(false).is_empty());
-    }
-
-    #[tokio::test]
-    async fn set_session_increments_epoch_and_buvid_generation_preserves_it() {
-        let client = BiliClient::new().expect("client should initialize");
-        assert_eq!(client.session_epoch.load(Ordering::SeqCst), 0);
-
-        let mut s = AccountSession::default();
-        s.mid = 12345;
-        s.buvid3 = "test-buvid3".into();
-        client.set_session(s.clone()).await;
-        let epoch_after_login = client.session_epoch.load(Ordering::SeqCst);
-        assert_eq!(epoch_after_login, 1);
-
-        let buvid = client.ensure_device_buvid(&s).await;
-        assert!(!buvid.is_empty());
-        assert_eq!(client.session_epoch.load(Ordering::SeqCst), epoch_after_login);
-
-        // Simulate logout / account switch
-        client.set_session(AccountSession::default()).await;
-        assert_eq!(client.session_epoch.load(Ordering::SeqCst), epoch_after_login + 1);
-    }
-
-    #[tokio::test]
-    async fn app_token_merge_allows_same_account_set_session_and_rejects_logout_or_switch() {
-        let client = BiliClient::new().expect("client should initialize");
-        let mut initial = AccountSession::default();
-        initial.mid = 12345;
-        initial.uname = "old".into();
-        initial.access_token_flavor = "android_hd".into();
-        client.set_session(initial).await;
-
-        // Simulate concurrent same-account refresh_profile advancing session_epoch.
-        let epoch_before = client.session_epoch.load(Ordering::SeqCst);
-        let mut refreshed = AccountSession::default();
-        refreshed.mid = 12345;
-        refreshed.uname = "updated".into();
-        refreshed.level = 6;
-        refreshed.access_token_flavor = "android_hd".into();
-        client.set_session(refreshed).await;
-        assert_eq!(client.session_epoch.load(Ordering::SeqCst), epoch_before + 1);
-
-        let data = serde_json::json!({ "refresh_token": "new_app_rt" });
-        {
-            let mut guard = client.session.write().await;
-            merge_app_token_into_session(
-                &mut guard,
-                12345,
-                "new_app_tok",
-                &data,
-                "stale",
-            )
-            .expect("same-account session update must not discard app token");
-            assert_eq!(guard.app_access_token, "new_app_tok");
-            assert_eq!(guard.app_refresh_token, "new_app_rt");
-            assert_eq!(guard.uname, "updated");
-            assert_eq!(guard.level, 6);
-            assert_eq!(guard.access_token_flavor, "android_hd");
-        }
-
-        // Logout (mid == 0) must still discard stale write-back.
-        client.set_session(AccountSession::default()).await;
-        {
-            let mut guard = client.session.write().await;
-            assert!(merge_app_token_into_session(&mut guard, 12345, "stale_tok", &data, "stale").is_err());
-            assert!(guard.app_access_token.is_empty());
-        }
-
-        // Account switch (different mid) must still discard stale write-back.
-        let mut other = AccountSession::default();
-        other.mid = 67890;
-        other.app_access_token = "other_tok".into();
-        client.set_session(other).await;
-        {
-            let mut guard = client.session.write().await;
-            assert!(merge_app_token_into_session(&mut guard, 12345, "stale_tok", &data, "stale").is_err());
-            assert_eq!(guard.app_access_token, "other_tok");
-        }
-    }
-
-    #[test]
-    fn qr_confirm_retry_error_codes_include_minus_400() {
-        for code in [-663, -101, 61000, -400] {
-            assert!(
-                should_retry_qr_confirm_with_fresh_app_token(&NetError::Api {
-                    code,
-                    message: "err".into(),
-                }),
-                "expected code {code} to trigger retry"
-            );
-        }
-        for code in [86038, 0] {
-            assert!(
-                !should_retry_qr_confirm_with_fresh_app_token(&NetError::Api {
-                    code,
-                    message: "err".into(),
-                }),
-                "expected code {code} not to trigger retry"
-            );
-        }
-        assert!(!should_retry_qr_confirm_with_fresh_app_token(&NetError::Invalid("bad".into())));
     }
 
     #[test]

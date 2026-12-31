@@ -47,7 +47,6 @@ public final class BiliRepository {
     }
     private final SharedPreferences prefs;
     private final Object nativeSessionLock = new Object();
-    private final Object sessionPrefsLock = new Object();
     private volatile String pendingRoamingConfigJson = null;
     private volatile boolean roamingConfigDirty = false;
     private final AtomicLong sessionEpoch = new AtomicLong(0);
@@ -332,13 +331,9 @@ public final class BiliRepository {
     }
 
     public void saveSession(BiliModels.AccountSession session) {
-        final String json;
-        final long myEpoch;
-        synchronized (sessionPrefsLock) {
-            json = persistSessionToPrefs(session);
-            if (json == null) return;
-            myEpoch = sessionEpoch.incrementAndGet();
-        }
+        final String json = persistSessionToPrefs(session);
+        if (json == null) return;
+        final long myEpoch = sessionEpoch.incrementAndGet();
         executor.execute(() -> applyNativeSessionIfLatest(json, myEpoch));
     }
 
@@ -389,11 +384,8 @@ public final class BiliRepository {
     }
 
     public void clearSession() {
-        final long myEpoch;
-        synchronized (sessionPrefsLock) {
-            prefs.edit().remove(KEY_SESSION).apply();
-            myEpoch = sessionEpoch.incrementAndGet();
-        }
+        prefs.edit().remove(KEY_SESSION).apply();
+        final long myEpoch = sessionEpoch.incrementAndGet();
         executor.execute(() -> applyNativeSessionIfLatest("{}", myEpoch));
     }
 
@@ -1015,7 +1007,7 @@ public final class BiliRepository {
     }
 
     public void qrGenerate(String flavor, Callback<BiliModels.QrCodeInfo> cb) {
-        runAsyncNoRetry(() -> {
+        runAsync(() -> {
             try {
                 JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate(flavor));
                 BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
@@ -1033,7 +1025,7 @@ public final class BiliRepository {
     }
 
     public void qrPoll(String qrcodeKey, String flavor, Callback<BiliModels.QrPollResult> cb) {
-        runAsyncNoRetry(() -> {
+        runAsync(() -> {
             try {
                 JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey, flavor));
                 BiliModels.QrPollResult res = new BiliModels.QrPollResult();
@@ -1165,79 +1157,56 @@ public final class BiliRepository {
     }
 
     public void refreshProfile(Callback<BiliModels.AccountSession> cb) {
-        final long startEpoch = sessionEpoch.get();
         runAsync(() -> {
             JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
             BiliModels.AccountSession s = parseSession(o);
-            final String jsonToApply;
-            final long myEpoch;
-            synchronized (sessionPrefsLock) {
-                if (sessionEpoch.get() != startEpoch) {
-                    return s;
-                }
-                BiliModels.AccountSession saved = getSavedSession();
-                if (saved != null && saved.mid > 0 && (s.mid <= 0 || s.mid == saved.mid)) {
-                    // Partial nav/stat failure must never erase known
-                    // profile data (LV6 -> LV0, stats vanishing).
-                    if (s.mid <= 0) s.mid = saved.mid;
-                    if (s.uname == null || s.uname.isEmpty()) s.uname = saved.uname;
-                    if (s.face == null || s.face.isEmpty()) s.face = saved.face;
-                    if (s.sessdata == null || s.sessdata.isEmpty()) s.sessdata = saved.sessdata;
-                    if (s.biliJct == null || s.biliJct.isEmpty()) s.biliJct = saved.biliJct;
-                    if (s.dedeUserid == null || s.dedeUserid.isEmpty()) s.dedeUserid = saved.dedeUserid;
-                    if (s.buvid3 == null || s.buvid3.isEmpty()) s.buvid3 = saved.buvid3;
-                    if (s.level <= 0) s.level = saved.level;
-                    if (s.coins <= 0) s.coins = saved.coins;
-                    if (s.currentExp <= 0) s.currentExp = saved.currentExp;
-                    if (s.nextExp <= 0) s.nextExp = saved.nextExp;
-                    if (s.dynamicCount <= 0) s.dynamicCount = saved.dynamicCount;
-                    if (s.following <= 0) s.following = saved.following;
-                    if (s.follower <= 0) s.follower = saved.follower;
-                    if (s.bcoin <= 0) s.bcoin = saved.bcoin;
-                    s.seniorMember = s.seniorMember || saved.seniorMember;
-                    preserveSessionFlavorAndTokens(s, saved);
-                }
-                if (s.mid > 0 && !s.sessdata.isEmpty()) {
-                    jsonToApply = persistSessionToPrefs(s);
-                    myEpoch = jsonToApply != null ? sessionEpoch.incrementAndGet() : -1L;
-                } else {
-                    jsonToApply = null;
-                    myEpoch = -1L;
-                }
+            BiliModels.AccountSession saved = getSavedSession();
+            if (saved != null && saved.mid > 0 && (s.mid <= 0 || s.mid == saved.mid)) {
+                // Partial nav/stat failure must never erase known
+                // profile data (LV6 -> LV0, stats vanishing).
+                if (s.mid <= 0) s.mid = saved.mid;
+                if (s.uname == null || s.uname.isEmpty()) s.uname = saved.uname;
+                if (s.face == null || s.face.isEmpty()) s.face = saved.face;
+                if (s.sessdata == null || s.sessdata.isEmpty()) s.sessdata = saved.sessdata;
+                if (s.biliJct == null || s.biliJct.isEmpty()) s.biliJct = saved.biliJct;
+                if (s.dedeUserid == null || s.dedeUserid.isEmpty()) s.dedeUserid = saved.dedeUserid;
+                if (s.buvid3 == null || s.buvid3.isEmpty()) s.buvid3 = saved.buvid3;
+                if (s.level <= 0) s.level = saved.level;
+                if (s.coins <= 0) s.coins = saved.coins;
+                if (s.currentExp <= 0) s.currentExp = saved.currentExp;
+                if (s.nextExp <= 0) s.nextExp = saved.nextExp;
+                if (s.dynamicCount <= 0) s.dynamicCount = saved.dynamicCount;
+                if (s.following <= 0) s.following = saved.following;
+                if (s.follower <= 0) s.follower = saved.follower;
+                if (s.bcoin <= 0) s.bcoin = saved.bcoin;
+                s.seniorMember = s.seniorMember || saved.seniorMember;
+                preserveSessionFlavorAndTokens(s, saved);
             }
-            if (jsonToApply != null) {
-                executor.execute(() -> applyNativeSessionIfLatest(jsonToApply, myEpoch));
+            if (s.mid > 0 && !s.sessdata.isEmpty()) {
+                saveSession(s);
             }
             return s;
         }, cb);
     }
 
     public void loginWithCookies(String sessdata, String biliJct, String dedeUserId, Callback<BiliModels.AccountSession> cb) {
-        runAsyncNoRetry(() -> {
+        runAsync(() -> {
             BiliModels.AccountSession s = new BiliModels.AccountSession();
             s.sessdata = sessdata != null ? sessdata : "";
             s.biliJct = biliJct != null ? biliJct : "";
             s.dedeUserid = dedeUserId != null ? dedeUserId : "";
             try { s.mid = Long.parseLong(s.dedeUserid); } catch (Exception ignored) {}
-            final String initialJson;
-            final long epoch1;
-            synchronized (sessionPrefsLock) {
-                initialJson = persistSessionToPrefs(s);
-                epoch1 = initialJson != null ? sessionEpoch.incrementAndGet() : -1L;
-            }
+            String initialJson = persistSessionToPrefs(s);
             if (initialJson != null) {
+                long epoch1 = sessionEpoch.incrementAndGet();
                 applyNativeSessionIfLatest(initialJson, epoch1);
             }
             JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
             BiliModels.AccountSession full = parseSession(o);
             if (full.mid > 0) {
-                final String fullJson;
-                final long epoch2;
-                synchronized (sessionPrefsLock) {
-                    fullJson = persistSessionToPrefs(full);
-                    epoch2 = fullJson != null ? sessionEpoch.incrementAndGet() : -1L;
-                }
+                String fullJson = persistSessionToPrefs(full);
                 if (fullJson != null) {
+                    long epoch2 = sessionEpoch.incrementAndGet();
                     applyNativeSessionIfLatest(fullJson, epoch2);
                 }
             }
@@ -1246,22 +1215,15 @@ public final class BiliRepository {
     }
 
     public void confirmQrLogin(String qrInput, Callback<String> cb) {
-        confirmQrLogin(qrInput, false, cb);
-    }
-
-    /** publicEnv: 用户在确认页选的登录环境，真实传给 Rust 选 env_key。 */
-    public void confirmQrLogin(String qrInput, boolean publicEnv, Callback<String> cb) {
-        final long startEpoch = sessionEpoch.get();
         final boolean authCodePath = isAuthCodeInput(qrInput);
-        runAsyncNoRetry(() -> {
-            AuthDiagnostics.logRepoConfirmStart(publicEnv, authCodePath);
+        runAsync(() -> {
+            AuthDiagnostics.logRepoConfirmStart(false, authCodePath);
             String msg;
             try {
-                msg = String.valueOf(unwrapData(
-                        BiliNative.nativeConfirmQrLoginEnv(qrInput, publicEnv)));
-                AuthDiagnostics.logRepoConfirmResult(true, publicEnv, null);
+                msg = String.valueOf(unwrapData(BiliNative.nativeConfirmQrLogin(qrInput)));
+                AuthDiagnostics.logRepoConfirmResult(true, false, null);
             } catch (Exception e) {
-                AuthDiagnostics.logRepoConfirmResult(false, publicEnv, e.getMessage());
+                AuthDiagnostics.logRepoConfirmResult(false, false, e.getMessage());
                 throw e;
             }
             // Rust may have exchanged+persisted an app access_token
@@ -1270,19 +1232,14 @@ public final class BiliRepository {
             try {
                 JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
                 BiliModels.AccountSession full = parseSession(o);
-                synchronized (sessionPrefsLock) {
-                    if (sessionEpoch.get() != startEpoch) {
-                        return msg;
-                    }
-                    BiliModels.AccountSession saved = getSavedSession();
-                    if (saved != null && saved.mid > 0 && full.mid == saved.mid) {
-                        preserveSessionFlavorAndTokens(full, saved);
-                        if (full.sessdata == null || full.sessdata.isEmpty()) full.sessdata = saved.sessdata;
-                        if (full.biliJct == null || full.biliJct.isEmpty()) full.biliJct = saved.biliJct;
-                    }
-                    if (full.mid > 0 && full.sessdata != null && !full.sessdata.isEmpty()) {
-                        persistSessionToPrefs(full);
-                    }
+                BiliModels.AccountSession saved = getSavedSession();
+                if (saved != null) {
+                    preserveSessionFlavorAndTokens(full, saved);
+                    if (full.sessdata == null || full.sessdata.isEmpty()) full.sessdata = saved.sessdata;
+                    if (full.biliJct == null || full.biliJct.isEmpty()) full.biliJct = saved.biliJct;
+                }
+                if (full.mid > 0 && full.sessdata != null && !full.sessdata.isEmpty()) {
+                    persistSessionToPrefs(full);
                 }
             } catch (Exception ignored) {}
             return msg;
