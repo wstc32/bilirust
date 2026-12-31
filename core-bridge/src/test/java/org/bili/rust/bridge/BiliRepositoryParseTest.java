@@ -196,4 +196,52 @@ public final class BiliRepositoryParseTest {
         assertEquals("", legacyInfo.fallbackReason);
         assertEquals(0L, legacyInfo.expiresAtSec);
     }
+
+    @Test
+    public void parseAndSerializeSession_roundTripsAccessTokenFlavorAndDefaults() throws Exception {
+        String hdRaw = "{\"mid\":12345,\"uname\":\"tester\",\"sessdata\":\"s\",\"bili_jct\":\"j\","
+                + "\"access_token\":\"tok\",\"access_token_flavor\":\"android_hd\","
+                + "\"refresh_token\":\"rt\",\"app_access_token\":\"atok\",\"app_refresh_token\":\"art\"}";
+        BiliModels.AccountSession hd = BiliRepository.parseSession(new org.json.JSONObject(hdRaw));
+        assertEquals("android_hd", hd.accessTokenFlavor);
+
+        org.json.JSONObject hdJson = BiliRepository.serializeSessionToJson(hd);
+        assertEquals("android_hd", hdJson.optString("access_token_flavor"));
+        BiliModels.AccountSession hdBack = BiliRepository.parseSession(hdJson);
+        assertEquals("android_hd", hdBack.accessTokenFlavor);
+
+        hd.accessTokenFlavor = "android_tv";
+        org.json.JSONObject tvJson = BiliRepository.serializeSessionToJson(hd);
+        assertEquals("android_tv", BiliRepository.parseSession(tvJson).accessTokenFlavor);
+
+        // Missing flavor defaults to empty string.
+        BiliModels.AccountSession legacy = BiliRepository.parseSession(new org.json.JSONObject("{\"mid\":12345}"));
+        assertEquals("", legacy.accessTokenFlavor);
+
+        // Preserves saved flavor and tokens when refreshed payload omits them.
+        BiliRepository.preserveSessionFlavorAndTokens(legacy, hd);
+        assertEquals("android_tv", legacy.accessTokenFlavor);
+        assertEquals("tok", legacy.accessToken);
+        assertEquals("atok", legacy.appAccessToken);
+    }
+
+    @Test
+    public void authDiagnostics_extractsErrorCodeAndRedactsCredentials() {
+        assertEquals("-663", AuthDiagnostics.extractErrorCode("API error -663: 鉴权失败"));
+        assertEquals("-400", AuthDiagnostics.extractErrorCode("code=-400 bad request"));
+        assertEquals("86038", AuthDiagnostics.extractErrorCode("二维码已失效 (86038)"));
+        assertEquals("none", AuthDiagnostics.extractErrorCode("network timeout"));
+
+        assertEquals("redacted", AuthDiagnostics.safeReason("SESSDATA=secretvalue"));
+        assertEquals("redacted", AuthDiagnostics.safeReason("qrcode_key=abcdef"));
+        assertEquals("redacted", AuthDiagnostics.safeReason("auth_code=xyz123"));
+        assertEquals("redacted", AuthDiagnostics.safeReason("access_key=abc"));
+        assertEquals("redacted", AuthDiagnostics.safeReason("https://passport.bilibili.com/foo"));
+        assertEquals("redacted", AuthDiagnostics.safeReason("0123456789abcdef0123456789abcdef"));
+
+        String formatted = AuthDiagnostics.formatAuthorizeResult(false, false, true, "API -663 SESSDATA=secret");
+        assertTrue(formatted.contains("code=-663"));
+        assertTrue(formatted.contains("err=redacted"));
+        assertTrue(!formatted.contains("secret"));
+    }
 }

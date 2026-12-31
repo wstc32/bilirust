@@ -342,32 +342,37 @@ public final class BiliRepository {
         executor.execute(() -> applyNativeSessionIfLatest(json, myEpoch));
     }
 
+    static JSONObject serializeSessionToJson(BiliModels.AccountSession session) throws Exception {
+        JSONObject obj = new JSONObject();
+        obj.put("mid", session.mid);
+        obj.put("uname", session.uname);
+        obj.put("face", session.face);
+        obj.put("sessdata", session.sessdata);
+        obj.put("bili_jct", session.biliJct);
+        obj.put("dede_userid", session.dedeUserid);
+        obj.put("buvid3", session.buvid3);
+        obj.put("level", session.level);
+        obj.put("coins", session.coins);
+        obj.put("current_exp", session.currentExp);
+        obj.put("next_exp", session.nextExp);
+        obj.put("dynamic_count", session.dynamicCount);
+        obj.put("following", session.following);
+        obj.put("follower", session.follower);
+        obj.put("bcoin", session.bcoin);
+        obj.put("senior_member", session.seniorMember);
+        obj.put("access_token", session.accessToken);
+        obj.put("access_token_flavor", session.accessTokenFlavor != null ? session.accessTokenFlavor : "");
+        obj.put("refresh_token", session.refreshToken);
+        obj.put("app_access_token", session.appAccessToken);
+        obj.put("app_refresh_token", session.appRefreshToken);
+        obj.put("buvid", session.buvid);
+        obj.put("birthday", session.birthday != null ? session.birthday : "");
+        return obj;
+    }
+
     private String persistSessionToPrefs(BiliModels.AccountSession session) {
         try {
-            JSONObject obj = new JSONObject();
-            obj.put("mid", session.mid);
-            obj.put("uname", session.uname);
-            obj.put("face", session.face);
-            obj.put("sessdata", session.sessdata);
-            obj.put("bili_jct", session.biliJct);
-            obj.put("dede_userid", session.dedeUserid);
-            obj.put("buvid3", session.buvid3);
-            obj.put("level", session.level);
-            obj.put("coins", session.coins);
-            obj.put("current_exp", session.currentExp);
-            obj.put("next_exp", session.nextExp);
-            obj.put("dynamic_count", session.dynamicCount);
-            obj.put("following", session.following);
-            obj.put("follower", session.follower);
-            obj.put("bcoin", session.bcoin);
-            obj.put("senior_member", session.seniorMember);
-            obj.put("access_token", session.accessToken);
-            obj.put("refresh_token", session.refreshToken);
-            obj.put("app_access_token", session.appAccessToken);
-            obj.put("app_refresh_token", session.appRefreshToken);
-            obj.put("buvid", session.buvid);
-            obj.put("birthday", session.birthday != null ? session.birthday : "");
-            String json = obj.toString();
+            String json = serializeSessionToJson(session).toString();
             prefs.edit().putString(KEY_SESSION, json).apply();
             return json;
         } catch (Exception ignored) {
@@ -1011,29 +1016,41 @@ public final class BiliRepository {
 
     public void qrGenerate(String flavor, Callback<BiliModels.QrCodeInfo> cb) {
         runAsyncNoRetry(() -> {
-            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate(flavor));
-            BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
-            info.url = obj.optString("url", "");
-            info.qrcodeKey = obj.optString("qrcode_key", "");
-            info.authCode = obj.optString("auth_code", "");
-            info.flavor = obj.optString("flavor", flavor);
-            return info;
+            try {
+                JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrGenerate(flavor));
+                BiliModels.QrCodeInfo info = new BiliModels.QrCodeInfo();
+                info.url = obj.optString("url", "");
+                info.qrcodeKey = obj.optString("qrcode_key", "");
+                info.authCode = obj.optString("auth_code", "");
+                info.flavor = obj.optString("flavor", flavor);
+                AuthDiagnostics.logQrGenerate(info.flavor, true, null);
+                return info;
+            } catch (Exception e) {
+                AuthDiagnostics.logQrGenerate(flavor, false, e.getMessage());
+                throw e;
+            }
         }, cb);
     }
 
     public void qrPoll(String qrcodeKey, String flavor, Callback<BiliModels.QrPollResult> cb) {
         runAsyncNoRetry(() -> {
-            JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey, flavor));
-            BiliModels.QrPollResult res = new BiliModels.QrPollResult();
-            res.code = obj.optLong("code", -1);
-            res.message = obj.optString("message", "");
-            res.loggedIn = obj.optBoolean("logged_in", false);
-            JSONObject sObj = obj.optJSONObject("session");
-            if (sObj != null) {
-                res.session = parseSession(sObj);
-                saveSession(res.session);
+            try {
+                JSONObject obj = (JSONObject) unwrapData(BiliNative.nativeQrPoll(qrcodeKey, flavor));
+                BiliModels.QrPollResult res = new BiliModels.QrPollResult();
+                res.code = obj.optLong("code", -1);
+                res.message = obj.optString("message", "");
+                res.loggedIn = obj.optBoolean("logged_in", false);
+                JSONObject sObj = obj.optJSONObject("session");
+                if (sObj != null) {
+                    res.session = parseSession(sObj);
+                    saveSession(res.session);
+                }
+                AuthDiagnostics.logQrPoll(flavor, res.code, res.loggedIn);
+                return res;
+            } catch (Exception e) {
+                AuthDiagnostics.logQrPollError(flavor, e.getMessage());
+                throw e;
             }
-            return res;
         }, cb);
     }
 
@@ -1178,11 +1195,7 @@ public final class BiliRepository {
                     if (s.follower <= 0) s.follower = saved.follower;
                     if (s.bcoin <= 0) s.bcoin = saved.bcoin;
                     s.seniorMember = s.seniorMember || saved.seniorMember;
-                    if (s.accessToken == null || s.accessToken.isEmpty()) s.accessToken = saved.accessToken;
-                    if (s.refreshToken == null || s.refreshToken.isEmpty()) s.refreshToken = saved.refreshToken;
-                    if (s.appAccessToken == null || s.appAccessToken.isEmpty()) s.appAccessToken = saved.appAccessToken;
-                    if (s.appRefreshToken == null || s.appRefreshToken.isEmpty()) s.appRefreshToken = saved.appRefreshToken;
-                    if (s.buvid == null || s.buvid.isEmpty()) s.buvid = saved.buvid;
+                    preserveSessionFlavorAndTokens(s, saved);
                 }
                 if (s.mid > 0 && !s.sessdata.isEmpty()) {
                     jsonToApply = persistSessionToPrefs(s);
@@ -1239,9 +1252,18 @@ public final class BiliRepository {
     /** publicEnv: 用户在确认页选的登录环境，真实传给 Rust 选 env_key。 */
     public void confirmQrLogin(String qrInput, boolean publicEnv, Callback<String> cb) {
         final long startEpoch = sessionEpoch.get();
+        final boolean authCodePath = isAuthCodeInput(qrInput);
         runAsyncNoRetry(() -> {
-            String msg = String.valueOf(unwrapData(
-                    BiliNative.nativeConfirmQrLoginEnv(qrInput, publicEnv)));
+            AuthDiagnostics.logRepoConfirmStart(publicEnv, authCodePath);
+            String msg;
+            try {
+                msg = String.valueOf(unwrapData(
+                        BiliNative.nativeConfirmQrLoginEnv(qrInput, publicEnv)));
+                AuthDiagnostics.logRepoConfirmResult(true, publicEnv, null);
+            } catch (Exception e) {
+                AuthDiagnostics.logRepoConfirmResult(false, publicEnv, e.getMessage());
+                throw e;
+            }
             // Rust may have exchanged+persisted an app access_token
             // during authorization; pull the full session back and
             // save it so the token survives restart.
@@ -1254,11 +1276,7 @@ public final class BiliRepository {
                     }
                     BiliModels.AccountSession saved = getSavedSession();
                     if (saved != null && saved.mid > 0 && full.mid == saved.mid) {
-                        if (full.accessToken == null || full.accessToken.isEmpty()) full.accessToken = saved.accessToken;
-                        if (full.refreshToken == null || full.refreshToken.isEmpty()) full.refreshToken = saved.refreshToken;
-                        if (full.appAccessToken == null || full.appAccessToken.isEmpty()) full.appAccessToken = saved.appAccessToken;
-                        if (full.appRefreshToken == null || full.appRefreshToken.isEmpty()) full.appRefreshToken = saved.appRefreshToken;
-                        if (full.buvid == null || full.buvid.isEmpty()) full.buvid = saved.buvid;
+                        preserveSessionFlavorAndTokens(full, saved);
                         if (full.sessdata == null || full.sessdata.isEmpty()) full.sessdata = saved.sessdata;
                         if (full.biliJct == null || full.biliJct.isEmpty()) full.biliJct = saved.biliJct;
                     }
@@ -1269,6 +1287,29 @@ public final class BiliRepository {
             } catch (Exception ignored) {}
             return msg;
         }, cb);
+    }
+
+    static void preserveSessionFlavorAndTokens(
+            BiliModels.AccountSession target, BiliModels.AccountSession saved) {
+        if (target == null || saved == null) return;
+        if (target.accessToken == null || target.accessToken.isEmpty()) target.accessToken = saved.accessToken;
+        if (target.accessTokenFlavor == null || target.accessTokenFlavor.isEmpty()) target.accessTokenFlavor = saved.accessTokenFlavor;
+        if (target.refreshToken == null || target.refreshToken.isEmpty()) target.refreshToken = saved.refreshToken;
+        if (target.appAccessToken == null || target.appAccessToken.isEmpty()) target.appAccessToken = saved.appAccessToken;
+        if (target.appRefreshToken == null || target.appRefreshToken.isEmpty()) target.appRefreshToken = saved.appRefreshToken;
+        if (target.buvid == null || target.buvid.isEmpty()) target.buvid = saved.buvid;
+    }
+
+    private static boolean isAuthCodeInput(String input) {
+        if (input == null || input.isEmpty()) return false;
+        int q = input.indexOf('?');
+        String query = q >= 0 ? input.substring(q + 1) : input;
+        for (String pair : query.split("&")) {
+            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private interface Task<T> {
@@ -1343,7 +1384,7 @@ public final class BiliRepository {
         return root.opt("data");
     }
 
-    private static BiliModels.AccountSession parseSession(JSONObject o) {
+    static BiliModels.AccountSession parseSession(JSONObject o) {
         BiliModels.AccountSession s = new BiliModels.AccountSession();
         s.mid = o.optLong("mid");
         s.uname = o.optString("uname");
@@ -1362,6 +1403,7 @@ public final class BiliRepository {
         s.bcoin = o.optDouble("bcoin", 0.0);
         s.seniorMember = o.optBoolean("senior_member", false);
         s.accessToken = o.optString("access_token");
+        s.accessTokenFlavor = o.optString("access_token_flavor");
         s.refreshToken = o.optString("refresh_token");
         s.appAccessToken = o.optString("app_access_token");
         s.appRefreshToken = o.optString("app_refresh_token");

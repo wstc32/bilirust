@@ -22,6 +22,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 
+import org.bili.rust.bridge.AuthDiagnostics;
 import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 
@@ -233,7 +234,9 @@ public final class QrConfirmActivity extends AppCompatActivity {
     private void onConfirmTap() {
         if (busy) return;
         if (done) { finish(); return; }
-        if (!loggedIn()) { openLogin(); return; }
+        boolean isLoggedIn = loggedIn();
+        AuthDiagnostics.logConfirmTap(isLoggedIn, authCodePath);
+        if (!isLoggedIn) { openLogin(); return; }
         showEnvDialog();
     }
 
@@ -272,16 +275,19 @@ public final class QrConfirmActivity extends AppCompatActivity {
         }
         box.addView(divider());
         box.addView(envOption("在公共环境登录，如网吧等", ThemeHelper.textPrimary(this), () -> {
+            AuthDiagnostics.logEnvChoice("public", authCodePath);
             dialog.dismiss();
             authorize(true);
         }));
         box.addView(divider());
         box.addView(envOption("在安全的环境登录，如办公室，家里", ThemeHelper.textPrimary(this), () -> {
+            AuthDiagnostics.logEnvChoice("secure", authCodePath);
             dialog.dismiss();
             authorize(false);
         }));
         box.addView(divider());
         box.addView(envOption("放弃本次登录", ThemeHelper.textTertiary(this), () -> {
+            AuthDiagnostics.logEnvChoice("abandon", authCodePath);
             dialog.dismiss();
             finish();
         }));
@@ -315,6 +321,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
         BiliRepository.get(this).confirmQrLogin(qrInput, publicEnv,
                 new BiliRepository.Callback<String>() {
                     @Override public void onSuccess(String data) {
+                        AuthDiagnostics.logAuthorizeResult(true, authCodePath, publicEnv, null);
                         if (isFinishing() || isDestroyed()) return;
                         busy = false;
                         done = true;
@@ -334,6 +341,7 @@ public final class QrConfirmActivity extends AppCompatActivity {
                                 }, 900);
                     }
                     @Override public void onError(String message) {
+                        AuthDiagnostics.logAuthorizeResult(false, authCodePath, publicEnv, message);
                         if (isFinishing() || isDestroyed()) return;
                         busy = false;
                         spinner.setVisibility(View.GONE);

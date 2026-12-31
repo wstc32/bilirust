@@ -519,6 +519,7 @@ public final class BiliModels {
         public double bcoin;
         public boolean seniorMember;
         public String accessToken = "";
+        public String accessTokenFlavor = "";
         public String refreshToken = "";
         public String appAccessToken = "";
         public String appRefreshToken = "";
