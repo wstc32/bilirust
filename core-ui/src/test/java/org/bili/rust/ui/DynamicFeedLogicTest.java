@@ -49,6 +49,15 @@ public final class DynamicFeedLogicTest {
         assertTrue(DynamicFeedLogic.needsFullText("长".repeat(101)));
         assertFalse(DynamicFeedLogic.needsFullText("长".repeat(90)));
         assertTrue(DynamicFeedLogic.needsFullText("a\nb\nc\nd\ne"));
+        // Multi-column truncates earlier (3 lines / >65 chars).
+        assertFalse(DynamicFeedLogic.needsFullText("长".repeat(65), 2));
+        assertTrue(DynamicFeedLogic.needsFullText("长".repeat(66), 2));
+        assertFalse(DynamicFeedLogic.needsFullText("a\nb\nc", 3));
+        assertTrue(DynamicFeedLogic.needsFullText("a\nb\nc\nd", 3));
+        assertEquals(4, DynamicFeedLogic.bodyMaxLines(1, false));
+        assertEquals(3, DynamicFeedLogic.bodyMaxLines(1, true));
+        assertEquals(3, DynamicFeedLogic.bodyMaxLines(2, false));
+        assertEquals(3, DynamicFeedLogic.bodyMaxLines(3, false));
     }
 
     @Test
@@ -62,6 +71,16 @@ public final class DynamicFeedLogicTest {
         // Long image fixed crop.
         assertEquals(320, DynamicFeedLogic.singleImageHeightDp(340, 800, 2400));
         assertEquals(230, DynamicFeedLogic.singleImageHeightDp(340, 0, 0));
+
+        // Multi-column (>=2): single image capped at 1:1 card width.
+        assertEquals(260, DynamicFeedLogic.singleImageHeightDp(260, 900, 1200, 2));
+        assertEquals(260, DynamicFeedLogic.singleImageHeightDp(260, 800, 1600, 3));
+        assertEquals(260, DynamicFeedLogic.singleImageHeightDp(260, 800, 2400, 3));
+        assertEquals(146, DynamicFeedLogic.singleImageHeightDp(260, 1600, 900, 2));
+        assertEquals(117, DynamicFeedLogic.singleImageHeightDp(260, 2000, 400, 2));
+        assertEquals(195, DynamicFeedLogic.singleImageHeightDp(260, 0, 0, 2));
+        // Single-column overload delegates to original 3:4 cap.
+        assertEquals(453, DynamicFeedLogic.singleImageHeightDp(340, 900, 1200, 1));
     }
 
     @Test

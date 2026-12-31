@@ -34,4 +34,14 @@ public final class TopBarInsetLogic {
     public static int refreshEndOffsetPx(int safeInsetTop, int pullDistancePx, boolean handledByScrim) {
         return refreshStartOffsetPx(safeInsetTop, handledByScrim) + Math.max(0, pullDistancePx);
     }
+
+    /** Prefer the live WindowInsets top value; fall back to android:dimen/status_bar_height if 0. */
+    public static int effectiveStatusBarInsetPx(int reportedInsetTopPx, int fallbackStatusBarHeightPx) {
+        return reportedInsetTopPx > 0 ? reportedInsetTopPx : Math.max(0, fallbackStatusBarHeightPx);
+    }
+
+    /** Resting start offset above the top edge so the refresh spinner stays hidden until pulled. */
+    public static int refreshHiddenStartOffsetPx(int safeInsetTop, int circleDiameterPx, boolean handledByScrim) {
+        return refreshStartOffsetPx(safeInsetTop, handledByScrim) - Math.max(0, circleDiameterPx);
+    }
 }

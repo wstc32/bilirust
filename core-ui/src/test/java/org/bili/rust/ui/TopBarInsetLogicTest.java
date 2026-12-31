@@ -70,4 +70,19 @@ public class TopBarInsetLogicTest {
         assertFalse(TopBarInsetLogic.overlapsStatusBar(-10, 0));
         assertFalse(TopBarInsetLogic.overlapsStatusBar(-10, -5));
     }
+
+    @Test
+    public void effectiveStatusBarInsetFallsBackWhenReportedZero() {
+        assertEquals(72, TopBarInsetLogic.effectiveStatusBarInsetPx(72, 48));
+        assertEquals(48, TopBarInsetLogic.effectiveStatusBarInsetPx(0, 48));
+        assertEquals(48, TopBarInsetLogic.effectiveStatusBarInsetPx(-5, 48));
+        assertEquals(0, TopBarInsetLogic.effectiveStatusBarInsetPx(0, -10));
+    }
+
+    @Test
+    public void refreshHiddenStartOffsetStaysAboveViewport() {
+        assertEquals(-96, TopBarInsetLogic.refreshHiddenStartOffsetPx(72, 96, true));
+        assertEquals(-24, TopBarInsetLogic.refreshHiddenStartOffsetPx(72, 96, false));
+        assertEquals(0, TopBarInsetLogic.refreshHiddenStartOffsetPx(0, -10, true));
+    }
 }

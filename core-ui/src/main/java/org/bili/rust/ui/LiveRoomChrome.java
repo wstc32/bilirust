@@ -41,10 +41,12 @@ public final class LiveRoomChrome {
     private final View chatPane;
     private final Callbacks callbacks;
     private final long roomId;
+    private final LinearLayout topBar;
     private final TextView anchorName;
     private final TextView anchorSub;
     private final ImageView anchorAvatar;
     private final TextView followBtn;
+    private final TextView chatToggleBtn;
     private final TextView audience;
     private final TextView likeBtn;
     private long likeCount;
@@ -69,6 +71,7 @@ public final class LiveRoomChrome {
     };
     private int bottomInsetPx;
     private int[] chatOriginalPadding;
+    private android.graphics.drawable.Drawable chatOriginalBg;
     private android.graphics.drawable.Drawable inputOriginalBg;
     private android.content.res.ColorStateList inputOriginalTextColor;
     private android.content.res.ColorStateList inputOriginalHintColor;
@@ -76,6 +79,8 @@ public final class LiveRoomChrome {
     private int chatOriginalIndex = -1;
     private ViewGroup.LayoutParams chatOriginalLp;
     private boolean portraitOverlay;
+    private boolean landscapeDrawerOverlay;
+    private Runnable landscapeChatToggleListener;
 
     private LiveRoomChrome(Activity activity, FrameLayout playerContainer, View chatPane,
                            EditText input, Callbacks callbacks, long roomId) {
@@ -88,14 +93,15 @@ public final class LiveRoomChrome {
         Context ctx = activity;
 
         LinearLayout top = new LinearLayout(ctx);
+        this.topBar = top;
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(6), dp(4), dp(10), dp(8));
+        top.setPadding(dp(12), dp(6), dp(12), dp(8));
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(top, (v, insets) -> {
-            int statusTop = insets.getInsets(
+            androidx.core.graphics.Insets sys = insets.getInsets(
                     androidx.core.view.WindowInsetsCompat.Type.statusBars()
-                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout()).top;
-            v.setPadding(dp(6), statusTop + dp(4), dp(10), dp(8));
+                    | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(sys.left + dp(12), sys.top + dp(6), sys.right + dp(12), dp(8));
             return insets;
         });
         GradientDrawable topBg = new GradientDrawable(
@@ -145,6 +151,29 @@ public final class LiveRoomChrome {
         followBtn.setClickable(true);
         followBtn.setOnClickListener(v -> callbacks.onFollow());
         top.addView(followBtn);
+
+        chatToggleBtn = label(ctx, "互动", 12.5f, 0xFFFFFFFF, true);
+        GradientDrawable chatToggleBg = new GradientDrawable();
+        chatToggleBg.setShape(GradientDrawable.RECTANGLE);
+        chatToggleBg.setColor(0x66000000);
+        chatToggleBg.setStroke(Math.max(1, dp(1)), 0x66FFFFFF);
+        chatToggleBg.setCornerRadius(dp(999));
+        chatToggleBtn.setBackground(chatToggleBg);
+        chatToggleBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        chatToggleBtn.setMinHeight(dp(40));
+        chatToggleBtn.setGravity(Gravity.CENTER);
+        chatToggleBtn.setSingleLine(true);
+        LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctLp.setMarginStart(dp(8));
+        chatToggleBtn.setLayoutParams(ctLp);
+        MotionHelper.addRipple(chatToggleBtn);
+        chatToggleBtn.setClickable(true);
+        chatToggleBtn.setVisibility(View.GONE);
+        chatToggleBtn.setOnClickListener(v -> {
+            if (landscapeChatToggleListener != null) landscapeChatToggleListener.run();
+        });
+        top.addView(chatToggleBtn);
 
         audience = label(ctx, "", 12f, 0xFFFFFFFF, false);
         audience.setPadding(dp(8), dp(6), dp(2), dp(6));
@@ -238,13 +267,87 @@ public final class LiveRoomChrome {
                 ThemeHelper.brandPink(likeBtn.getContext()), 22);
     }
 
+    public void setTopBarVisible(boolean visible) {
+        if (topBar != null) {
+            topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    public void setLandscapeFullscreenControls(boolean active, boolean chatOpen, Runnable onToggleChat) {
+        landscapeChatToggleListener = onToggleChat;
+        if (chatToggleBtn != null) {
+            chatToggleBtn.setVisibility(active ? View.VISIBLE : View.GONE);
+            chatToggleBtn.setText(chatOpen ? "收起互动" : "互动");
+        }
+    }
+
+    /**
+     * Tablet landscape fullscreen right-edge translucent chat drawer.
+     * Kept completely separate from {@link #setPortrait(boolean, LiveChatAdapter)} bubble overlay.
+     */
+    public void setLandscapeChatDrawer(boolean show, LiveChatAdapter adapter,
+                                       int rightInsetPx, int bottomInsetPx) {
+        if (show && portraitOverlay) {
+            setPortrait(false, adapter);
+        }
+        if (chatPane == null) return;
+        if (adapter != null && !portraitOverlay) {
+            adapter.setOverlayMode(show);
+        }
+        if (show == landscapeDrawerOverlay) {
+            if (show) {
+                chatPane.setPadding(0, dp(56), Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
+            }
+            return;
+        }
+        landscapeDrawerOverlay = show;
+        if (show) {
+            if (chatPane.getParent() instanceof ViewGroup && chatPane.getParent() != playerContainer) {
+                chatOriginalParent = (ViewGroup) chatPane.getParent();
+                chatOriginalIndex = chatOriginalParent.indexOfChild(chatPane);
+                chatOriginalLp = chatPane.getLayoutParams();
+                chatOriginalParent.removeView(chatPane);
+            }
+            chatOriginalPadding = new int[]{chatPane.getPaddingLeft(), chatPane.getPaddingTop(),
+                    chatPane.getPaddingRight(), chatPane.getPaddingBottom()};
+            chatOriginalBg = chatPane.getBackground();
+            int drawerW = Math.min(dp(340), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.42f));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    drawerW, ViewGroup.LayoutParams.MATCH_PARENT);
+            lp.gravity = Gravity.END;
+            chatPane.setBackgroundColor(0xCC141519);
+            chatPane.setPadding(0, dp(56), Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
+            chatPane.setVisibility(View.VISIBLE);
+            playerContainer.addView(chatPane, lp);
+            styleChatOverlay(true, true);
+        } else {
+            styleChatOverlay(false, true);
+            chatPane.setBackground(chatOriginalBg);
+            if (chatOriginalPadding != null) {
+                chatPane.setPadding(chatOriginalPadding[0], chatOriginalPadding[1],
+                        chatOriginalPadding[2], chatOriginalPadding[3]);
+            }
+            if (chatPane.getParent() == playerContainer) {
+                playerContainer.removeView(chatPane);
+            }
+            if (chatOriginalParent != null && chatPane.getParent() == null) {
+                int idx = Math.min(Math.max(0, chatOriginalIndex),
+                        chatOriginalParent.getChildCount());
+                chatOriginalParent.addView(chatPane, idx, chatOriginalLp);
+            }
+        }
+    }
+
     /**
      * Portrait stream / voice hall: chat overlays the lower part of the
      * full-height player with translucent bubbles and the input pinned to
      * the bottom safe area. Landscape restores the pane below / side.
      */
     public void setPortrait(boolean portrait, LiveChatAdapter adapter) {
-        if (adapter != null) adapter.setOverlayMode(portrait);
+        if (portrait && landscapeDrawerOverlay) {
+            setLandscapeChatDrawer(false, adapter, 0, 0);
+        }
+        if (adapter != null && !landscapeDrawerOverlay) adapter.setOverlayMode(portrait);
         if (chatPane == null || portrait == portraitOverlay) {
             if (portrait) applyChatBottomInset();
             return;
@@ -267,10 +370,10 @@ public final class LiveRoomChrome {
             if (playerContainer instanceof AspectRatioFrameLayout) {
                 ((AspectRatioFrameLayout) playerContainer).setMaxHeightPx(h);
             }
-            styleChatOverlay(true);
+            styleChatOverlay(true, false);
             applyChatBottomInset();
         } else if (chatOriginalParent != null) {
-            styleChatOverlay(false);
+            styleChatOverlay(false, false);
             if (chatOriginalPadding != null) {
                 chatPane.setPadding(chatOriginalPadding[0], chatOriginalPadding[1],
                         chatOriginalPadding[2], chatOriginalPadding[3]);
@@ -306,7 +409,7 @@ public final class LiveRoomChrome {
     }
 
     /** Hide the chat header/divider and darken the input over video. */
-    private void styleChatOverlay(boolean overlay) {
+    private void styleChatOverlay(boolean overlay, boolean isLandscapeDrawer) {
         if (chatPane instanceof ViewGroup) {
             ViewGroup pane = (ViewGroup) chatPane;
             // Keep the message list and the input bar; hide header/dividers.
@@ -317,16 +420,16 @@ public final class LiveRoomChrome {
                 boolean keep = child instanceof androidx.recyclerview.widget.RecyclerView
                         || (input != null && isDescendantOf(input, child));
                 if (child instanceof androidx.recyclerview.widget.RecyclerView) {
-                    // Subject first: bubbles hug the start edge at 76% width
-                    // and fade via translucent bg, never covering the face.
+                    // Portrait bubbles hug the start edge at 76% width;
+                    // landscape drawer keeps MATCH_PARENT width inside the 340dp drawer.
                     LinearLayout.LayoutParams rlp =
                             (LinearLayout.LayoutParams) child.getLayoutParams();
                     int screenW = activity.getResources().getDisplayMetrics().widthPixels;
-                    rlp.width = overlay ? (int) (screenW * 0.76f)
+                    rlp.width = (overlay && !isLandscapeDrawer) ? (int) (screenW * 0.76f)
                             : ViewGroup.LayoutParams.MATCH_PARENT;
                     rlp.gravity = Gravity.START;
                     child.setLayoutParams(rlp);
-                    child.setAlpha(overlay ? 0.92f : 1f);
+                    child.setAlpha(overlay && !isLandscapeDrawer ? 0.92f : 1f);
                 }
                 if (!keep) {
                     child.setVisibility(overlay ? View.GONE : View.VISIBLE);

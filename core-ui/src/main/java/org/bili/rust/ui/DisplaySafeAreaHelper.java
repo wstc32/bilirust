@@ -93,7 +93,21 @@ public final class DisplaySafeAreaHelper {
             );
             return windowInsets;
         });
-        ViewCompat.requestApplyInsets(target);
+        if (ViewCompat.isAttachedToWindow(target)) {
+            ViewCompat.requestApplyInsets(target);
+        } else {
+            target.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    v.removeOnAttachStateChangeListener(this);
+                    ViewCompat.requestApplyInsets(v);
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                }
+            });
+        }
     }
 
     private static int cornerRadius(RoundedCorner rc) {

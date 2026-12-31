@@ -83,6 +83,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     private boolean liveCoStream = false;
     private java.util.List<BiliModels.LiveSeat> liveParticipants = java.util.Collections.emptyList();
     private boolean liveFullApplied = false;
+    private boolean liveLandscapeChatOpen = false;
     private float liveAspect = 0f;
     private LinearLayout rootPane;
     private View leftPrimaryPane, leftPrimaryInner, tabletBelowVideo, paneDivider, rightSupportPane;
@@ -328,9 +329,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             View btnLock = findViewById(R.id.btn_lock);
             View btnPlayerDanmaku = findViewById(R.id.btn_player_send_danmaku);
             boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
-            if (btnBack != null) btnBack.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (btnBack != null) btnBack.setVisibility((shown && !locked && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
             if (btnLock != null) btnLock.setVisibility(shown ? View.VISIBLE : View.GONE);
-            if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            if (liveRoomId > 0 && liveChrome != null) {
+                if (org.bili.rust.ui.LiveFullscreenLogic.shouldSyncTopChromeWithController(currentLiveMode())) {
+                    liveChrome.setTopBarVisible(shown && !locked);
+                } else {
+                    liveChrome.setTopBarVisible(true);
+                }
+            }
             if (episodeOverlayBar != null) {
                 episodeOverlayBar.setVisibility((shown && !locked && hasMultipleEpisodes()) ? View.VISIBLE : View.GONE);
             }
@@ -619,7 +627,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             setupLiveDanmakuInput();
             liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, tabletPlayerContainer,
                     liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
-                        @Override public void onBack() { finish(); }
+                        @Override public void onBack() { onBackPressed(); }
                         @Override public void onFollow() { toggleFollowUp(); }
                         @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
                         @Override public void onMiniWindow() { launchMiniWindow(); }
@@ -664,8 +672,26 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
     }
 
+    private org.bili.rust.ui.LiveFullscreenLogic.Mode currentLiveMode() {
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        float d = getResources().getDisplayMetrics().density;
+        float widthDp = w / Math.max(1f, d);
+        boolean isLandscapeWindow = w > h;
+        return org.bili.rust.ui.LiveFullscreenLogic.resolveMode(
+                isLandscapeWindow, widthDp, isTabletFullscreen, liveLandscapeChatOpen,
+                isPortraitLive, liveVoiceRoom, liveCoStream);
+    }
+
     private void setTabletFullscreen(boolean full) {
         isTabletFullscreen = full;
+        if (!full) {
+            liveLandscapeChatOpen = false;
+        }
+        if (liveRoomId > 0) {
+            applyLiveLayout();
+            return;
+        }
         float d = getResources().getDisplayMetrics().density;
         if (rightSupportPane != null) rightSupportPane.setVisibility(full ? View.GONE : View.VISIBLE);
         if (paneDivider != null) paneDivider.setVisibility(full ? View.GONE : View.VISIBLE);
@@ -712,7 +738,6 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         }
         if (!full) {
             applyResponsivePaneLayout();
-            if (liveRoomId > 0) applyLiveLayout();
         }
     }
 
@@ -2212,19 +2237,23 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     }
 
     /**
-     * Portrait stream / voice hall on a portrait window: full-bleed player
-     * with chat overlay (ZOOM only when aspect is close to the screen,
-     * otherwise FIT over the cover backdrop — co-stream composites are
-     * never cropped). Landscape streams keep the side pane.
+     * Driven strictly by {@link org.bili.rust.ui.LiveFullscreenLogic}:
+     * - SPLIT_PANE: 16:9 left video + right interactive chat pane (320..380dp)
+     * - LANDSCAPE_FULLSCREEN / LANDSCAPE_FULLSCREEN_CHAT: FIT full-screen video +
+     *   optional translucent right drawer overlay (never uses portrait bubble logic)
+     * - PORTRAIT_FULLSCREEN_BUBBLE: portrait stream / voice hall on portrait window
      */
     private void applyLiveLayout() {
-        if (liveRoomId <= 0 || tabletPlayerContainer == null || isTabletFullscreen) return;
+        if (liveRoomId <= 0 || tabletPlayerContainer == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
-        boolean portraitWindow = h >= w;
-        boolean full = portraitWindow && !liveCoStream && (isPortraitLive || liveVoiceRoom);
         float d = getResources().getDisplayMetrics().density;
-        if (full) {
+        org.bili.rust.ui.LiveFullscreenLogic.Mode mode = currentLiveMode();
+        androidx.core.view.WindowInsetsControllerCompat ctrl =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        View btnFs = findViewById(R.id.btn_tablet_fullscreen);
+
+        if (mode == org.bili.rust.ui.LiveFullscreenLogic.Mode.PORTRAIT_FULLSCREEN_BUBBLE) {
             liveFullApplied = true;
             if (rightSupportPane != null) rightSupportPane.setVisibility(View.GONE);
             if (paneDivider != null) paneDivider.setVisibility(View.GONE);
@@ -2266,13 +2295,69 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                 playerView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
+            if (ctrl != null) ctrl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            if (btnFs instanceof TextView) ((TextView) btnFs).setText("全屏");
             if (liveChrome != null) {
+                liveChrome.setLandscapeFullscreenControls(false, false, null);
                 liveChrome.setPortrait(true, liveChatAdapter);
                 liveChrome.setBottomInset(safeBottom);
+                liveChrome.setTopBarVisible(true);
             }
-        } else if (liveFullApplied) {
+        } else if (mode == org.bili.rust.ui.LiveFullscreenLogic.Mode.LANDSCAPE_FULLSCREEN
+                || mode == org.bili.rust.ui.LiveFullscreenLogic.Mode.LANDSCAPE_FULLSCREEN_CHAT) {
             liveFullApplied = false;
-            if (liveChrome != null) liveChrome.setPortrait(false, liveChatAdapter);
+            boolean drawerOpen = org.bili.rust.ui.LiveFullscreenLogic.shouldUseLandscapeDrawer(mode);
+            if (rightSupportPane != null) rightSupportPane.setVisibility(View.GONE);
+            if (paneDivider != null) paneDivider.setVisibility(View.GONE);
+            if (tabletBelowVideo != null) tabletBelowVideo.setVisibility(View.GONE);
+            if (leftPrimaryInner != null) leftPrimaryInner.setPadding(0, 0, 0, 0);
+            if (playerCard != null) {
+                playerCard.setRadius(0f);
+                ViewGroup.LayoutParams clp = playerCard.getLayoutParams();
+                clp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                playerCard.setLayoutParams(clp);
+            }
+            tabletPlayerContainer.setFullBleed(true);
+            tabletPlayerContainer.setMaxHeightPx(h);
+            ViewGroup.LayoutParams tlp = tabletPlayerContainer.getLayoutParams();
+            tlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            tabletPlayerContainer.setLayoutParams(tlp);
+            if (leftPrimaryPane != null) {
+                leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            if (rootPane != null) {
+                rootPane.setBackgroundColor(Color.BLACK);
+                rootPane.setPadding(0, 0, 0, 0);
+            }
+            playerView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            if (btnFs instanceof TextView) ((TextView) btnFs).setText("退出全屏");
+            if (ctrl != null) {
+                ctrl.setSystemBarsBehavior(
+                        androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                ctrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            }
+            if (liveChrome != null) {
+                liveChrome.setPortrait(false, liveChatAdapter);
+                liveChrome.setLandscapeChatDrawer(drawerOpen, liveChatAdapter, safeRight, safeBottom);
+                liveChrome.setLandscapeFullscreenControls(true, liveLandscapeChatOpen, () -> {
+                    liveLandscapeChatOpen = !liveLandscapeChatOpen;
+                    applyLiveLayout();
+                });
+                boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
+                liveChrome.setTopBarVisible(playerView.isControllerFullyVisible() && !locked);
+            }
+        } else {
+            // SPLIT_PANE
+            liveFullApplied = false;
+            if (liveChrome != null) {
+                liveChrome.setLandscapeFullscreenControls(false, false, null);
+                liveChrome.setLandscapeChatDrawer(false, liveChatAdapter, 0, 0);
+                liveChrome.setPortrait(false, liveChatAdapter);
+                liveChrome.setTopBarVisible(true);
+            }
             playerView.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
@@ -2296,6 +2381,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
                         this, org.bili.rust.ui.R.color.yt_surface_root));
                 rootPane.setPadding(safeLeft, safeTop, safeRight, safeBottom);
             }
+            if (btnFs instanceof TextView) ((TextView) btnFs).setText("全屏");
+            if (ctrl != null) ctrl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
             applyResponsivePaneLayout();
             showRightTab(0);
         }
@@ -2794,9 +2881,16 @@ public final class TabletPlayerActivity extends AppCompatActivity {
 
         if (sideBySide) {
             rootPane.setOrientation(LinearLayout.HORIZONTAL);
-            leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 65f));
-            paneDivider.setLayoutParams(new LinearLayout.LayoutParams(divPx, ViewGroup.LayoutParams.MATCH_PARENT));
-            rightSupportPane.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 35f));
+            if (liveRoomId > 0) {
+                int chatW = Math.round(org.bili.rust.ui.LiveFullscreenLogic.splitChatPaneWidthDp(widthDp) * d);
+                leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                paneDivider.setLayoutParams(new LinearLayout.LayoutParams(divPx, ViewGroup.LayoutParams.MATCH_PARENT));
+                rightSupportPane.setLayoutParams(new LinearLayout.LayoutParams(chatW, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 65f));
+                paneDivider.setLayoutParams(new LinearLayout.LayoutParams(divPx, ViewGroup.LayoutParams.MATCH_PARENT));
+                rightSupportPane.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 35f));
+            }
         } else {
             rootPane.setOrientation(LinearLayout.VERTICAL);
             leftPrimaryPane.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
@@ -2808,9 +2902,8 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (liveRoomId > 0 && !isTabletFullscreen) {
+        if (liveRoomId > 0) {
             applyLiveLayout();
-            if (!liveFullApplied) applyResponsivePaneLayout();
         } else {
             applyResponsivePaneLayout();
         }
@@ -2858,6 +2951,12 @@ public final class TabletPlayerActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (gestureOverlay != null && gestureOverlay.isLocked()) {
             org.bili.rust.ui.M3Feedback.snackbar(this, "屏幕已锁定，请先点击右上角锁图标解锁", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (liveRoomId > 0
+                && org.bili.rust.ui.LiveFullscreenLogic.onBackAction(currentLiveMode())
+                == org.bili.rust.ui.LiveFullscreenLogic.BackAction.EXIT_FULLSCREEN) {
+            setTabletFullscreen(false);
             return;
         }
         if (isTabletFullscreen) {
@@ -2973,6 +3072,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
         liveCoStream = false;
         liveParticipants = java.util.Collections.emptyList();
         liveFullApplied = false;
+        liveLandscapeChatOpen = false;
         liveAspect = 0f;
         activeSubtitleLan = "";
         activeSubtitleLabel = "关";
@@ -3027,7 +3127,7 @@ public final class TabletPlayerActivity extends AppCompatActivity {
             setupLiveDanmakuInput();
             liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, tabletPlayerContainer,
                     liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
-                        @Override public void onBack() { finish(); }
+                        @Override public void onBack() { onBackPressed(); }
                         @Override public void onFollow() { toggleFollowUp(); }
                         @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
                         @Override public void onMiniWindow() { launchMiniWindow(); }

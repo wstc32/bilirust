@@ -29,6 +29,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
 import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
@@ -88,6 +89,17 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     private boolean guestPrompt = false;
     private Runnable onGuestLoginClick;
     private int headerInsetLeft, headerInsetTop, headerInsetRight;
+    private int columns = 1;
+    private float contentWidthDp = 0f;
+
+    public void setColumns(int cols, float contentWidthDp) {
+        int nextCols = Math.max(1, cols);
+        if (nextCols != columns || Math.abs(contentWidthDp - this.contentWidthDp) > 1f) {
+            columns = nextCols;
+            this.contentWidthDp = contentWidthDp;
+            notifyDataSetChanged();
+        }
+    }
 
     public void setHeaderSafeInsets(int left, int top, int right) {
         if (headerInsetLeft == left && headerInsetTop == top && headerInsetRight == right) return;
@@ -219,6 +231,20 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         return 1;
     }
 
+    @Override
+    public void onViewAttachedToWindow(@NonNull Holder holder) {
+        super.onViewAttachedToWindow(holder);
+        applyStaggeredFullSpan(holder.itemView, holder.getItemViewType());
+    }
+
+    private static void applyStaggeredFullSpan(View itemView, int viewType) {
+        ViewGroup.LayoutParams lp = itemView.getLayoutParams();
+        if (lp instanceof StaggeredGridLayoutManager.LayoutParams) {
+            ((StaggeredGridLayoutManager.LayoutParams) lp)
+                    .setFullSpan(viewType == 0 || viewType == 2);
+        }
+    }
+
     @NonNull
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -230,14 +256,21 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (viewType == 1) {
             root.setBackgroundResource(R.drawable.bg_dialog_card);
-            root.setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 8));
-            float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
-                    / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
-            int side = dp(ctx, widthDp >= 600f ? 4 : 3);
-            lp.setMarginStart(side);
-            lp.setMarginEnd(side);
-            lp.topMargin = dp(ctx, 2);
-            lp.bottomMargin = dp(ctx, 2);
+            root.setPadding(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 10));
+            if (columns >= 2) {
+                lp.setMarginStart(0);
+                lp.setMarginEnd(0);
+                lp.topMargin = 0;
+                lp.bottomMargin = 0;
+            } else {
+                float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                        / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+                int side = dp(ctx, widthDp >= 600f ? 4 : 3);
+                lp.setMarginStart(side);
+                lp.setMarginEnd(side);
+                lp.topMargin = dp(ctx, 2);
+                lp.bottomMargin = dp(ctx, 2);
+            }
         }
         root.setLayoutParams(lp);
         return new Holder(root);
@@ -247,15 +280,39 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         Context ctx = holder.itemView.getContext();
         lastContext = ctx;
+        int viewType = getItemViewType(position);
+        applyStaggeredFullSpan(holder.itemView, viewType);
         LinearLayout root = (LinearLayout) holder.itemView;
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.removeAllViews();
+        if (viewType == 1) {
+            root.setBackgroundResource(R.drawable.bg_dialog_card);
+            root.setPadding(dp(ctx, 12), dp(ctx, 12), dp(ctx, 12), dp(ctx, 10));
+            if (root.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) root.getLayoutParams();
+                if (columns >= 2) {
+                    mlp.setMarginStart(0);
+                    mlp.setMarginEnd(0);
+                    mlp.topMargin = 0;
+                    mlp.bottomMargin = 0;
+                } else {
+                    float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                            / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+                    int side = dp(ctx, widthDp >= 600f ? 4 : 3);
+                    mlp.setMarginStart(side);
+                    mlp.setMarginEnd(side);
+                    mlp.topMargin = dp(ctx, 2);
+                    mlp.bottomMargin = dp(ctx, 2);
+                }
+                root.setLayoutParams(mlp);
+            }
+        }
         if (position == 0) {
             buildHeader(ctx, root);
             return;
         }
-        if (getItemViewType(position) == 2) {
+        if (viewType == 2) {
             buildGuestEmptyCard(ctx, root);
             return;
         }
@@ -381,11 +438,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(headerBg);
+        int hPad = columns >= 2 ? dp(ctx, 6) : dp(ctx, 12);
         topBar.setPadding(
-                dp(ctx, 10) + headerInsetLeft,
-                dp(ctx, 6) + headerInsetTop,
-                dp(ctx, 10) + headerInsetRight,
-                dp(ctx, 6));
+                hPad + headerInsetLeft,
+                dp(ctx, 8) + headerInsetTop,
+                hPad + headerInsetRight,
+                dp(ctx, 8));
         topBar.addView(buildTab(ctx, "全部", "all", colored, headerBg));
         topBar.addView(buildTab(ctx, "投稿", "video", colored, headerBg));
         topBar.addView(buildTab(ctx, "番剧", "pgc", colored, headerBg));
@@ -402,10 +460,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             LinearLayout upWrap = new LinearLayout(ctx);
             upWrap.setOrientation(LinearLayout.VERTICAL);
             upWrap.setPadding(
-                    dp(ctx, 10) + headerInsetLeft,
+                    hPad + headerInsetLeft,
                     0,
-                    dp(ctx, 10) + headerInsetRight,
-                    dp(ctx, 2));
+                    hPad + headerInsetRight,
+                    dp(ctx, 4));
             buildUpStrip(ctx, upWrap);
             root.addView(upWrap, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -513,7 +571,9 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         TextView more = text(ctx, upExpanded ? "收起" : "更多", 12.5f, secondary(ctx), false);
         IconHelper.compoundEnd(more, upExpanded ? R.drawable.ic_line_chevron_up
                 : R.drawable.ic_line_chevron_right, secondary(ctx), 14);
-        more.setPadding(dp(ctx, 6), dp(ctx, 8), dp(ctx, 2), dp(ctx, 8));
+        more.setGravity(Gravity.CENTER_VERTICAL);
+        more.setMinHeight(dp(ctx, 40));
+        more.setPadding(dp(ctx, 8), dp(ctx, 6), dp(ctx, 2), dp(ctx, 6));
         more.setClickable(true);
         more.setOnClickListener(v -> {
             upExpanded = !upExpanded;
@@ -523,9 +583,12 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         root.addView(titleRow);
 
         if (upExpanded) {
+            int perRow = columns >= 2
+                    ? Math.max(5, (int) (Math.max(360f, contentWidthDp) / 76f))
+                    : 5;
             LinearLayout row = null;
             for (int i = 0; i < upList.size(); i++) {
-                if (i % 5 == 0) {
+                if (i % perRow == 0) {
                     row = new LinearLayout(ctx);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     root.addView(row);
@@ -574,8 +637,10 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         cell.setClipChildren(false);
         cell.setClipToPadding(false);
         cell.setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 4));
-        cell.setLayoutParams(new LinearLayout.LayoutParams(
-                dp(ctx, 68), ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(
+                dp(ctx, 68), ViewGroup.LayoutParams.WRAP_CONTENT);
+        cellLp.setMarginEnd(dp(ctx, 8));
+        cell.setLayoutParams(cellLp);
         cell.addView(buildAvatar(ctx, up.face, up.pendant, up.officialType, 50, isLive, up.hasUpdate));
         if (isLive) {
             LiveBadgeView badge = new LiveBadgeView(ctx, 10f);
@@ -682,9 +747,13 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             GradientDrawable dotBg = new GradientDrawable();
             dotBg.setShape(GradientDrawable.OVAL);
             dotBg.setColor(ThemeHelper.brandPink(ctx));
+            dotBg.setStroke(Math.max(1, dp(ctx, 1.5f)),
+                    ContextCompat.getColor(ctx, R.color.yt_surface_root));
             dot.setBackground(dotBg);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(ctx, 10), dp(ctx, 10));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(ctx, 9), dp(ctx, 9));
             lp.gravity = Gravity.TOP | Gravity.END;
+            lp.topMargin = dp(ctx, 4);
+            lp.setMarginEnd(dp(ctx, 4));
             wrap.addView(dot, lp);
         }
         return wrap;
@@ -700,7 +769,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         row.setClipChildren(false);
         row.setClipToPadding(false);
         row.addView(buildAvatar(ctx, item.authorFace, item.authorPendant,
-                item.authorOfficialType, embedded ? 30 : 40, false, false));
+                item.authorOfficialType, embedded ? 28 : 36, false, false));
 
         LinearLayout nameCol = new LinearLayout(ctx);
         nameCol.setOrientation(LinearLayout.VERTICAL);
@@ -931,13 +1000,13 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             RichTextHelper.apply(body, item.segments, item.text.trim(),
                     seg -> onSegmentClick(ctx, seg));
             body.setLineSpacing(0, 1.3f);
-            body.setMaxLines(embedded ? 3 : 4);
+            body.setMaxLines(DynamicFeedLogic.bodyMaxLines(columns, embedded));
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams lp = wrapLp();
             lp.topMargin = dp(ctx, 8);
             body.setLayoutParams(lp);
             parent.addView(body);
-            if (DynamicFeedLogic.needsFullText(item.text)) {
+            if (DynamicFeedLogic.needsFullText(item.text, columns)) {
                 TextView full = text(ctx, "全文", 14f, ThemeHelper.accentColor(ctx), false);
                 full.setPadding(0, dp(ctx, 2), dp(ctx, 16), dp(ctx, 2));
                 full.setClickable(true);
@@ -1017,7 +1086,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         bg.setColor(ContextCompat.getColor(ctx, R.color.cinema_surface_2));
         bg.setCornerRadius(dp(ctx, 12));
         box.setBackground(bg);
-        box.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        box.setPadding(dp(ctx, 10), dp(ctx, 10), dp(ctx, 10), dp(ctx, 10));
         LinearLayout.LayoutParams lp = wrapLp();
         lp.topMargin = dp(ctx, 8);
         box.setLayoutParams(lp);
@@ -1450,33 +1519,50 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
         if (count == 1) {
             BiliModels.DynamicImage meta = item.imageMetas.isEmpty() ? null : item.imageMetas.get(0);
             boolean isLong = meta != null && meta.isLong();
-            float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
-                    / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
-            int cardWidthDp = (int) Math.min(widthDp - 40, 560);
-            int heightDp = meta != null
-                    ? DynamicFeedLogic.singleImageHeightDp(cardWidthDp, meta.width, meta.height)
-                    : 230;
             FrameLayout wrap = new FrameLayout(ctx);
-            boolean portrait0 = meta != null && meta.width > 0 && meta.height > meta.width;
-            int displayWidthDp = portrait0 && !isLong
-                    ? Math.min(cardWidthDp, Math.round(heightDp * (float) meta.width / meta.height))
-                    : cardWidthDp;
-            LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
-                    dp(ctx, displayWidthDp), dp(ctx, heightDp));
-            wrapLp.topMargin = dp(ctx, 8);
-            wrap.setLayoutParams(wrapLp);
             ImageView iv = new ImageView(ctx);
-            boolean portrait = meta != null && meta.width > 0 && meta.height > meta.width;
-            // Portrait: whole image visible (FIT_CENTER), never landscape-cropped.
-            iv.setScaleType(portrait && !isLong
-                    ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
-            iv.setLayoutParams(new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            roundCorners(iv, dp(ctx, 12));
-            // Sized to the aspect box: plain load() crops to 720x405 landscape,
-            // which left portrait 图文 as a strip in a tall blank box.
-            ImageLoader.loadSized(iv, images.get(0),
-                    dp(ctx, displayWidthDp), dp(ctx, heightDp));
+            if (columns >= 2) {
+                int estCardW = contentWidthDp > 0f
+                        ? Math.max(120, Math.round((contentWidthDp - 12f * (columns + 1)) / columns - 24f))
+                        : 260;
+                int heightDp = DynamicFeedLogic.singleImageHeightDp(
+                        estCardW, meta != null ? meta.width : 0, meta != null ? meta.height : 0, columns);
+                LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, heightDp));
+                wrapLp.topMargin = dp(ctx, 8);
+                wrap.setLayoutParams(wrapLp);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                roundCorners(iv, dp(ctx, 12));
+                ImageLoader.loadSized(iv, images.get(0), dp(ctx, estCardW), dp(ctx, heightDp));
+            } else {
+                float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
+                        / Math.max(1f, ctx.getResources().getDisplayMetrics().density);
+                int cardWidthDp = (int) Math.min(widthDp - 40, 560);
+                int heightDp = meta != null
+                        ? DynamicFeedLogic.singleImageHeightDp(cardWidthDp, meta.width, meta.height)
+                        : 230;
+                boolean portrait0 = meta != null && meta.width > 0 && meta.height > meta.width;
+                int displayWidthDp = portrait0 && !isLong
+                        ? Math.min(cardWidthDp, Math.round(heightDp * (float) meta.width / meta.height))
+                        : cardWidthDp;
+                LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+                        dp(ctx, displayWidthDp), dp(ctx, heightDp));
+                wrapLp.topMargin = dp(ctx, 8);
+                wrap.setLayoutParams(wrapLp);
+                boolean portrait = meta != null && meta.width > 0 && meta.height > meta.width;
+                // Portrait: whole image visible (FIT_CENTER), never landscape-cropped.
+                iv.setScaleType(portrait && !isLong
+                        ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+                iv.setLayoutParams(new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                roundCorners(iv, dp(ctx, 12));
+                // Sized to the aspect box: plain load() crops to 720x405 landscape,
+                // which left portrait 图文 as a strip in a tall blank box.
+                ImageLoader.loadSized(iv, images.get(0),
+                        dp(ctx, displayWidthDp), dp(ctx, heightDp));
+            }
             iv.setOnClickListener(v -> ImageViewerDialog.show(ctx, images, 0));
             wrap.addView(iv);
             if (isLong) {
@@ -1501,7 +1587,7 @@ public final class DynamicFeedAdapter extends RecyclerView.Adapter<DynamicFeedAd
             cellWrap.setLayoutParams(cellLp);
             ImageView iv = new ImageView(ctx);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            roundCorners(iv, dp(ctx, 8));
+            roundCorners(iv, dp(ctx, 12));
             cellWrap.addView(iv, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             ImageLoader.loadSized(iv, images.get(i), dp(ctx, 140), dp(ctx, 140));

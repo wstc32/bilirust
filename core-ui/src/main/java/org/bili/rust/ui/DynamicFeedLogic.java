@@ -26,17 +26,29 @@ public final class DynamicFeedLogic {
         return count > 0 ? label + " " + FormatUtils.formatCount(count) : label;
     }
 
-    /** Long body gets the blue 全文 entry (feed truncates to 4 lines;
-     *  ~25 chars/line at feed width, so >100 chars already overflows). */
+    /** Long body gets the blue 全文 entry (feed truncates to 4 lines in single column,
+     *  3 lines in multi-column). */
     public static boolean needsFullText(String text) {
+        return needsFullText(text, 1);
+    }
+
+    public static boolean needsFullText(String text, int columns) {
         if (text == null) return false;
         String t = text.trim();
-        if (t.length() > 100) return true;
+        boolean multi = columns >= 2;
+        int charThreshold = multi ? 65 : 100;
+        int maxLines = multi ? 3 : 4;
+        if (t.length() > charThreshold) return true;
         int lines = 1;
         for (int i = 0; i < t.length(); i++) {
-            if (t.charAt(i) == '\n' && ++lines > 4) return true;
+            if (t.charAt(i) == '\n' && ++lines > maxLines) return true;
         }
         return false;
+    }
+
+    /** Max visible body lines for a dynamic card. */
+    public static int bodyMaxLines(int columns, boolean embedded) {
+        return (embedded || columns >= 2) ? 3 : 4;
     }
 
     /**
@@ -55,6 +67,22 @@ public final class DynamicFeedLogic {
         int maxH = Math.round(width * 4f / 3f);
         int minH = Math.round(width * 0.45f);
         return Math.max(minH, Math.min(maxH, h));
+    }
+
+    /**
+     * Column-aware single-image height in dp.
+     * Single column keeps the existing 3:4 portrait cap; multi-column (>=2)
+     * caps height at 1:1 (card width) so tall images never dominate a waterfall column.
+     */
+    public static int singleImageHeightDp(int cardWidthDp, int imgW, int imgH, int columns) {
+        if (columns <= 1) return singleImageHeightDp(cardWidthDp, imgW, imgH);
+        int width = Math.max(120, cardWidthDp);
+        if (imgW <= 0 || imgH <= 0) return Math.round(width * 0.75f);
+        if (imgH > imgW * 5 / 2) return width;
+        float aspect = (float) imgH / imgW;
+        int h = Math.round(width * aspect);
+        int minH = Math.round(width * 0.45f);
+        return Math.max(minH, Math.min(width, h));
     }
 
     /** What a 图文 body renders: title / body text / images, in that order. */

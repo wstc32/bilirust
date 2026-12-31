@@ -14,9 +14,12 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.google.android.material.navigationrail.NavigationRailView;
@@ -135,6 +138,15 @@ public final class TabletMainActivity extends AppCompatActivity {
 
         View root = findViewById(R.id.tablet_root);
         tabletStatusBarScrim = findViewById(R.id.tablet_status_bar_scrim);
+        if (tabletStatusBarScrim != null) {
+            int initTop = TopBarInsetLogic.scrimHeightPx(getStatusBarHeightFallbackPx());
+            android.view.ViewGroup.LayoutParams scrimLp = tabletStatusBarScrim.getLayoutParams();
+            if (scrimLp != null && initTop > 0) {
+                scrimLp.height = initTop;
+                tabletStatusBarScrim.setLayoutParams(scrimLp);
+            }
+            safeInsetTop = initTop;
+        }
         final View sideInset = findViewById(R.id.tablet_sidebar);
         final View topBarInset = findViewById(R.id.tablet_top_bar);
         final View regionStripInset = findViewById(R.id.tablet_region_strip);
@@ -159,25 +171,26 @@ public final class TabletMainActivity extends AppCompatActivity {
         final int bodyB = mineBodyInset != null ? mineBodyInset.getPaddingBottom() : 0;
         final int mineB = minePanelInset != null ? minePanelInset.getPaddingBottom() : 0;
         DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
+            int effectiveTop = TopBarInsetLogic.effectiveStatusBarInsetPx(t, getStatusBarHeightFallbackPx());
             safeInsetLeft = l;
-            safeInsetTop = t;
+            safeInsetTop = effectiveTop;
             safeInsetRight = r;
             safeInsetBottom = b;
             if (tabletStatusBarScrim != null) {
-                int h = TopBarInsetLogic.scrimHeightPx(t);
+                int h = TopBarInsetLogic.scrimHeightPx(effectiveTop);
                 android.view.ViewGroup.LayoutParams lp = tabletStatusBarScrim.getLayoutParams();
                 if (lp != null && lp.height != h) {
                     lp.height = h;
                     tabletStatusBarScrim.setLayoutParams(lp);
                 }
             }
-            if (sideInset != null) sideInset.setPadding(sideL + l, TopBarInsetLogic.childTopPaddingPx(sideT, t, false), sideR, sideB + b);
-            if (topBarInset != null) topBarInset.setPadding(topL, TopBarInsetLogic.childTopPaddingPx(topT, t, true), topR + r, topB);
+            if (sideInset != null) sideInset.setPadding(sideL + l, TopBarInsetLogic.childTopPaddingPx(sideT, effectiveTop, false), sideR, sideB + b);
+            if (topBarInset != null) topBarInset.setPadding(topL, TopBarInsetLogic.childTopPaddingPx(topT, effectiveTop, true), topR + r, topB);
             if (regionStripInset != null) regionStripInset.setPadding(regL, regT, regR + r, regB);
             if (minePanelInset != null) minePanelInset.setPadding(0, 0, 0, mineB + b);
             applyTabletMineSafePadding(cardT, cardB, bodyT, bodyB);
             applyTabletFeedSafeInsets();
-            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(0, TopBarInsetLogic.headerInsetTopPx(t, true), r);
+            if (dynamicAdapter != null) dynamicAdapter.setHeaderSafeInsets(0, TopBarInsetLogic.headerInsetTopPx(effectiveTop, true), r);
         });
 
         repo = BiliRepository.get(this);
@@ -262,6 +275,7 @@ public final class TabletMainActivity extends AppCompatActivity {
                             @Override public void onBlockMid(long mid) { videoAdapter.removeByMid(mid); }
                         }));
         liveAdapter = new LiveRoomAdapter(this::openLivePlayer, false);
+        liveAdapter.setGridMode(true);
         dynamicAdapter = new DynamicFeedAdapter(this::openPlayer,
                 (roomId, title, uname) -> {
                     BiliModels.LiveRoomCard room = new BiliModels.LiveRoomCard();
@@ -327,13 +341,16 @@ public final class TabletMainActivity extends AppCompatActivity {
                     }, true);
         });
         applySidebarWidth();
-        gridLayoutManager = new GridLayoutManager(this, computeColumns());
-        videoAdapter.setShowAvatar(computeColumns() == 1);
-        videoAdapter.setColumns(computeColumns(), contentWidthDp());
+        int initialCols = computeColumns();
+        gridLayoutManager = new GridLayoutManager(this, initialCols);
+        videoAdapter.setShowAvatar(initialCols == 1);
+        videoAdapter.setColumns(initialCols, contentWidthDp());
+        dynamicAdapter.setColumns(initialCols, contentWidthDp());
         rvVideos.setLayoutManager(gridLayoutManager);
         rvVideos.setItemViewCacheSize(8);
-        rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(
-                Math.round(5 * getResources().getDisplayMetrics().density)));
+        gridSpacingDecoration = new org.bili.rust.ui.GridSpacingDecoration(
+                Math.round(6 * getResources().getDisplayMetrics().density));
+        rvVideos.addItemDecoration(gridSpacingDecoration);
         rvVideos.setAdapter(videoAdapter);
         rvVideos.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -341,10 +358,23 @@ public final class TabletMainActivity extends AppCompatActivity {
                 if (dy <= 0 || loadingMore) return;
                 if (viewingMineSublist && mineSublistKind == 0) return;
                 RecyclerView.LayoutManager lm = rv.getLayoutManager();
-                if (!(lm instanceof androidx.recyclerview.widget.LinearLayoutManager)) return;
+                if (lm == null) return;
                 int total = lm.getItemCount();
-                int lastVisible = ((androidx.recyclerview.widget.LinearLayoutManager) lm).findLastVisibleItemPosition();
-                if (total > 0 && lastVisible >= total - 6) {
+                int lastVisible = -1;
+                int cols = 1;
+                if (lm instanceof StaggeredGridLayoutManager) {
+                    StaggeredGridLayoutManager slm = (StaggeredGridLayoutManager) lm;
+                    cols = slm.getSpanCount();
+                    lastVisible = org.bili.rust.ui.FeedPagingLogic.lastVisibleFromSpans(
+                            slm.findLastVisibleItemPositions(null));
+                } else if (lm instanceof GridLayoutManager) {
+                    GridLayoutManager glm = (GridLayoutManager) lm;
+                    cols = glm.getSpanCount();
+                    lastVisible = glm.findLastVisibleItemPosition();
+                } else if (lm instanceof LinearLayoutManager) {
+                    lastVisible = ((LinearLayoutManager) lm).findLastVisibleItemPosition();
+                }
+                if (org.bili.rust.ui.FeedPagingLogic.shouldLoadMore(lastVisible, total, cols)) {
                     loadMoreCurrent();
                 }
             }
@@ -877,6 +907,13 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private GridLayoutManager gridLayoutManager;
+    private StaggeredGridLayoutManager dynamicStaggeredLayoutManager;
+    private org.bili.rust.ui.GridSpacingDecoration gridSpacingDecoration;
+
+    private int getStatusBarHeightFallbackPx() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return resId > 0 ? getResources().getDimensionPixelSize(resId) : 0;
+    }
 
     private String currentTabGridKey() {
         if (currentTab == R.id.rail_dynamic) return "tablet_dynamic";
@@ -895,10 +932,6 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private void showColumnPickerDialog(String tabKey, String tabLabel) {
-        if (tabKey != null && tabKey.endsWith("_dynamic")) {
-            org.bili.rust.ui.M3Feedback.snackbar(this, "动态为图文单列流", Toast.LENGTH_SHORT).show();
-            return;
-        }
         UiPrefs prefs = UiPrefs.get(this);
         int cur = prefs.getTabColumns(tabKey);
         String[] labels = {"自动适配（推荐）", "1 列（单列大图）", "2 列（双列舒适）", "3 列（三列标准）", "4 列（四列宽屏）", "5 列（五列极客）"};
@@ -928,25 +961,45 @@ public final class TabletMainActivity extends AppCompatActivity {
         return widthDp - org.bili.rust.ui.CompactLayoutLogic.sidebarWidthDp(widthDp);
     }
 
-    /** Push current span + content width into grid and adapter
+    private void ensureDynamicStaggeredLayoutManager(int cols) {
+        if (rvVideos == null) return;
+        int targetCols = Math.max(1, cols);
+        if (dynamicStaggeredLayoutManager == null) {
+            dynamicStaggeredLayoutManager = new StaggeredGridLayoutManager(
+                    targetCols, StaggeredGridLayoutManager.VERTICAL);
+            dynamicStaggeredLayoutManager.setGapStrategy(
+                    StaggeredGridLayoutManager.GAP_HANDLING_NONE);
+        } else if (dynamicStaggeredLayoutManager.getSpanCount() != targetCols) {
+            dynamicStaggeredLayoutManager.setSpanCount(targetCols);
+            dynamicStaggeredLayoutManager.invalidateSpanAssignments();
+        }
+        if (rvVideos.getLayoutManager() != dynamicStaggeredLayoutManager) {
+            rvVideos.setLayoutManager(dynamicStaggeredLayoutManager);
+        }
+    }
+
+    /** Push current span + content width into grid/staggered and adapter
      *  (avatar only in single column). Safe before either exists. */
     private void applyGridColumns() {
         int cols = computeColumns();
-        if (gridLayoutManager != null) {
+        boolean dynamic = currentTab == R.id.rail_dynamic
+                && !viewingSearch && !viewingMineSublist;
+        if (dynamic) {
+            ensureDynamicStaggeredLayoutManager(cols);
+            if (dynamicAdapter != null) {
+                dynamicAdapter.setColumns(cols, contentWidthDp());
+            }
+        } else if (gridLayoutManager != null) {
             if (gridLayoutManager.getSpanCount() != cols) {
                 gridLayoutManager.setSpanCount(cols);
             }
-            // Dynamic header (tabs + UP strip) spans the full row.
             gridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
                 @Override public int getSpanSize(int position) {
-                    boolean dynamic = currentTab == R.id.rail_dynamic
-                            && !viewingSearch && !viewingMineSublist;
-                    return dynamic && position == 0 ? cols : 1;
+                    return 1;
                 }
             });
         }
-        // Mine page: centered readable column (max ~1120dp) while
-        // header card background stays full-bleed into status bar.
+        // Mine page: centered readable column while header card background stays full-bleed.
         if (minePanel != null) {
             View card = findViewById(R.id.tablet_card_account);
             View body = findViewById(R.id.tablet_mine_body);
@@ -987,22 +1040,36 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (rvVideos == null) return;
         float density = getResources().getDisplayMetrics().density;
         boolean dynamic = currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist;
+        int circlePx = Math.round(48 * density);
+        int hiddenStart = TopBarInsetLogic.refreshHiddenStartOffsetPx(safeInsetTop, circlePx, true);
+        int pullEnd = TopBarInsetLogic.refreshEndOffsetPx(safeInsetTop, Math.round(64 * density), true);
         if (dynamic) {
-            rvVideos.setPadding(0, 0, 0, Math.round(12 * density) + safeInsetBottom);
-            if (swipeRefresh != null) {
-                swipeRefresh.setProgressViewOffset(false,
-                        TopBarInsetLogic.refreshStartOffsetPx(safeInsetTop, true),
-                        TopBarInsetLogic.refreshEndOffsetPx(safeInsetTop, Math.round(48 * density), true));
+            int gap = Math.round(12 * density);
+            int halfGap = Math.round(6 * density);
+            rvVideos.setPadding(halfGap, 0, halfGap + safeInsetRight, gap + safeInsetBottom);
+            if (gridSpacingDecoration != null
+                    && (gridSpacingDecoration.getSpacingHorizontalPx() != gap
+                    || gridSpacingDecoration.getSpacingVerticalPx() != gap)) {
+                gridSpacingDecoration.setSpacingPx(gap, gap);
+                rvVideos.invalidateItemDecorations();
             }
         } else {
+            // item_video_tablet already has 6dp start/end padding; 6dp rv + 6dp item = 12dp outer/gutter.
+            int halfGap = Math.round(6 * density);
             rvVideos.setPadding(
-                    Math.round(6 * density),
+                    halfGap,
                     Math.round(8 * density),
-                    Math.round(6 * density) + safeInsetRight,
+                    halfGap + safeInsetRight,
                     Math.round(12 * density) + safeInsetBottom);
-            if (swipeRefresh != null) {
-                swipeRefresh.setProgressViewOffset(false, 0, Math.round(48 * density));
+            if (gridSpacingDecoration != null
+                    && (gridSpacingDecoration.getSpacingHorizontalPx() != 0
+                    || gridSpacingDecoration.getSpacingVerticalPx() != halfGap)) {
+                gridSpacingDecoration.setSpacingPx(0, halfGap);
+                rvVideos.invalidateItemDecorations();
             }
+        }
+        if (swipeRefresh != null) {
+            swipeRefresh.setProgressViewOffset(false, hiddenStart, pullEnd);
         }
     }
 
@@ -1042,19 +1109,15 @@ public final class TabletMainActivity extends AppCompatActivity {
         if (sidebar == null) return;
         float widthDp = windowWidthDp();
         float density = getResources().getDisplayMetrics().density;
-        boolean collapsed = org.bili.rust.ui.CompactLayoutLogic.sidebarCollapsed(widthDp);
         android.view.ViewGroup.LayoutParams lp = sidebar.getLayoutParams();
         lp.width = Math.round(org.bili.rust.ui.CompactLayoutLogic.sidebarWidthDp(widthDp) * density);
         sidebar.setLayoutParams(lp);
         com.google.android.material.navigationrail.NavigationRailView rail =
                 findViewById(R.id.nav_rail);
         if (rail != null) {
-            // Icon-over-label at every width, same anatomy as the
-            // Go bottom bar; secondary rows below are icon-only.
             rail.setLabelVisibilityMode(
                     com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
         }
-        setSidebarLabelsVisible(sidebar, !collapsed);
     }
 
     private void setSidebarLabelsVisible(View view, boolean visible) {
@@ -1074,14 +1137,15 @@ public final class TabletMainActivity extends AppCompatActivity {
     }
 
     private int computeColumns() {
-        // HD dynamic: YouTube-tablet multi-column cards, never one
-        // Go card stretched across the tablet.
-        if (currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist) {
-            return org.bili.rust.ui.CompactLayoutLogic.dynamicColumns(contentWidthDp());
-        }
         float availDp = contentWidthDp();
         UiPrefs prefs = UiPrefs.get(this);
         String gridKey = currentTabGridKey();
+        if (currentTab == R.id.rail_dynamic && !viewingSearch && !viewingMineSublist) {
+            if (prefs.hasTabColumns(gridKey) && prefs.getTabColumns(gridKey) > 0) {
+                return org.bili.rust.ui.CompactLayoutLogic.userColumns(prefs.getTabColumns(gridKey));
+            }
+            return org.bili.rust.ui.CompactLayoutLogic.dynamicColumns(availDp);
+        }
         // HD unset = auto; explicit 1..5 honoured exactly at any
         // window size (components shrink), explicit auto stays auto.
         return org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
@@ -1092,6 +1156,8 @@ public final class TabletMainActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        View root = findViewById(R.id.tablet_root);
+        if (root != null) ViewCompat.requestApplyInsets(root);
         // Fold/unfold/split: sidebar + span recomputed in place;
         // manager and adapter are reused so scroll position and
         // loaded items survive (no Activity rebuild).
@@ -1566,7 +1632,9 @@ public final class TabletMainActivity extends AppCompatActivity {
             }
             dynamicOffset = "";
             dynamicHasMore = true;
-            ensureMainGridLayoutManager();
+            int dynCols = computeColumns();
+            ensureDynamicStaggeredLayoutManager(dynCols);
+            dynamicAdapter.setColumns(dynCols, contentWidthDp());
             if (rvVideos.getAdapter() != dynamicAdapter) rvVideos.setAdapter(dynamicAdapter);
             repo.getDynamicFeed("", org.bili.rust.ui.DynamicFeedLogic.serverTypeForTab(dynamicFeedType), new BiliRepository.Callback<BiliModels.DynamicFeedPage>() {
                 @Override public void onSuccess(BiliModels.DynamicFeedPage data) {
