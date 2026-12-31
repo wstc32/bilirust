@@ -32,6 +32,10 @@ public final class QrLoginDialog {
     private QrLoginDialog() {}
 
     public static void show(Context ctx, OnLoginSuccess listener) {
+        show(ctx, "android_tv", listener);
+    }
+
+    public static void show(Context ctx, String flavor, OnLoginSuccess listener) {
         BiliRepository repo = BiliRepository.get(ctx);
         Handler handler = new Handler(Looper.getMainLooper());
         float d = ctx.getResources().getDisplayMetrics().density;
@@ -150,7 +154,8 @@ public final class QrLoginDialog {
         dialog.show();
 
         final int myToken = ++pollToken[0];
-        repo.qrGenerate("android_tv", new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
+        String safeFlavor = (flavor == null || flavor.trim().isEmpty()) ? "android_tv" : flavor.trim();
+        repo.qrGenerate(safeFlavor, new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
             @Override
             public void onSuccess(BiliModels.QrCodeInfo qr) {
                 if (!active[0] || !dialog.isShowing() || pollToken[0] != myToken) return;

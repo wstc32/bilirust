@@ -243,5 +243,16 @@ public final class BiliRepositoryParseTest {
         assertTrue(formatted.contains("code=-663"));
         assertTrue(formatted.contains("err=redacted"));
         assertTrue(!formatted.contains("secret"));
+
+        assertEquals("confirm_enter logged_in=true auth_code_path=true",
+                AuthDiagnostics.formatConfirmEnter(true, true));
+        assertEquals("confirm_enter logged_in=false auth_code_path=false",
+                AuthDiagnostics.formatConfirmEnter(false, false));
+
+        assertTrue(AuthDiagnostics.isNotLoggedInError("api error (-101): 账号未登录"));
+        assertTrue(AuthDiagnostics.isNotLoggedInError("账号未登录"));
+        assertTrue(AuthDiagnostics.isNotLoggedInError("请先在本机登录账号（未登录）"));
+        assertTrue(!AuthDiagnostics.isNotLoggedInError("api error (86038): 二维码已失效"));
+        assertTrue(!AuthDiagnostics.isNotLoggedInError(null));
     }
 }

@@ -4739,6 +4739,7 @@ impl BiliClient {
                 buvid3: prev.buvid3.clone(),
                 buvid: prev.buvid.clone(),
                 access_token: if same { prev.access_token.clone() } else { String::new() },
+                access_token_flavor: if same { prev.access_token_flavor.clone() } else { String::new() },
                 refresh_token: if same { prev.refresh_token.clone() } else { String::new() },
                 app_access_token: if same { prev.app_access_token.clone() } else { String::new() },
                 app_refresh_token: if same { prev.app_refresh_token.clone() } else { String::new() },

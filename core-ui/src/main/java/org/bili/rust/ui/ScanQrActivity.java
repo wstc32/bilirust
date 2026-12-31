@@ -31,7 +31,6 @@ import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 
-import org.bili.rust.bridge.AuthDiagnostics;
 import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 
@@ -46,6 +45,7 @@ import java.util.List;
 public final class ScanQrActivity extends AppCompatActivity
         implements SurfaceHolder.Callback, Camera.PreviewCallback {
     private static final int REQ_CAMERA = 42;
+    private static final int REQ_CONFIRM = 43;
 
     public static void launch(Context ctx) {
         Intent i = new Intent(ctx, ScanQrActivity.class);
@@ -342,59 +342,28 @@ public final class ScanQrActivity extends AppCompatActivity
     }
 
     private void confirmAuthorize(String qrInput) {
-        if (handled || qrInput == null || qrInput.isEmpty()) return;
+        if (handled || qrInput == null || qrInput.trim().isEmpty()) return;
         handled = true;
         stopCamera();
-        final boolean authCodePath = isAuthCodeInput(qrInput);
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("确认授权登录")
-                .setMessage("将使用本机已登录账号授权另一台设备（HD / TV）登录，确认继续？")
-                .setNegativeButton("取消", (d, w) -> {
-                    handled = false;
-                    if (preview.getHolder().getSurface() != null
-                            && preview.getHolder().getSurface().isValid()) {
-                        startCamera(preview.getHolder());
-                    }
-                })
-                .setPositiveButton("确认授权", (d, w) -> {
-                    BiliModels.AccountSession saved = BiliRepository.get(this).getSavedSession();
-                    boolean loggedIn = saved != null && saved.mid > 0
-                            && saved.sessdata != null && !saved.sessdata.isEmpty();
-                    AuthDiagnostics.logConfirmTap(loggedIn, authCodePath);
-                    status.setText("正在授权…");
-                    BiliRepository.get(this).confirmQrLogin(qrInput,
-                            new BiliRepository.Callback<String>() {
-                                @Override public void onSuccess(String data) {
-                                    AuthDiagnostics.logAuthorizeResult(true, authCodePath, false, null);
-                                    M3Feedback.snackbar(ScanQrActivity.this, data,
-                                            Toast.LENGTH_LONG).show();
-                                    finish();
-                                }
-                                @Override public void onError(String message) {
-                                    AuthDiagnostics.logAuthorizeResult(false, authCodePath, false, message);
-                                    status.setText("授权失败：" + message);
-                                    handled = false;
-                                    if (preview.getHolder().getSurface() != null
-                                            && preview.getHolder().getSurface().isValid()) {
-                                        startCamera(preview.getHolder());
-                                    }
-                                }
-                            });
-                })
-                .setCancelable(false)
-                .show();
+        startActivityForResult(QrConfirmActivity.intent(this, qrInput.trim()), REQ_CONFIRM);
     }
 
-    private static boolean isAuthCodeInput(String input) {
-        if (input == null || input.isEmpty()) return false;
-        int q = input.indexOf('?');
-        String query = q >= 0 ? input.substring(q + 1) : input;
-        for (String pair : query.split("&")) {
-            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
-                return true;
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CONFIRM) {
+            if (resultCode == QrConfirmActivity.RESULT_AUTHORIZED) {
+                finish();
+                return;
+            }
+            handled = false;
+            if (preview != null && preview.getHolder().getSurface() != null
+                    && preview.getHolder().getSurface().isValid()
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED) {
+                startCamera(preview.getHolder());
             }
         }
-        return false;
     }
 
     private TextView tv(String s, float size, int color, boolean bold) {

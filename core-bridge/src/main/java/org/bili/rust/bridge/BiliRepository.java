@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -51,6 +52,8 @@ public final class BiliRepository {
     private volatile boolean roamingConfigDirty = false;
     private final AtomicLong sessionEpoch = new AtomicLong(0);
     private final AtomicLong incognitoEpoch = new AtomicLong(0);
+    private final CountDownLatch initialRestoreLatch = new CountDownLatch(1);
+    private volatile boolean initialRestoreCompleted = false;
 
     private BiliRepository(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -97,6 +100,8 @@ public final class BiliRepository {
         final boolean hasSession = saved != null && !saved.isEmpty();
         final boolean hasRoaming = finalRoamingJson != null && !finalRoamingJson.isEmpty();
         if (!hasSession && !incognito && !hasRoaming) {
+            initialRestoreCompleted = true;
+            initialRestoreLatch.countDown();
             return;
         }
         final long capturedSessionEpoch = sessionEpoch.get();
@@ -113,10 +118,32 @@ public final class BiliRepository {
                     if (hasRoaming) {
                         BiliNative.nativeSetRoamingConfig(finalRoamingJson);
                     }
+                    initialRestoreCompleted = true;
                 }
             } catch (Throwable ignored) {
+            } finally {
+                initialRestoreLatch.countDown();
             }
         });
+    }
+
+    private void awaitInitialRestore() {
+        try {
+            initialRestoreLatch.await(3L, TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+        synchronized (nativeSessionLock) {
+            if (!initialRestoreCompleted) {
+                final String saved = prefs.getString(KEY_SESSION, "");
+                if (saved != null && !saved.isEmpty()) {
+                    try {
+                        BiliNative.nativeSetSession(saved);
+                    } catch (Throwable ignored) {}
+                }
+                initialRestoreCompleted = true;
+            }
+        }
     }
 
     public String getRoamingConfigJson() {
@@ -1158,6 +1185,7 @@ public final class BiliRepository {
 
     public void refreshProfile(Callback<BiliModels.AccountSession> cb) {
         runAsync(() -> {
+            awaitInitialRestore();
             JSONObject o = (JSONObject) unwrapData(BiliNative.nativeRefreshProfile());
             BiliModels.AccountSession s = parseSession(o);
             BiliModels.AccountSession saved = getSavedSession();
@@ -1217,6 +1245,7 @@ public final class BiliRepository {
     public void confirmQrLogin(String qrInput, Callback<String> cb) {
         final boolean authCodePath = isAuthCodeInput(qrInput);
         runAsync(() -> {
+            awaitInitialRestore();
             AuthDiagnostics.logRepoConfirmStart(false, authCodePath);
             String msg;
             try {

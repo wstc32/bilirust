@@ -78,6 +78,18 @@ public final class AuthDiagnostics {
         return "unknown";
     }
 
+    public static String formatConfirmEnter(boolean loggedIn, boolean authCodePath) {
+        return "confirm_enter logged_in=" + loggedIn + " auth_code_path=" + authCodePath;
+    }
+
+    public static boolean isNotLoggedInError(String message) {
+        if ("-101".equals(extractErrorCode(message))) {
+            return true;
+        }
+        return message != null
+                && (message.contains("账号未登录") || message.contains("未登录"));
+    }
+
     public static String formatConfirmTap(boolean loggedIn, boolean authCodePath) {
         return "confirm_tap logged_in=" + loggedIn + " auth_code_path=" + authCodePath;
     }
@@ -146,6 +158,10 @@ public final class AuthDiagnostics {
         } catch (Throwable ignored) {
             // Safe no-op in pure JVM unit tests or restricted environments.
         }
+    }
+
+    public static void logConfirmEnter(boolean loggedIn, boolean authCodePath) {
+        emitWarn(formatConfirmEnter(loggedIn, authCodePath));
     }
 
     public static void logConfirmTap(boolean loggedIn, boolean authCodePath) {

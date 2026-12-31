@@ -28,7 +28,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.bili.rust.bridge.AuthDiagnostics;
 import org.bili.rust.bridge.BiliModels;
 import org.bili.rust.bridge.BiliRepository;
 
@@ -42,24 +41,24 @@ import org.bili.rust.bridge.BiliRepository;
 public final class AuthHubDialog {
     private AuthHubDialog() {}
 
-    /** Go (phone): password/SMS only — no QR-code login entry, no Cookie entry. */
+    /** Go (phone): password/SMS + web QR self-login (official App scan). */
     public static void showPhoneAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
-        showAuth(ctx, onSuccess, false);
+        showAuth(ctx, onSuccess, true);
     }
 
-    /** HD (tablet): password/SMS + QR-code login shown for Go to scan. */
+    /** HD (tablet): password/SMS + android_hd QR-code login. */
     public static void showTabletAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
-        showAuth(ctx, onSuccess, true);
+        showAuth(ctx, onSuccess, false);
     }
 
     public static void showPhoneTabletAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess) {
         float widthDp = ctx.getResources().getDisplayMetrics().widthPixels
                 / ctx.getResources().getDisplayMetrics().density;
-        showAuth(ctx, onSuccess, widthDp >= 600f);
+        showAuth(ctx, onSuccess, widthDp < 600f);
     }
 
     private static void showAuth(Context ctx, QrLoginDialog.OnLoginSuccess onSuccess,
-                                 boolean allowQr) {
+                                 boolean isPhone) {
         float d = ctx.getResources().getDisplayMetrics().density;
         float widthDp = ctx.getResources().getDisplayMetrics().widthPixels / d;
         boolean ultraCompact = widthDp < 330f;
@@ -176,9 +175,9 @@ public final class AuthHubDialog {
         });
 
         if (!loggedIn) {
-            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive, qrPollToken, qrHandler, allowQr);
+            buildGuestSegmentedLogin(ctx, body, repo, anon, d, ultraCompact, dialog, onSuccess, qrActive, qrPollToken, qrHandler, isPhone);
         } else {
-            buildLoggedInAccountCard(ctx, body, repo, cur, anon, d, ultraCompact, dialog, onSuccess, allowQr);
+            buildLoggedInAccountCard(ctx, body, repo, cur, anon, d, ultraCompact, dialog, onSuccess, isPhone);
         }
 
         dialog.setContentView(card);
@@ -196,7 +195,7 @@ public final class AuthHubDialog {
             Context ctx, LinearLayout body, BiliRepository repo, boolean anon,
             float d, boolean ultraCompact, Dialog dialog,
             QrLoginDialog.OnLoginSuccess onSuccess, boolean[] qrActive,
-            int[] qrPollToken, Handler handler, boolean allowQr) {
+            int[] qrPollToken, Handler handler, boolean isPhone) {
         // Segmented Tabs: 密码/短信 | 扫码 | Cookie
         LinearLayout tabRow = new LinearLayout(ctx);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -220,9 +219,7 @@ public final class AuthHubDialog {
 
 
         tabRow.addView(tabPass, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (allowQr) {
-            tabRow.addView(tabQr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
+        tabRow.addView(tabQr, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         trLp.bottomMargin = (int) (14 * d);
@@ -287,12 +284,15 @@ public final class AuthHubDialog {
             final int myToken = ++qrPollToken[0];
             handler.removeCallbacksAndMessages(null);
             qrStatus.setText("正在获取官方二维码...");
-            repo.qrGenerate("android_hd", new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
+            String qrFlavor = isPhone ? "web" : "android_hd";
+            repo.qrGenerate(qrFlavor, new BiliRepository.Callback<BiliModels.QrCodeInfo>() {
                 @Override
                 public void onSuccess(BiliModels.QrCodeInfo qr) {
                     if (!qrActive[0] || !dialog.isShowing() || qrPollToken[0] != myToken) return;
                     currentUrl[0] = qr.url;
-                    qrStatus.setText("请使用哔哩哔哩手机端扫码");
+                    qrStatus.setText(isPhone
+                            ? "请使用哔哩哔哩官方 App 扫码登录本机"
+                            : "请使用哔哩哔哩手机端扫码");
                     repo.qrRenderMatrix(qr.url, new BiliRepository.Callback<BiliModels.QrMatrix>() {
                         @Override
                         public void onSuccess(BiliModels.QrMatrix m) {
@@ -397,7 +397,7 @@ public final class AuthHubDialog {
     private static void buildLoggedInAccountCard(
             Context ctx, LinearLayout body, BiliRepository repo, BiliModels.AccountSession cur,
             boolean anon, float d, boolean ultraCompact, Dialog dialog, QrLoginDialog.OnLoginSuccess onSuccess,
-            boolean allowQr) {
+            boolean isPhone) {
         addSecondaryBtn(ctx, body, anon ? "退出无痕浏览（恢复账号推荐）" : "开启无痕浏览（mid=0 不污染推荐）", anon, d, () -> {
             boolean next = !anon;
             repo.setIncognito(next);
@@ -407,10 +407,10 @@ public final class AuthHubDialog {
         });
 
         addPrimaryPinkBtn(ctx, body,
-                allowQr ? "授权其他设备登录" : "扫一扫授权 HD / TV 登录", d, () -> {
+                isPhone ? "扫一扫授权 HD / TV 登录" : "授权其他设备登录", d, () -> {
             dialog.dismiss();
-            if (allowQr) showConfirmOtherQrDialog(ctx);
-            else ScanQrActivity.launch(ctx);
+            if (isPhone) ScanQrActivity.launch(ctx);
+            else showConfirmOtherQrDialog(ctx);
         });
 
         addSecondaryBtn(ctx, body, "切换其他账号（密码 / 短信）", false, d, () -> {
@@ -418,12 +418,10 @@ public final class AuthHubDialog {
             showPassportWebLogin(ctx, onSuccess);
         });
 
-        if (allowQr) {
-            addSecondaryBtn(ctx, body, "扫码切换账号", false, d, () -> {
-                dialog.dismiss();
-                QrLoginDialog.show(ctx, onSuccess);
-            });
-        }
+        addSecondaryBtn(ctx, body, "扫码切换账号", false, d, () -> {
+            dialog.dismiss();
+            QrLoginDialog.show(ctx, isPhone ? "web" : "android_hd", onSuccess);
+        });
 
         addSecondaryBtn(ctx, body, "退出当前账号", false, d, () -> {
             new com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
@@ -604,7 +602,7 @@ public final class AuthHubDialog {
 
         int accent = ThemeHelper.accentColor(ctx);
         TextView ok = new TextView(ctx);
-        ok.setText("确认授权登录");
+        ok.setText("下一步");
         ok.setTextColor(ThemeHelper.contrastOnColor(accent));
         ok.setTypeface(null, android.graphics.Typeface.BOLD);
         ok.setGravity(Gravity.CENTER);
@@ -616,23 +614,8 @@ public final class AuthHubDialog {
         ok.setOnClickListener(v -> {
             String input = et.getText().toString().trim();
             if (input.isEmpty()) return;
-            boolean authCodePath = isAuthCodeInput(input);
-            BiliModels.AccountSession saved = repo.getSavedSession();
-            boolean loggedIn = saved != null && saved.mid > 0
-                    && saved.sessdata != null && !saved.sessdata.isEmpty();
-            AuthDiagnostics.logConfirmTap(loggedIn, authCodePath);
-            repo.confirmQrLogin(input, new BiliRepository.Callback<String>() {
-                @Override
-                public void onSuccess(String data) {
-                    AuthDiagnostics.logAuthorizeResult(true, authCodePath, false, null);
-                    M3Feedback.snackbar(ctx, data, Toast.LENGTH_LONG).show();
-                    if (dialog.isShowing()) dialog.dismiss();
-                }
-                @Override public void onError(String message) {
-                    AuthDiagnostics.logAuthorizeResult(false, authCodePath, false, message);
-                    M3Feedback.snackbar(ctx, "授权失败: " + message, Toast.LENGTH_LONG).show();
-                }
-            });
+            if (dialog.isShowing()) dialog.dismiss();
+            QrConfirmActivity.launch(ctx, input);
         });
         row.addView(ok, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -645,18 +628,6 @@ public final class AuthHubDialog {
         }
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
-    }
-
-    private static boolean isAuthCodeInput(String input) {
-        if (input == null || input.isEmpty()) return false;
-        int q = input.indexOf('?');
-        String query = q >= 0 ? input.substring(q + 1) : input;
-        for (String pair : query.split("&")) {
-            if (pair.startsWith("auth_code=") && pair.length() > "auth_code=".length()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void addPrimaryPinkBtn(Context ctx, LinearLayout root, String label, float d, Runnable onClick) {
