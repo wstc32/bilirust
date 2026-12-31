@@ -78,6 +78,7 @@ public final class ImageLoader {
     private static final AtomicInteger QUEUED_PREFETCH = new AtomicInteger();
     private static volatile boolean scrolling;
     private static volatile boolean fastScrolling;
+    private static volatile boolean playbackActive;
     private static volatile File diskDir;
     private static final AtomicLong diskBytes = new AtomicLong(-1);
 
@@ -167,6 +168,8 @@ public final class ImageLoader {
     }
     public static void setFastScrolling(boolean value) { fastScrolling = value; }
     public static boolean isFastScrolling() { return fastScrolling; }
+    public static void setPlaybackActive(boolean active) { playbackActive = active; }
+    public static boolean isPlaybackActive() { return playbackActive; }
 
     private ImageLoader() {}
 
@@ -242,6 +245,10 @@ public final class ImageLoader {
     /** Preload a neighbour's 普清 preview (not the original) so
      *  swiping to it paints instantly. Lowest main-pool priority. */
     public static void prefetchFullPreview(Context ctx, String rawUrl) {
+        if (playbackActive) {
+            prefetchDropped.incrementAndGet();
+            return;
+        }
         if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
         initDisk(ctx);
         String base = originalUrl(rawUrl);
@@ -256,6 +263,10 @@ public final class ImageLoader {
 
     /** Off-screen cover prefetch at the same tier it will display. */
     public static void prefetch(Context ctx, String rawUrl, int widthPx, int heightPx) {
+        if (playbackActive) {
+            prefetchDropped.incrementAndGet();
+            return;
+        }
         if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
         initDisk(ctx);
         String url = ImageLoadLogic.sizedUrl(normalize(rawUrl), widthPx, heightPx);
@@ -268,6 +279,10 @@ public final class ImageLoader {
 
     /** Off-screen avatar prefetch on the small lane, below visible. */
     public static void prefetchCircle(Context ctx, String rawUrl) {
+        if (playbackActive) {
+            prefetchDropped.incrementAndGet();
+            return;
+        }
         if (ctx == null || rawUrl == null || rawUrl.isEmpty()) return;
         initDisk(ctx);
         String url = ImageLoadLogic.avatarUrl(normalize(rawUrl), 96);

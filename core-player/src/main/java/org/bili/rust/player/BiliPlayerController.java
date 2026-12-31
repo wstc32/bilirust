@@ -47,6 +47,7 @@ public final class BiliPlayerController {
         default void onPlaybackError(String message) {}
         default void onFirstFrameRendered() {}
         default void onPlaybackEnded() {}
+        default void onStallRecovery(String actionCode, int newQn, String userMessage) {}
     }
 
     public interface QualityFallbackListener {
@@ -54,14 +55,20 @@ public final class BiliPlayerController {
     }
 
     private static final long DANMAKU_SEGMENT_MS = 360_000L;
+    private static final Object ACTIVE_LOCK = new Object();
+    private static java.lang.ref.WeakReference<BiliPlayerController> activeControllerRef =
+            new java.lang.ref.WeakReference<>(null);
 
     private final Context appContext;
     private final ExoPlayer player;
     private final DefaultTrackSelector trackSelector;
+    private final PlaybackBufferConfig bufferConfig;
+    private final FastFailoverLoadErrorHandlingPolicy errorHandlingPolicy =
+            new FastFailoverLoadErrorHandlingPolicy();
     private final DefaultHttpDataSource.Factory httpDataSourceFactory = new DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(8000)
-            .setReadTimeoutMs(12000);
+            .setConnectTimeoutMs(PlaybackBufferConfig.CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(PlaybackBufferConfig.READ_TIMEOUT_MS);
     private int activeFilterTier = 0; // 0=none 1=CAS 2=FSR1 3=NIS 4=SGSR1
     // Auto-tier calibration climb state (mode -1 only).
     private boolean autoCalibrating = false;
@@ -106,6 +113,16 @@ public final class BiliPlayerController {
     private Listener listener;
     private int lastVideoSizeW = 0;
     private int lastVideoSizeH = 0;
+    private String diagnosticVideoTag = "none";
+    private long playStartElapsedMs = 0L;
+    private boolean firstFrameLoggedForStream = false;
+    private boolean hasStartedPlayback = false;
+    private long bufferingStartElapsedMs = 0L;
+    private int bufferingCount = 0;
+    private long totalBufferingMs = 0L;
+    private long stablePlayingStartElapsedMs = 0L;
+    private long lastStallRecoveryElapsedMs = 0L;
+    private int stallRecoveryAttempts = 0;
 
     /**
      * Resolves the displayed video size (rotation applied) and notifies the listener whenever it
@@ -177,6 +194,31 @@ public final class BiliPlayerController {
             }
 
             long now = android.os.SystemClock.elapsedRealtime();
+            if (playing) {
+                if (stablePlayingStartElapsedMs == 0L) {
+                    stablePlayingStartElapsedMs = now;
+                } else if (stallRecoveryAttempts > 0
+                        && StallRecoveryPolicy.shouldResetAttempts(true, now - stablePlayingStartElapsedMs)) {
+                    stallRecoveryAttempts = 0;
+                    PlaybackDiagnostics.logRecovery(
+                            diagnosticVideoTag, "reset_attempts",
+                            currentActiveQn(), currentActiveQn(), dashBackupIndex, 0, "stable_playback");
+                }
+            } else {
+                stablePlayingStartElapsedMs = 0L;
+                if (player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady()) {
+                    if (bufferingStartElapsedMs == 0L) {
+                        bufferingStartElapsedMs = now;
+                    }
+                    long stallMs = now - bufferingStartElapsedMs;
+                    long sinceLast = lastStallRecoveryElapsedMs > 0L
+                            ? (now - lastStallRecoveryElapsedMs) : Long.MAX_VALUE;
+                    if (StallRecoveryPolicy.isStallTimedOut(hasStartedPlayback, stallMs, sinceLast)) {
+                        attemptStallRecovery(now, stallMs);
+                    }
+                }
+            }
+
             if (listener != null && (now - lastStatusDispatchMs >= 220)) {
                 lastStatusDispatchMs = now;
                 listener.onPositionTick(pos, dur, playing);
@@ -209,11 +251,15 @@ public final class BiliPlayerController {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
                 .build();
+        this.bufferConfig = PlaybackBufferConfig.forDevice(detectLowRamDevice());
         this.player = new ExoPlayer.Builder(context, HardwareCodecOptimizer.buildRenderersFactory(context))
                 .setTrackSelector(trackSelector)
+                .setLoadControl(this.bufferConfig.buildLoadControl())
                 .setAudioAttributes(audioAttrs, true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
+        PlaybackDiagnostics.logLoadControl(this.bufferConfig);
+        PlaybackDiagnostics.logLifecycle("controller", "create", diagnosticVideoTag, System.identityHashCode(this));
         // Zero-ghosting seamless VSync frame-rate matching (eliminates 24/30fps pulldown judder on 60/120Hz screens)
         try {
             this.player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
@@ -229,6 +275,13 @@ public final class BiliPlayerController {
             @Override
             public void onRenderedFirstFrame() {
                 if (released) return;
+                if (!firstFrameLoggedForStream) {
+                    firstFrameLoggedForStream = true;
+                    long startupMs = playStartElapsedMs > 0L
+                            ? (android.os.SystemClock.elapsedRealtime() - playStartElapsedMs) : 0L;
+                    PlaybackDiagnostics.logFirstFrame(
+                            diagnosticVideoTag, startupMs, currentActiveQn(), dashBackupIndex);
+                }
                 if (listener != null) listener.onFirstFrameRendered();
             }
 
@@ -248,12 +301,27 @@ public final class BiliPlayerController {
             public void onPlaybackStateChanged(int playbackState) {
                 if (released) return;
                 dispatchVideoSizeIfChanged();
-                if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
-                    if (playbackState == Player.STATE_READY) {
-                        consecutiveStreamRenewals = 0;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (playbackState == Player.STATE_BUFFERING) {
+                    if (bufferingStartElapsedMs == 0L) {
+                        bufferingStartElapsedMs = now;
+                        bufferingCount++;
+                    }
+                    stablePlayingStartElapsedMs = 0L;
+                    startTicking();
+                } else if (playbackState == Player.STATE_READY) {
+                    consecutiveStreamRenewals = 0;
+                    hasStartedPlayback = true;
+                    if (bufferingStartElapsedMs > 0L) {
+                        long dur = Math.max(0L, now - bufferingStartElapsedMs);
+                        totalBufferingMs += dur;
+                        PlaybackDiagnostics.logBufferingSummary(
+                                diagnosticVideoTag, bufferingCount, totalBufferingMs, dur);
+                        bufferingStartElapsedMs = 0L;
                     }
                     startTicking();
                 } else if (playbackState == Player.STATE_ENDED) {
+                    bufferingStartElapsedMs = 0L;
                     if (tryTriggerTrialRenewal(player.getCurrentPosition(), Math.max(0L, player.getDuration()))) {
                         return;
                     }
@@ -276,14 +344,20 @@ public final class BiliPlayerController {
             @Override
             public void onPlayerError(PlaybackException error) {
                 if (released) return;
+                String errName = error != null ? error.getErrorCodeName() : "UNKNOWN";
+                int errCode = error != null ? error.errorCode : 0;
                 if (liveMode && currentLiveStream != null) {
                     if (liveUrlIndex + 1 < liveCandidateUrls.size()) {
                         liveUrlIndex++;
+                        PlaybackDiagnostics.logError(
+                                diagnosticVideoTag, errCode, errName, liveUrlIndex, "live_switch_backup");
                         prepareLiveUrl(liveCandidateUrls.get(liveUrlIndex), currentLiveStream);
                         return;
                     }
+                    PlaybackDiagnostics.logError(
+                            diagnosticVideoTag, errCode, errName, liveUrlIndex, "live_failed");
                     if (listener != null) {
-                        listener.onPlaybackError("直播流加载失败 (" + error.getErrorCodeName() + ")");
+                        listener.onPlaybackError("直播流加载失败 (" + errName + ")");
                     }
                     return;
                 }
@@ -291,6 +365,8 @@ public final class BiliPlayerController {
                     long resumePos = Math.max(0, player.getCurrentPosition());
                     if (isHttpForbiddenOrGone(error)
                             && tryTriggerTrialRenewal(resumePos, Math.max(0L, player.getDuration()))) {
+                        PlaybackDiagnostics.logError(
+                                diagnosticVideoTag, errCode, errName, dashBackupIndex, "stream_renewal");
                         return;
                     }
                     // 1. Try DASH backup URLs for current video/audio track first
@@ -303,6 +379,8 @@ public final class BiliPlayerController {
                     int maxBackups = computeMaxBackups(currentVideo, currentAudio);
                     if (dashBackupIndex < maxBackups) {
                         dashBackupIndex++;
+                        PlaybackDiagnostics.logError(
+                                diagnosticVideoTag, errCode, errName, dashBackupIndex, "dash_switch_backup");
                         playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
                         return;
                     }
@@ -310,18 +388,24 @@ public final class BiliPlayerController {
                     if (!forceAvcFallback) {
                         forceAvcFallback = true;
                         dashBackupIndex = 0;
+                        PlaybackDiagnostics.logError(
+                                diagnosticVideoTag, errCode, errName, dashBackupIndex, "avc_fallback");
                         playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
                         return;
                     }
                     // 3. Final fallback to MP4/FLV durlFallback if available
                     if (!triedDurlFallback && lastStream.durlFallback != null && !lastStream.durlFallback.isEmpty()) {
                         triedDurlFallback = true;
+                        PlaybackDiagnostics.logError(
+                                diagnosticVideoTag, errCode, errName, dashBackupIndex, "durl_fallback");
                         playDurlFallback(lastStream, resumePos);
                         return;
                     }
                 }
+                PlaybackDiagnostics.logError(
+                        diagnosticVideoTag, errCode, errName, dashBackupIndex, "vod_failed");
                 if (listener != null) {
-                    listener.onPlaybackError("视频播放失败，请尝试切换画质或重试 (" + error.getErrorCodeName() + ")");
+                    listener.onPlaybackError("视频播放失败，请尝试切换画质或重试 (" + errName + ")");
                 }
             }
         });
@@ -416,9 +500,11 @@ public final class BiliPlayerController {
     @OptIn(markerClass = UnstableApi.class)
     public void playStreamWithAudio(BiliModels.PlayStreamInfo stream, long seekMs, int preferredAudioId) {
         if (released || stream == null) return;
+        claimActivePlayback();
         this.forceAvcFallback = false;
         this.dashBackupIndex = 0;
         this.triedDurlFallback = false;
+        resetTelemetryForNewStream();
         playStreamInternal(stream, seekMs, preferredAudioId, false);
     }
 
@@ -452,6 +538,7 @@ public final class BiliPlayerController {
                 isHdr10OrDv = HdrDolbyEngine.isHdrOr10BitTrack(bestVideo, stream.quality);
                 String videoUrl = pickTrackUrl(bestVideo, dashBackupIndex);
                 MediaSource videoSrc = new ProgressiveMediaSource.Factory(dsFactory)
+                        .setLoadErrorHandlingPolicy(errorHandlingPolicy)
                         .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)));
 
                 if (!stream.dashAudios.isEmpty()) {
@@ -460,6 +547,7 @@ public final class BiliPlayerController {
                     chosenAudio = bestAudio;
                     String audioUrl = pickTrackUrl(bestAudio, dashBackupIndex);
                     MediaSource audioSrc = new ProgressiveMediaSource.Factory(dsFactory)
+                            .setLoadErrorHandlingPolicy(errorHandlingPolicy)
                             .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)));
                     source = new MergingMediaSource(videoSrc, audioSrc);
                 } else {
@@ -469,6 +557,7 @@ public final class BiliPlayerController {
         } else if (stream.durlFallback != null && !stream.durlFallback.isEmpty()) {
             triedDurlFallback = true;
             source = new ProgressiveMediaSource.Factory(dsFactory)
+                    .setLoadErrorHandlingPolicy(errorHandlingPolicy)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         }
 
@@ -633,8 +722,10 @@ public final class BiliPlayerController {
                     break;
             }
             activeFilterTier = tier;
-            android.util.Log.i("BiliRust", "Quality filter tier=" + tier
-                    + " source=" + lastSourceW + "x" + lastSourceH);
+            try {
+                android.util.Log.w(PlaybackDiagnostics.TAG, "Quality filter tier=" + tier
+                        + " source=" + lastSourceW + "x" + lastSourceH);
+            } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
     }
 
@@ -803,8 +894,10 @@ public final class BiliPlayerController {
                     .putString("auto_tier_reason", autoReason)
                     .putString("gl_renderer", QualityFilterStats.glRenderer)
                     .apply();
-            android.util.Log.i("BiliRust",
-                    "Auto quality tier calibrated: " + tier + " (" + autoReason + ")");
+            try {
+                android.util.Log.w(PlaybackDiagnostics.TAG,
+                        "Auto quality tier calibrated: " + tier + " (" + autoReason + ")");
+            } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
     }
 
@@ -816,6 +909,7 @@ public final class BiliPlayerController {
         headers.put("User-Agent", stream.userAgent != null ? stream.userAgent : "Mozilla/5.0");
         httpDataSourceFactory.setDefaultRequestProperties(headers);
         MediaSource source = new ProgressiveMediaSource.Factory(httpDataSourceFactory)
+                .setLoadErrorHandlingPolicy(errorHandlingPolicy)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(stream.durlFallback)));
         player.setMediaSource(source);
         player.prepare();
@@ -900,6 +994,7 @@ public final class BiliPlayerController {
             }
             return;
         }
+        claimActivePlayback();
         this.liveMode = true;
         this.currentLiveStream = stream;
         this.liveCandidateUrls.clear();
@@ -912,6 +1007,7 @@ public final class BiliPlayerController {
             }
         }
         this.liveUrlIndex = 0;
+        resetTelemetryForNewStream();
         applyControllerMode(true);
         if (playerView != null) {
             playerView.hideController();
@@ -958,9 +1054,13 @@ public final class BiliPlayerController {
         MediaItem mediaItem = MediaItem.fromUri(Uri.parse(url));
         MediaSource source;
         if (stream.isHls || url.contains(".m3u8")) {
-            source = new HlsMediaSource.Factory(dsFactory).createMediaSource(mediaItem);
+            source = new HlsMediaSource.Factory(dsFactory)
+                    .setLoadErrorHandlingPolicy(errorHandlingPolicy)
+                    .createMediaSource(mediaItem);
         } else {
-            source = new ProgressiveMediaSource.Factory(dsFactory).createMediaSource(mediaItem);
+            source = new ProgressiveMediaSource.Factory(dsFactory)
+                    .setLoadErrorHandlingPolicy(errorHandlingPolicy)
+                    .createMediaSource(mediaItem);
         }
         player.setMediaSource(source);
         player.prepare();
@@ -1158,9 +1258,213 @@ public final class BiliPlayerController {
                 || (error.getMessage() != null && (error.getMessage().contains("403") || error.getMessage().contains("410")));
     }
 
+    public void setDiagnosticVideoTag(String bvid, long liveRoomId) {
+        this.diagnosticVideoTag = PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId);
+    }
+
+    private boolean detectLowRamDevice() {
+        if (isTelevision()) return true;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager)
+                    appContext.getSystemService(Context.ACTIVITY_SERVICE);
+            return am != null && am.isLowRamDevice();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private int currentActiveQn() {
+        if (activeVideoTrack != null && activeVideoTrack.id > 0) return activeVideoTrack.id;
+        if (lastStream != null && lastStream.quality > 0) return lastStream.quality;
+        return 0;
+    }
+
+    private void resetTelemetryForNewStream() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        playStartElapsedMs = now;
+        firstFrameLoggedForStream = false;
+        hasStartedPlayback = false;
+        bufferingStartElapsedMs = 0L;
+        bufferingCount = 0;
+        totalBufferingMs = 0L;
+        stablePlayingStartElapsedMs = 0L;
+        lastStallRecoveryElapsedMs = 0L;
+        stallRecoveryAttempts = 0;
+    }
+
+    private void claimActivePlayback() {
+        BiliPlayerController previous = null;
+        synchronized (ACTIVE_LOCK) {
+            BiliPlayerController cur = activeControllerRef.get();
+            if (cur != null && cur != this && !cur.released) {
+                previous = cur;
+            }
+            activeControllerRef = new java.lang.ref.WeakReference<>(this);
+        }
+        if (previous != null) {
+            previous.stopForPreemption();
+        }
+    }
+
+    private void stopForPreemption() {
+        if (released) return;
+        PlaybackDiagnostics.logLifecycle("controller", "preempt", diagnosticVideoTag, System.identityHashCode(this));
+        stopTicking();
+        try {
+            if (audioOnlyMode) {
+                setAudioOnlyMode(false);
+            }
+            player.stop();
+            player.clearMediaItems();
+        } catch (Throwable ignored) {}
+        try {
+            AudioKeepAliveService.stop(appContext);
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Stops the current media session and clears all per-video state before loading a new source
+     * in a reused singleTop PlayerActivity. Releases decoder buffers immediately.
+     */
+    public void stopForSourceSwitch() {
+        if (released) return;
+        PlaybackDiagnostics.logLifecycle("controller", "source_switch", diagnosticVideoTag, System.identityHashCode(this));
+        stopTicking();
+        try {
+            if (audioOnlyMode) {
+                setAudioOnlyMode(false);
+            }
+            player.stop();
+            player.clearMediaItems();
+        } catch (Throwable ignored) {}
+        try {
+            AudioKeepAliveService.stop(appContext);
+        } catch (Throwable ignored) {}
+        this.lastStream = null;
+        this.activeVideoTrack = null;
+        this.forceAvcFallback = false;
+        this.dashBackupIndex = 0;
+        this.triedDurlFallback = false;
+        this.liveCandidateUrls.clear();
+        this.liveUrlIndex = 0;
+        this.currentLiveStream = null;
+        this.consecutiveStreamRenewals = 0;
+        this.lastVideoSizeW = 0;
+        this.lastVideoSizeH = 0;
+        this.activeMediaBadge = "";
+        setSubtitleCues(null, false);
+        resetDanmakuSegments();
+        setSponsorSegments(null);
+        resetTelemetryForNewStream();
+    }
+
+    private void attemptStallRecovery(long now, long stallMs) {
+        if (released) return;
+        if (liveMode && currentLiveStream != null) {
+            if (stallRecoveryAttempts < StallRecoveryPolicy.MAX_RECOVERY_ATTEMPTS
+                    && liveUrlIndex + 1 < liveCandidateUrls.size()) {
+                liveUrlIndex++;
+                stallRecoveryAttempts++;
+                lastStallRecoveryElapsedMs = now;
+                bufferingStartElapsedMs = now;
+                PlaybackDiagnostics.logRecovery(
+                        diagnosticVideoTag, "live_switch_backup", 0, 0,
+                        liveUrlIndex, stallRecoveryAttempts, "stall_" + stallMs + "ms");
+                prepareLiveUrl(liveCandidateUrls.get(liveUrlIndex), currentLiveStream);
+                if (listener != null) {
+                    listener.onStallRecovery("stall_live_switch", 0, "直播卡顿，已自动切换线路");
+                }
+            } else {
+                lastStallRecoveryElapsedMs = now;
+                bufferingStartElapsedMs = now;
+                stallRecoveryAttempts++;
+                PlaybackDiagnostics.logRecovery(
+                        diagnosticVideoTag, "live_exhausted", 0, 0,
+                        liveUrlIndex, stallRecoveryAttempts, "stall_" + stallMs + "ms");
+                if (listener != null) {
+                    listener.onStallRecovery("stall_exhausted", 0, "直播持续卡顿，请检查网络或切换清晰度");
+                }
+            }
+            return;
+        }
+        if (lastStream == null) return;
+        BiliModels.DashTrack currentVideo = HardwareCodecOptimizer.selectOptimalVideoTrack(
+                lastStream.dashVideos, lastStream.quality, forceAvcFallback);
+        BiliModels.DashTrack currentAudio = (lastStream.dashAudios != null && !lastStream.dashAudios.isEmpty())
+                ? pickBestAudio(appContext, lastStream.dashAudios, lastPreferredAudioId,
+                        preferLosslessAudio, clearUnavailableAudio)
+                : null;
+        int maxBackups = computeMaxBackups(currentVideo, currentAudio);
+        List<Integer> availQns = new ArrayList<>();
+        if (lastStream.dashVideos != null) {
+            for (BiliModels.DashTrack t : lastStream.dashVideos) {
+                if (t != null && t.id > 0 && !availQns.contains(t.id)) {
+                    availQns.add(t.id);
+                }
+            }
+        }
+        int curQn = currentActiveQn() > 0 ? currentActiveQn() : lastStream.quality;
+        boolean hasDurl = lastStream.durlFallback != null && !lastStream.durlFallback.isEmpty();
+        StallRecoveryPolicy.Decision d = StallRecoveryPolicy.decideNextAction(
+                stallRecoveryAttempts,
+                dashBackupIndex,
+                maxBackups,
+                curQn,
+                availQns,
+                forceAvcFallback,
+                triedDurlFallback,
+                hasDurl);
+
+        stallRecoveryAttempts++;
+        lastStallRecoveryElapsedMs = now;
+        bufferingStartElapsedMs = now;
+        long resumePos = Math.max(0L, player.getCurrentPosition());
+        PlaybackDiagnostics.logRecovery(
+                diagnosticVideoTag,
+                d.action.name(),
+                curQn,
+                d.targetQn > 0 ? d.targetQn : curQn,
+                dashBackupIndex,
+                stallRecoveryAttempts,
+                d.reasonCode + "_stall_" + stallMs + "ms");
+
+        switch (d.action) {
+            case SWITCH_BACKUP:
+                dashBackupIndex++;
+                playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
+                break;
+            case DOWNGRADE_QUALITY:
+                lastStream.quality = d.targetQn;
+                dashBackupIndex = 0;
+                playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
+                break;
+            case AVC_FALLBACK:
+                forceAvcFallback = true;
+                dashBackupIndex = 0;
+                playStreamInternal(lastStream, resumePos, lastPreferredAudioId, true);
+                break;
+            case DURL_FALLBACK:
+                triedDurlFallback = true;
+                playDurlFallback(lastStream, resumePos);
+                break;
+            case GIVE_UP:
+            default:
+                break;
+        }
+        if (listener != null && !d.userMessage.isEmpty()) {
+            listener.onStallRecovery(d.reasonCode, d.targetQn, d.userMessage);
+        }
+    }
+
     public void release() {
         if (released) return;
         released = true;
+        synchronized (ACTIVE_LOCK) {
+            if (activeControllerRef.get() == this) {
+                activeControllerRef.clear();
+            }
+        }
+        PlaybackDiagnostics.logLifecycle("controller", "release", diagnosticVideoTag, System.identityHashCode(this));
         listener = null;
         trialRenewalListener = null;
         stopTicking();

@@ -1338,6 +1338,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
     /** Preload neighbouring tabs (data + covers) so swiping lands on rendered content. */
     private void preloadAdjacentHomeTabs() {
+        if (ImageLoader.isPlaybackActive()) return;
         int idx = currentHomeTabIndex();
         final int cacheGen = homeTabCacheGen;
         for (int i = idx - 1; i <= idx + 1; i += 2) {

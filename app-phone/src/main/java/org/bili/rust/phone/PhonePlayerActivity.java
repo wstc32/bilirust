@@ -203,6 +203,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private String pgcSeasonTitle = "";
     private List<BiliModels.BangumiEpisode> pgcEpisodes;
     private int currentPgcIndex = -1;
+    private int loadGen = 0;
+    private final android.os.Handler loadHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable deferredSecondaryRunnable;
+    private int secondaryTriggeredGen = -1;
     private View episodeOverlayBar;
     private TextView btnEpOverlayPick;
     private View watchEpisodeBar;
@@ -366,6 +370,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         applyOrientationLayout();
 
         controller = new BiliPlayerController(this, playerView, danmakuView);
+        controller.setDiagnosticVideoTag(bvid, liveRoomId);
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "phone", "create",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
         controller.setSubtitleOverlay(subtitleView);
         controller.setSubtitleStyle(buildSubtitleStyle());
         controller.setTrialVipQualityEnabled(prefs.isTrialVipQualityEnabled());
@@ -396,6 +405,26 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         controller.setClearUnavailableAudio(prefs.isClearAudioEnabled());
         controller.setListener(new BiliPlayerController.Listener() {
             @Override
+            public void onFirstFrameRendered() {
+                if (isFinishing() || isDestroyed()) return;
+                triggerPendingSecondaryNow();
+            }
+            @Override
+            public void onStallRecovery(String actionCode, int newQn, String userMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                if (newQn > 0 && liveRoomId <= 0) {
+                    currentQn = newQn;
+                    if (lastStream != null) lastStream.quality = newQn;
+                    if (btnQuality != null) btnQuality.setText(QualitySheetDialog.defaultQnDesc(newQn));
+                    if (activeQualitySheetHandle != null && activeQualitySheetHandle.isShowing()) {
+                        activeQualitySheetHandle.syncState(newQn, lastStream);
+                    }
+                }
+                if (userMessage != null && !userMessage.isEmpty()) {
+                    org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, userMessage, Toast.LENGTH_LONG).show();
+                }
+            }
+            @Override
             public void onSponsorSkipped(BiliModels.SponsorSegment segment) {
                 if (isFinishing() || isDestroyed()) return;
                 org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, "已自动跳过广告片段", Toast.LENGTH_SHORT).show();
@@ -421,9 +450,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             @Override
             public void onDanmakuSegmentNeeded(int segmentIndex) {
                 if (liveRoomId <= 0 && currentAid > 0 && currentCid > 0) {
-                    repo.getDanmaku(currentAid, currentCid, segmentIndex, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                    final int gen = loadGen;
+                    final long cid = currentCid;
+                    repo.getDanmaku(currentAid, cid, segmentIndex, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
                         @Override public void onSuccess(List<BiliModels.DanmakuItem> data) {
-                            if (isFinishing() || isDestroyed()) return;
+                            if (isFinishing() || isDestroyed() || gen != loadGen || cid != currentCid) return;
                             danmakuView.appendDanmakuList(data);
                         }
                         @Override public void onError(String message) {}
@@ -582,10 +613,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
         relatedAdapter = new org.bili.rust.ui.VideoCardAdapter(card -> {
             Intent ni = new Intent(this, PhonePlayerActivity.class);
+            ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
+            if (card.pic != null && !card.pic.isEmpty()) ni.putExtra("pic", card.pic);
             org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
-            finish();
         }, org.bili.rust.ui.VideoCardAdapter.CardStyle.PHONE_FULL_BLEED);
         if (rvRelated != null) {
             rvRelated.setLayoutManager(new LinearLayoutManager(this));
@@ -619,6 +651,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         new org.bili.rust.ui.LinkRouter.Host() {
                     @Override public void onVideo(BiliModels.VideoCard card) {
                         Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                        ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                         ni.putExtra("bvid", card.bvid);
                         ni.putExtra("title", card.title);
                         if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
@@ -626,6 +659,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     }
                     @Override public void onLive(long roomId) {
                         Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                        ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                         ni.putExtra("live_room_id", roomId);
                         org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
                     }
@@ -633,6 +667,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         org.bili.rust.ui.LinkRouter.openDynamic(PhonePlayerActivity.this, idStr,
                                 card -> {
                                     Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                                    ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
                                     if (card.startMs > 0) ni.putExtra("pos_ms", card.startMs);
@@ -640,6 +675,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                                 },
                                 (roomId, title, uname) -> {
                                     Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                                    ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                                     ni.putExtra("live_room_id", roomId);
                                     ni.putExtra("title", title);
                                     ni.putExtra("live_uname", uname);
@@ -650,6 +686,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         org.bili.rust.ui.UpSpaceDialog.show(PhonePlayerActivity.this, mid, "", "",
                                 card -> {
                                     Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                                    ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                                     ni.putExtra("bvid", card.bvid);
                                     ni.putExtra("title", card.title);
                                     org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
@@ -661,6 +698,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                         seg.text != null ? seg.text.replace("@", "") : "", "",
                         card -> {
                             Intent ni = new Intent(PhonePlayerActivity.this, PhonePlayerActivity.class);
+                            ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                             ni.putExtra("bvid", card.bvid);
                             ni.putExtra("title", card.title);
                             org.bili.rust.ui.MotionHelper.startWithSlide(PhonePlayerActivity.this, ni);
@@ -976,6 +1014,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     },
                     target -> {
                         Intent ni = new Intent(this, PhonePlayerActivity.class);
+                        ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                         if (target.liveRoomId > 0) {
                             ni.putExtra("live_room_id", target.liveRoomId);
                         } else {
@@ -983,7 +1022,6 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                             if (target.startMs > 0) ni.putExtra("pos_ms", target.startMs);
                         }
                         org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
-                        finish();
                     }));
         }
         currentSpeed = org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialSpeed(prefs);
@@ -1682,10 +1720,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
         org.bili.rust.ui.UpSpaceDialog.show(this, currentOwnerMid, currentOwnerName, currentOwnerFace, card -> {
             Intent ni = new Intent(this, PhonePlayerActivity.class);
+            ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
             ni.putExtra("bvid", card.bvid);
             ni.putExtra("title", card.title);
+            if (card.pic != null && !card.pic.isEmpty()) ni.putExtra("pic", card.pic);
             org.bili.rust.ui.MotionHelper.startWithSlide(this, ni);
-            finish();
         });
     }
 
@@ -2094,6 +2133,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void loadLive(String uname) {
+        final int gen = loadGen;
         currentLiveUname = uname != null ? uname : "";
         tvStats.setText((!currentLiveUname.isEmpty() ? currentLiveUname + " · " : "") + "直播间 " + liveRoomId);
         if (tvUpName != null && !currentLiveUname.isEmpty()) tvUpName.setText(currentLiveUname);
@@ -2102,12 +2142,12 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         // play-url failure is silent), then pull the stream either way.
         final boolean[] playStarted = {false};
         Runnable startPlay = () -> {
-            if (playStarted[0]) return;
+            if (playStarted[0] || gen != loadGen) return;
             playStarted[0] = true;
             repo.getLivePlayUrl(liveRoomId, currentLiveQn, new BiliRepository.Callback<BiliModels.LiveStreamInfo>() {
                 @Override
                 public void onSuccess(BiliModels.LiveStreamInfo stream) {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
                     lastLiveStream = stream;
                     currentLiveQn = stream.qn > 0 ? stream.qn : currentLiveQn;
                     btnQuality.setText(liveQnLabel(currentLiveQn));
@@ -2123,7 +2163,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     controller.playLiveStream(stream);
                 }
                 @Override public void onError(String message) {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || gen != loadGen) return;
                     if (liveVoiceRoom) {
                         // Voice hall: cover + seats + danmaku stay up, no error toast.
                         android.util.Log.w("LiveRoom", "voice room play url failed: " + message);
@@ -2136,7 +2176,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         repo.getLiveRoomInfo(liveRoomId, new BiliRepository.Callback<BiliModels.LiveRoomInfo>() {
             @Override
             public void onSuccess(BiliModels.LiveRoomInfo info) {
-                if (isFinishing() || isDestroyed() || info == null) {
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                if (info == null) {
                     startPlay.run();
                     return;
                 }
@@ -2187,11 +2228,21 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         });
     }
 
+    private void triggerPendingSecondaryNow() {
+        if (deferredSecondaryRunnable != null) {
+            Runnable r = deferredSecondaryRunnable;
+            deferredSecondaryRunnable = null;
+            loadHandler.removeCallbacks(r);
+            r.run();
+        }
+    }
+
     private void loadVideo() {
+        final int gen = loadGen;
         if (currentSeasonId > 0 || currentEpId > 0) {
             repo.getBangumiDetail(currentSeasonId, currentEpId, new BiliRepository.Callback<BiliModels.BangumiDetail>() {
                 @Override public void onSuccess(BiliModels.BangumiDetail bd) {
-                    if (isFinishing() || isDestroyed() || bd == null) return;
+                    if (isFinishing() || isDestroyed() || gen != loadGen || bd == null) return;
                     pgcSeasonTitle = bd.title != null ? bd.title : "";
                     pgcEpisodes = bd.episodes;
                     syncCurrentPgcIndex();
@@ -2203,7 +2254,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         repo.getVideoDetail(bvid, new BiliRepository.Callback<BiliModels.VideoDetail>() {
             @Override
             public void onSuccess(BiliModels.VideoDetail detail) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 currentAid = detail.aid;
                 currentCid = detail.cid;
                 videoPages = detail.pages;
@@ -2242,50 +2293,63 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 controller.resetDanmakuSegments();
                 long savedPos = initialSeekMs > 0 ? initialSeekMs : prefs.getVideoProgress(bvid);
                 initialSeekMs = 0L;
+                // Prioritize playurl fetch immediately; defer secondary metadata requests until
+                // first frame renders (or 900ms) so BiliRepository's thread pool & bandwidth focus on startup.
                 fetchPlayUrl(detail.cid, savedPos);
                 if (savedPos >= 5000L) {
                     org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, "已续播定位进度", Toast.LENGTH_SHORT).show();
                 }
 
-                loadDmMask(detail.cid);
-                loadSubtitlesForCid(detail.cid);
-                repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
-                    @Override
-                    public void onSuccess(List<BiliModels.DanmakuItem> data) {
-                        if (isFinishing() || isDestroyed()) return;
-                        danmakuView.setDanmakuList(data);
-                        heatmapView.setDanmakuData(data, detail.duration * 1000L);
-                    }
-                    @Override public void onError(String message) {}
-                });
-                if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
-                replyTotalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, detail.reply));
-                loadReplies(detail.aid, "", false);
-                if (openCommentsOnStart && liveRoomId <= 0) maybeAutoOpenComments();
                 if (detail.reply > 0) {
                     String cntStr = FormatUtils.formatCount(detail.reply);
                     if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText(cntStr + " 条评论");
                 }
-                repo.getRelatedVideos(bvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
-                    @Override
-                    public void onSuccess(List<BiliModels.VideoCard> data) {
-                        if (isFinishing() || isDestroyed()) return;
-                        if (relatedAdapter != null) relatedAdapter.setItems(data);
-                    }
-                    @Override public void onError(String message) {}
-                });
-                if (prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled()) {
-                    repo.getSponsorSegments(bvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
-                        @Override public void onSuccess(List<BiliModels.SponsorSegment> data) {
-                            if (isFinishing() || isDestroyed()) return;
-                            controller.setSponsorSegments(data);
+
+                if (deferredSecondaryRunnable != null) {
+                    loadHandler.removeCallbacks(deferredSecondaryRunnable);
+                }
+                final String targetBvid = bvid;
+                deferredSecondaryRunnable = () -> {
+                    if (isFinishing() || isDestroyed() || gen != loadGen || secondaryTriggeredGen == gen) return;
+                    secondaryTriggeredGen = gen;
+                    deferredSecondaryRunnable = null;
+                    loadDmMask(detail.cid);
+                    loadSubtitlesForCid(detail.cid);
+                    repo.getDanmaku(detail.aid, detail.cid, 1, new BiliRepository.Callback<List<BiliModels.DanmakuItem>>() {
+                        @Override
+                        public void onSuccess(List<BiliModels.DanmakuItem> data) {
+                            if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                            danmakuView.setDanmakuList(data);
+                            heatmapView.setDanmakuData(data, detail.duration * 1000L);
                         }
                         @Override public void onError(String message) {}
                     });
-                }
+                    if (replyAdapter != null) replyAdapter.setInlineSubReplies(repo, detail.aid);
+                    replyTotalHint = (int) Math.min(Integer.MAX_VALUE, Math.max(0, detail.reply));
+                    loadReplies(detail.aid, "", false);
+                    if (openCommentsOnStart && liveRoomId <= 0) maybeAutoOpenComments();
+                    repo.getRelatedVideos(targetBvid, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
+                        @Override
+                        public void onSuccess(List<BiliModels.VideoCard> data) {
+                            if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                            if (relatedAdapter != null) relatedAdapter.setItems(data);
+                        }
+                        @Override public void onError(String message) {}
+                    });
+                    if (prefs.isSponsorBlockEnabled() && repo.isSponsorBlockEnabled()) {
+                        repo.getSponsorSegments(targetBvid, new BiliRepository.Callback<List<BiliModels.SponsorSegment>>() {
+                            @Override public void onSuccess(List<BiliModels.SponsorSegment> data) {
+                                if (isFinishing() || isDestroyed() || gen != loadGen) return;
+                                controller.setSponsorSegments(data);
+                            }
+                            @Override public void onError(String message) {}
+                        });
+                    }
+                };
+                loadHandler.postDelayed(deferredSecondaryRunnable, 900L);
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 org.bili.rust.ui.M3Feedback.snackbar(PhonePlayerActivity.this, "详情加载失败: " + message, Toast.LENGTH_SHORT).show();
             }
         });
@@ -2341,10 +2405,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void fetchPlayUrl(long cid, long seekMs, int attempt) {
+        final int gen = loadGen;
         BiliRepository.Callback<BiliModels.PlayStreamInfo> cb = new BiliRepository.Callback<BiliModels.PlayStreamInfo>() {
             @Override
             public void onSuccess(BiliModels.PlayStreamInfo stream) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 lastStream = stream;
                 applyKnownVideoDimension(stream.width, stream.height, stream.isPortrait);
                 int requestedForResolve = pendingUserRequestedQn > 0 ? pendingUserRequestedQn : currentQn;
@@ -2385,8 +2450,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 }
             }
             @Override public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
-                // Native layer already retries/step-downs; one last Java-side
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 // retry at a lower quality before surfacing a readable error.
                 if (attempt == 0 && currentQn > 32) {
                     currentQn = currentQn > 64 ? 64 : 32;
@@ -2419,13 +2483,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void loadReplies(long aid, String offset, boolean append) {
+        final int gen = loadGen;
         loadingReplies = true;
         replyLoadFailed = false;
         if (!append) cancelReplyPager();
         repo.getReplies(aid, offset, replySortMode, new BiliRepository.Callback<BiliModels.ReplyPage>() {
             @Override
             public void onSuccess(BiliModels.ReplyPage page) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 loadingReplies = false;
                 replyLoadFailed = false;
                 List<BiliModels.ReplyItem> items = page != null && page.items != null
@@ -3345,8 +3410,205 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) return;
+        setIntent(intent);
+        switchToIntent(intent);
+    }
+
+    private void switchToIntent(Intent intent) {
+        if (controller != null && bvid != null && !bvid.isEmpty() && liveRoomId <= 0) {
+            long prevPosMs = controller.getCurrentPosition();
+            if (prevPosMs > org.bili.rust.ui.PlayerSourceSwitchLogic.MIN_SAVE_PROGRESS_MS) {
+                prefs.saveVideoProgress(bvid, prevPosMs);
+                if (currentAid > 0 && currentCid > 0) {
+                    repo.reportHeartbeat(currentAid, currentCid, prevPosMs / 1000L);
+                }
+            }
+        }
+        if (deferredSecondaryRunnable != null) {
+            loadHandler.removeCallbacks(deferredSecondaryRunnable);
+            deferredSecondaryRunnable = null;
+        }
+        loadGen++;
+        secondaryTriggeredGen = -1;
+        cancelReplyPager();
+        if (liveDanmakuClient != null) {
+            liveDanmakuClient.stop();
+            liveDanmakuClient = null;
+        }
+        if (liveChrome != null) {
+            liveChrome.release();
+            liveChrome = null;
+        }
+        FloatingPlayerWindow.dismissActive();
+        AudioKeepAliveService.stop(this);
+        if (controller != null) {
+            controller.stopForSourceSwitch();
+        }
+
+        // Parse new target
+        String nextBvid = intent.getStringExtra("bvid");
+        long nextLiveId = intent.getLongExtra("live_room_id", 0);
+        long nextSeasonId = intent.getLongExtra("season_id", 0L);
+        long nextEpId = intent.getLongExtra("ep_id", 0L);
+        long nextSeekMs = Math.max(0L, intent.getLongExtra("pos_ms", 0L));
+        boolean nextOpenComments = intent.getBooleanExtra("open_comments", false);
+        if ((nextBvid == null || nextBvid.isEmpty()) && nextLiveId <= 0) {
+            DeepLinkHelper.ParsedTarget deep = DeepLinkHelper.parseIntent(intent);
+            if (deep != null && deep.isValid()) {
+                nextBvid = deep.bvid;
+                nextLiveId = deep.liveRoomId;
+                if (deep.startMs > 0) nextSeekMs = deep.startMs;
+            }
+        }
+        String initTitle = intent.getStringExtra("title");
+        String initPic = intent.getStringExtra("pic");
+        String liveUname = intent.getStringExtra("live_uname");
+
+        org.bili.rust.ui.PlayerSourceSwitchLogic.SessionState prev =
+                org.bili.rust.ui.PlayerSourceSwitchLogic.SessionState.empty();
+        prev.loadGen = loadGen - 1;
+        org.bili.rust.ui.PlayerSourceSwitchLogic.SessionState next =
+                org.bili.rust.ui.PlayerSourceSwitchLogic.resetForNewSource(
+                        prev, nextBvid, nextLiveId, 0L, nextSeasonId, nextEpId, nextSeekMs,
+                        org.bili.rust.ui.RoamingRuntimeHelper.resolveInitialQn(
+                                this, prefs, nextLiveId > 0, false, false),
+                        initPic, nextOpenComments);
+
+        bvid = next.bvid;
+        liveRoomId = next.liveRoomId;
+        currentAid = 0;
+        currentCid = 0;
+        currentSeasonId = next.seasonId;
+        currentEpId = next.epId;
+        initialSeekMs = next.initialSeekMs;
+        currentQn = next.currentQn;
+        pendingUserRequestedQn = 0;
+        currentAudioId = 0;
+        lastStream = null;
+        lastLiveStream = null;
+        videoPages = null;
+        pgcSeasonTitle = "";
+        pgcEpisodes = null;
+        currentPgcIndex = -1;
+        currentOwnerMid = 0;
+        currentOwnerName = "";
+        currentOwnerFace = "";
+        currentCoverUrl = next.coverUrl;
+        isLiked = false;
+        isFollowingUp = false;
+        replyNextOffset = "";
+        replyIsEnd = true;
+        loadingReplies = false;
+        replyLoadFailed = false;
+        replyTotalHint = 0;
+        commentsExpanded = false;
+        openCommentsOnStart = next.openCommentsOnStart;
+        didAutoOpenComments = false;
+        isPortraitVideo = false;
+        portraitExpandedHeightPx = 0;
+        portraitMiniHeightPx = 0;
+        isPortraitLive = false;
+        liveVoiceRoom = false;
+        liveCoStreamFlag = false;
+        liveCoStream = false;
+        liveParticipants = java.util.Collections.emptyList();
+        liveAspect = 0f;
+        liveCoverUrl = "";
+        activeSubtitleLan = "";
+        activeSubtitleLabel = "关";
+        activeSubtitleCues.clear();
+        subtitleListResp = null;
+
+        if (danmakuView != null) {
+            danmakuView.setLiveMode(liveRoomId > 0);
+            danmakuView.setDanmakuList(null);
+        }
+        if (heatmapView != null) {
+            heatmapView.setDanmakuData(null, 0L);
+            heatmapView.setVisibility(View.GONE);
+        }
+        if (miniProgressBar != null) {
+            miniProgressBar.setProgress(0);
+            miniProgressBar.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
+        }
+        if (relatedAdapter != null) relatedAdapter.setItems(java.util.Collections.emptyList());
+        if (replyAdapter != null) replyAdapter.setItems(java.util.Collections.emptyList());
+        if (previewRepliesContainer != null) previewRepliesContainer.removeAllViews();
+        if (tvPreviewReplyCount != null) tvPreviewReplyCount.setText("评论");
+        if (tvTitle != null) tvTitle.setText(initTitle != null ? initTitle : (liveRoomId > 0 ? "直播间 " + liveRoomId : bvid));
+        if (tvStats != null) tvStats.setText("");
+        if (btnQuality != null) btnQuality.setText(liveRoomId > 0 ? "原画" : QualitySheetDialog.defaultQnDesc(currentQn));
+        if (btnBgAudio != null) {
+            btnBgAudio.setText(liveRoomId > 0
+                    ? (bgAudioEnabled ? "听直播: 开" : "听直播")
+                    : (bgAudioEnabled ? "听视频: 开" : "听视频"));
+        }
+        if (ivUpAvatar != null) ivUpAvatar.setImageDrawable(null);
+        if (tvUpName != null) tvUpName.setText("");
+        updateFollowButtonUi();
+        refreshEpisodeUi();
+
+        // Toggle Live vs VOD pane visibility
+        int[] vodOnly = {R.id.btn_like, R.id.btn_coin, R.id.btn_fav, R.id.btn_cast, R.id.btn_jump_time, R.id.btn_speed};
+        for (int id : vodOnly) {
+            View v = findViewById(id);
+            if (v != null) v.setVisibility(liveRoomId > 0 ? View.GONE : View.VISIBLE);
+        }
+        if (liveRoomId > 0) {
+            if (watchFeedScroll != null) watchFeedScroll.setVisibility(View.GONE);
+            if (cardCommentPreviewView != null) cardCommentPreviewView.setVisibility(View.GONE);
+            if (rvRelated != null) rvRelated.setVisibility(View.GONE);
+            if (liveChatPane != null) liveChatPane.setVisibility(View.VISIBLE);
+            View dockedComposer = findViewById(R.id.comment_composer);
+            if (dockedComposer != null) dockedComposer.setVisibility(View.GONE);
+            if (liveChatAdapter == null) liveChatAdapter = new org.bili.rust.ui.LiveChatAdapter();
+            if (rvLiveChat != null && rvLiveChat.getAdapter() == null) {
+                LinearLayoutManager lm = new LinearLayoutManager(this);
+                lm.setStackFromEnd(true);
+                rvLiveChat.setItemAnimator(null);
+                rvLiveChat.setLayoutManager(lm);
+                rvLiveChat.setAdapter(liveChatAdapter);
+            }
+            setupLiveDanmakuInput();
+            liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, playerContainer,
+                    liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
+                        @Override public void onBack() { finish(); }
+                        @Override public void onFollow() { toggleFollowUp(); }
+                        @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
+                        @Override public void onMiniWindow() { launchMiniWindow(); }
+                        @Override public void onFullscreen() { togglePhoneFullscreen(); }
+                    }, liveRoomId);
+        } else {
+            if (liveChatPane != null) liveChatPane.setVisibility(View.GONE);
+            if (watchFeedScroll != null) watchFeedScroll.setVisibility(View.VISIBLE);
+            if (cardCommentPreviewView != null) cardCommentPreviewView.setVisibility(View.VISIBLE);
+            if (rvRelated != null) rvRelated.setVisibility(View.VISIBLE);
+            if (watchFeedScroll != null) watchFeedScroll.scrollTo(0, 0);
+        }
+        applyOrientationLayout();
+
+        if (controller != null) {
+            controller.setDiagnosticVideoTag(bvid, liveRoomId);
+        }
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "phone", "switch",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
+
+        if (liveRoomId > 0) {
+            loadLive(liveUname);
+        } else if (!bvid.isEmpty()) {
+            loadVideo();
+        }
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (controller != null) {
             if (FloatingPlayerWindow.isShowing()) {
@@ -3363,15 +3625,24 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(false);
         super.onStop();
         if (controller == null) return;
         boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         if (inPip || FloatingPlayerWindow.isShowing()) return;
         if (bgAudioEnabled && controller.isPlaying()) {
+            org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                    "phone", "stop_bgaudio",
+                    org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                    System.identityHashCode(this));
             controller.setAudioOnlyMode(true);
             AudioKeepAliveService.start(this, tvTitle.getText().toString(), "听视频模式 · 省电纯音频",
                     controller, PhonePlayerActivity.class);
         } else {
+            org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                    "phone", "stop_pause",
+                    org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                    System.identityHashCode(this));
             if (bvid != null && !bvid.isEmpty()) {
                 long posMs = controller.getCurrentPosition();
                 prefs.saveVideoProgress(bvid, posMs);
@@ -3385,6 +3656,15 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(false);
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "phone", "destroy",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
+        if (deferredSecondaryRunnable != null) {
+            loadHandler.removeCallbacks(deferredSecondaryRunnable);
+            deferredSecondaryRunnable = null;
+        }
         cancelReplyPager();
         if (actionBarScrollListener != null) {
             View actionScroll = findViewById(R.id.action_bar_scroll);
@@ -3413,9 +3693,10 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     private void loadDmMask(long cid) {
         if (danmakuView == null || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        final int gen = loadGen;
         repo.getDmMask(bvid, cid, new BiliRepository.Callback<BiliModels.DmMaskInfo>() {
             @Override public void onSuccess(BiliModels.DmMaskInfo info) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen) return;
                 danmakuView.setMaskSource(repo, info, prefs.isDmMaskEnabled());
             }
             @Override public void onError(String message) {}
@@ -3437,6 +3718,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     private void loadSubtitlesForCid(long cid) {
         if (liveRoomId > 0 || bvid == null || bvid.isEmpty() || cid <= 0) return;
+        final int gen = loadGen;
         activeSubtitleLan = "";
         activeSubtitleLabel = "关";
         activeSubtitleCues.clear();
@@ -3444,7 +3726,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         if (controller != null) controller.setSubtitleCues(null, false);
         repo.getSubtitleList(bvid, cid, new BiliRepository.Callback<BiliModels.SubtitleListResponse>() {
             @Override public void onSuccess(BiliModels.SubtitleListResponse resp) {
-                if (isFinishing() || isDestroyed() || cid != currentCid) return;
+                if (isFinishing() || isDestroyed() || gen != loadGen || cid != currentCid) return;
                 subtitleListResp = resp;
                 BiliModels.SubtitleTrack auto = org.bili.rust.ui.SubtitleSheetHelper.pickAutoTrack(resp, prefs);
                 if (auto != null) {

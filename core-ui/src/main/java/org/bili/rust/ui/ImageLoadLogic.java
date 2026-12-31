@@ -89,6 +89,12 @@ public final class ImageLoadLogic {
         return Math.abs(dyPx) > 20f * Math.max(0.5f, density);
     }
 
+    /** Prefetch is paused during fast flings and while video playback is active
+     *  so background image decoding/downloading never competes with streaming. */
+    public static boolean shouldPrefetch(boolean fastScrolling, boolean playbackActive) {
+        return !fastScrolling && !playbackActive;
+    }
+
     /** Prefetch window: the next two rows below the bound position.
      *  Returns {startInclusive, endExclusive}, empty when at end. */
     public static int[] prefetchRange(int position, int columns, int itemCount) {

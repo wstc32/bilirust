@@ -461,9 +461,23 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 triggerDeferredFollowSync();
                 if (!firstFrameLogged) {
                     firstFrameLogged = true;
-                    android.util.Log.i("TvPlayerEntry", "first frame +"
-                            + (android.os.SystemClock.elapsedRealtime() - entryStartElapsed)
-                            + "ms bvid=" + bvid + " live=" + liveRoomId);
+                    try {
+                        android.util.Log.w(org.bili.rust.player.PlaybackDiagnostics.TAG,
+                                "tv_first_frame +" + (android.os.SystemClock.elapsedRealtime() - entryStartElapsed)
+                                        + "ms v=" + org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId));
+                    } catch (Throwable ignored) {}
+                }
+            }
+            @Override
+            public void onStallRecovery(String actionCode, int newQn, String userMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                if (newQn > 0 && liveRoomId <= 0) {
+                    currentQn = newQn;
+                    if (lastStream != null) lastStream.quality = newQn;
+                    if (btnTvQuality != null) btnTvQuality.setText(QualitySheetDialog.defaultQnDesc(newQn));
+                }
+                if (userMessage != null && !userMessage.isEmpty()) {
+                    org.bili.rust.ui.M3Feedback.snackbar(TvPlayerActivity.this, userMessage, Toast.LENGTH_LONG).show();
                 }
             }
             @Override
@@ -533,6 +547,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(true);
         castReceiver = org.bili.rust.cast.TvCastReceiverController.get(this);
         castReceiver.attachListener(castListener);
         if (liveDanmakuStoppedInStop) {
@@ -636,6 +651,19 @@ public final class TvPlayerActivity extends AppCompatActivity {
     private void handleIntent(Intent intent) {
         if (intent == null) return;
         endScrub(false);
+        // Save previous VOD progress and stop old ExoPlayer/buffers before switching source.
+        if (controller != null) {
+            if (bvid != null && !bvid.isEmpty() && liveRoomId <= 0) {
+                long prevPosMs = controller.getCurrentPosition();
+                if (prevPosMs > org.bili.rust.ui.PlayerSourceSwitchLogic.MIN_SAVE_PROGRESS_MS) {
+                    if (prefs != null) prefs.saveVideoProgress(bvid, prevPosMs);
+                    if (currentAid > 0 && currentCid > 0 && repo != null) {
+                        repo.reportHeartbeat(currentAid, currentCid, prevPosMs / 1000L);
+                    }
+                }
+            }
+            controller.stopForSourceSwitch();
+        }
         liveDanmakuStoppedInStop = false;
         String rawBvid = intent.getStringExtra("bvid");
         bvid = rawBvid != null ? rawBvid : "";
@@ -646,6 +674,8 @@ public final class TvPlayerActivity extends AppCompatActivity {
         currentAid = 0;
         currentAudioId = 0;
         currentReplyTotal = 0;
+        pendingUserRequestedQn = 0;
+        currentCoverUrl = "";
         lastStream = null;
         videoPages = null;
         videoBaseTitle = "";
@@ -656,9 +686,15 @@ public final class TvPlayerActivity extends AppCompatActivity {
         if (danmakuView != null) danmakuView.setDanmakuList(null);
         if (heatmapView != null) heatmapView.setDanmakuData(null, 0L);
         if (controller != null) {
+            controller.setDiagnosticVideoTag(bvid, liveRoomId);
+            controller.setSubtitleCues(null, false);
             controller.resetDanmakuSegments();
             controller.setSponsorSegments(null);
         }
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "tv", "switch",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
         updateEpisodeChinVisibility();
         long initPos = Math.max(0L, intent.getLongExtra("pos_ms", 0));
         if (bvid.isEmpty() && liveRoomId <= 0) {
@@ -882,7 +918,10 @@ public final class TvPlayerActivity extends AppCompatActivity {
                     applyPlayStream(s, effectiveSeekMs);
                 }
             } else {
-                android.util.Log.i("TvPlayerEntry", "fetchPlayUrl parallel cid=" + currentCid);
+                try {
+                    android.util.Log.w(org.bili.rust.player.PlaybackDiagnostics.TAG,
+                            "tv_fetch_parallel cid=" + currentCid);
+                } catch (Throwable ignored) {}
                 fetchPlayUrl(currentCid, effectiveSeekMs);
             }
         }
@@ -1504,11 +1543,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
                 TvChoiceDialog.show(TvPlayerActivity.this, "相关推荐（遥控器选播）", items, -1, which -> {
                             BiliModels.VideoCard chosen = list.get(which);
                             Intent ni = new Intent(TvPlayerActivity.this, TvPlayerActivity.class);
+                            ni.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                             ni.putExtra("bvid", chosen.bvid);
                             ni.putExtra("cid", chosen.cid);
                             ni.putExtra("title", chosen.title);
                             org.bili.rust.ui.MotionHelper.startTv(TvPlayerActivity.this, ni);
-                            finish();
                         });
             }
             @Override public void onError(String message) {
@@ -1992,6 +2031,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(false);
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "tv", "stop_pause",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
         endScrub(false);
         if (liveDanmakuClient != null) {
             liveDanmakuClient.stop();
@@ -2012,6 +2056,11 @@ public final class TvPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        org.bili.rust.ui.ImageLoader.setPlaybackActive(false);
+        org.bili.rust.player.PlaybackDiagnostics.logLifecycle(
+                "tv", "destroy",
+                org.bili.rust.player.PlaybackDiagnostics.sanitizeVideoTag(bvid, liveRoomId),
+                System.identityHashCode(this));
         if (castReceiver != null) castReceiver.detachListener(castListener);
         cancelTvReplyPager();
         if (tvCommentsDialog != null) {

@@ -67,7 +67,8 @@ public final class QualityDiagnostics {
             boolean forceAvcFallback,
             String overrideReason) {
         try {
-            Log.i(TAG, formatLogLine(stream, chosenVideo, forceAvcFallback, overrideReason));
+            // Use Log.w so release builds and OEM ROM logd filters never suppress BiliQuality.
+            Log.w(TAG, formatLogLine(stream, chosenVideo, forceAvcFallback, overrideReason));
         } catch (Throwable ignored) {
             // Safe no-op in pure JVM unit tests or restricted environments.
         }

@@ -296,7 +296,8 @@ public final class VideoCardAdapter extends RecyclerView.Adapter<VideoCardAdapte
             ImageLoader.loadSized(h.cover, card.pic, coverPx, Math.round(coverPx * 9f / 16f));
             // Prefetch the next two rows at lowest priority; skipped
             // mid-fling so bandwidth stays with the visible screen.
-            if (position % columns == 0 && !ImageLoader.isFastScrolling()) {
+            if (position % columns == 0
+                    && ImageLoadLogic.shouldPrefetch(ImageLoader.isFastScrolling(), ImageLoader.isPlaybackActive())) {
                 int[] range = ImageLoadLogic.prefetchRange(position, columns, items.size());
                 for (int i = range[0]; i < range[1]; i++) {
                     BiliModels.VideoCard next = items.get(i);
