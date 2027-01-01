@@ -116,6 +116,58 @@ public final class PortraitStickyLogic {
         return snapTargetPx(collapsePx, rangePx, contentScrollYPx);
     }
 
+    /** Minimum uniform scale allowed during sticky collapse FIT scaling. */
+    public static final float MIN_FIT_SCALE = 0.01f;
+
+    /**
+     * Uniform FIT scale factor derived strictly from current container height
+     * divided by the expanded portrait height, clamped to (0, 1].
+     */
+    public static float fitScale(int currentHeightPx, int expandedHeightPx) {
+        if (expandedHeightPx <= 0 || currentHeightPx >= expandedHeightPx) {
+            return 1f;
+        }
+        if (currentHeightPx <= 0) {
+            return MIN_FIT_SCALE;
+        }
+        float s = (float) currentHeightPx / (float) expandedHeightPx;
+        return Math.max(MIN_FIT_SCALE, Math.min(1f, s));
+    }
+
+    /** Scaled video content height for the given container/expanded heights. */
+    public static int fitHeightPx(int currentHeightPx, int expandedHeightPx) {
+        if (expandedHeightPx <= 0) {
+            return Math.max(0, currentHeightPx);
+        }
+        return Math.round(expandedHeightPx * fitScale(currentHeightPx, expandedHeightPx));
+    }
+
+    /** Scaled video content width preserving aspect ratio within expandedWidthPx. */
+    public static int fitWidthPx(int expandedWidthPx, int currentHeightPx, int expandedHeightPx) {
+        if (expandedWidthPx <= 0) {
+            return 0;
+        }
+        return Math.min(expandedWidthPx,
+                Math.max(0, Math.round(expandedWidthPx * fitScale(currentHeightPx, expandedHeightPx))));
+    }
+
+    /**
+     * Vertical translation placing a fixed expandedHeightPx view's center at
+     * the center of a clipped currentHeightPx container (top=0, bottom=currentHeightPx).
+     */
+    public static float centerTranslationYPx(int currentHeightPx, int expandedHeightPx) {
+        if (expandedHeightPx <= 0 || currentHeightPx >= expandedHeightPx) {
+            return 0f;
+        }
+        int clampedH = Math.max(0, currentHeightPx);
+        return -((expandedHeightPx - clampedH) / 2f);
+    }
+
+    /** Single-side black letterbox width when scaledWidthPx sits centered in containerWidthPx. */
+    public static float sideLetterboxPx(int containerWidthPx, int scaledWidthPx) {
+        return Math.max(0f, (containerWidthPx - Math.max(0, scaledWidthPx)) / 2f);
+    }
+
     /**
      * Playback must never stop because of shrink/expand: if it was playing
      * when the collapse started moving and is paused now while the collapse

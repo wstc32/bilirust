@@ -121,4 +121,92 @@ public final class PortraitStickyLogicTest {
         assertTrue(PortraitStickyLogic.isMini(992, 1600, 608));
         assertFalse(PortraitStickyLogic.isMini(992, 608, 608));
     }
+
+    @Test
+    public void fitGeometryExpandedMiniAndCentering() {
+        int containerW = 1080;
+        int expanded = 1920; // 9:16 portrait filling width
+        int mini = PortraitStickyLogic.miniHeightPx(containerW); // 608
+
+        // Expanded: exact 1.0x, no translation, no letterbox.
+        assertEquals(1f, PortraitStickyLogic.fitScale(expanded, expanded), 0f);
+        assertEquals(expanded, PortraitStickyLogic.fitHeightPx(expanded, expanded));
+        assertEquals(containerW, PortraitStickyLogic.fitWidthPx(containerW, expanded, expanded));
+        assertEquals(0f, PortraitStickyLogic.centerTranslationYPx(expanded, expanded), 0f);
+        assertEquals(0f, PortraitStickyLogic.sideLetterboxPx(containerW, containerW), 0f);
+
+        // Mini: scale = mini / expanded, height == mini, width <= containerW preserving ratio.
+        float miniScale = PortraitStickyLogic.fitScale(mini, expanded);
+        assertEquals((float) mini / expanded, miniScale, 1e-6f);
+        int fitH = PortraitStickyLogic.fitHeightPx(mini, expanded);
+        int fitW = PortraitStickyLogic.fitWidthPx(containerW, mini, expanded);
+        assertEquals(mini, fitH);
+        assertTrue(fitW > 0 && fitW <= containerW);
+        float origRatio = (float) containerW / expanded;
+        float scaledRatio = (float) fitW / fitH;
+        assertEquals(origRatio, scaledRatio, 0.01f);
+        assertEquals((containerW - fitW) / 2f,
+                PortraitStickyLogic.sideLetterboxPx(containerW, fitW), 0.5f);
+        assertTrue(PortraitStickyLogic.sideLetterboxPx(containerW, fitW) > 0f);
+
+        // Scaled content centered inside expanded playerView with translationY
+        // lands exactly at top=0, bottom=mini inside clipped container.
+        float transY = PortraitStickyLogic.centerTranslationYPx(mini, expanded);
+        float scaledTop = expanded / 2f - (expanded / 2f) * miniScale + transY;
+        float scaledBottom = expanded / 2f + (expanded / 2f) * miniScale + transY;
+        assertEquals(0f, scaledTop, 0.01f);
+        assertEquals((float) mini, scaledBottom, 0.01f);
+    }
+
+    @Test
+    public void fitScaleIsMonotonicAcrossCollapse() {
+        int containerW = 1080;
+        int expanded = 1600;
+        int mini = PortraitStickyLogic.miniHeightPx(containerW);
+        int range = PortraitStickyLogic.shrinkRangePx(expanded, mini);
+        float prevScale = 1.0001f;
+        int prevW = containerW + 1;
+        for (int c = 0; c <= range; c += 64) {
+            int h = PortraitStickyLogic.heightForCollapse(c, expanded, mini);
+            float s = PortraitStickyLogic.fitScale(h, expanded);
+            int w = PortraitStickyLogic.fitWidthPx(containerW, h, expanded);
+            assertTrue(s > 0f && s <= 1f && s <= prevScale);
+            assertTrue(w <= prevW && w <= containerW);
+            assertEquals(h, PortraitStickyLogic.fitHeightPx(h, expanded));
+            prevScale = s;
+            prevW = w;
+        }
+        int endH = PortraitStickyLogic.heightForCollapse(range, expanded, mini);
+        assertEquals((float) mini / expanded, PortraitStickyLogic.fitScale(endH, expanded), 1e-6f);
+    }
+
+    @Test
+    public void fitGeometryClampsAbnormalInputs() {
+        // Non-positive expanded height -> safe 1f / 0f.
+        assertEquals(1f, PortraitStickyLogic.fitScale(500, 0), 0f);
+        assertEquals(1f, PortraitStickyLogic.fitScale(500, -100), 0f);
+        assertEquals(0f, PortraitStickyLogic.centerTranslationYPx(500, 0), 0f);
+        assertEquals(0f, PortraitStickyLogic.centerTranslationYPx(500, -100), 0f);
+        assertEquals(500, PortraitStickyLogic.fitHeightPx(500, 0));
+        assertEquals(0, PortraitStickyLogic.fitHeightPx(-10, 0));
+
+        // Height larger than expanded -> clamp to 1f / 0f.
+        assertEquals(1f, PortraitStickyLogic.fitScale(2000, 1600), 0f);
+        assertEquals(1600, PortraitStickyLogic.fitHeightPx(2000, 1600));
+        assertEquals(1080, PortraitStickyLogic.fitWidthPx(1080, 2000, 1600));
+        assertEquals(0f, PortraitStickyLogic.centerTranslationYPx(2000, 1600), 0f);
+
+        // Zero / negative height -> clamp to MIN_FIT_SCALE in (0, 1], never NaN.
+        assertEquals(PortraitStickyLogic.MIN_FIT_SCALE, PortraitStickyLogic.fitScale(0, 1600), 0f);
+        assertEquals(PortraitStickyLogic.MIN_FIT_SCALE, PortraitStickyLogic.fitScale(-50, 1600), 0f);
+        assertFalse(Float.isNaN(PortraitStickyLogic.fitScale(-50, 1600)));
+        assertEquals(-800f, PortraitStickyLogic.centerTranslationYPx(0, 1600), 0f);
+        assertEquals(-800f, PortraitStickyLogic.centerTranslationYPx(-50, 1600), 0f);
+
+        // Negative / zero width -> 0 width, non-negative letterbox.
+        assertEquals(0, PortraitStickyLogic.fitWidthPx(0, 608, 1600));
+        assertEquals(0, PortraitStickyLogic.fitWidthPx(-100, 608, 1600));
+        assertEquals(540f, PortraitStickyLogic.sideLetterboxPx(1080, -20), 0f);
+        assertEquals(0f, PortraitStickyLogic.sideLetterboxPx(1080, 1200), 0f);
+    }
 }

@@ -59,6 +59,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private UiPrefs prefs;
     private BiliPlayerController controller;
     private PlayerView playerView;
+    private View playerContentFrame;
+    private boolean playerContentFrameLayoutListenerAttached = false;
     private DanmakuOverlayView danmakuView;
     private org.bili.rust.player.SubtitleOverlayView subtitleView;
     private String currentCoverUrl = "";
@@ -508,6 +510,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                     playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
                             * (liveFull ? 1.0f : treatPortrait ? 0.82f : 0.56f)));
                     playerContainer.setAspectRatio((float) width / (float) height);
+                    if (liveRoomId <= 0) {
+                        boolean treatPortraitDim = isPortrait && !prefs.isReplaceStoryVideoEnabled();
+                        boolean stickyDimsChanged = updatePortraitStickyDimensions(width, height, treatPortraitDim);
+                        if (stickyDimsChanged && isPortrait == isPortraitVideo) {
+                            refreshPortraitStickyState();
+                        }
+                    }
                 }
                 if (liveRoomId > 0 && !liveVoiceRoom && isPortrait != isPortraitLive) {
                     isPortraitLive = isPortrait;
@@ -2405,17 +2414,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             playerContainer.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels
                     * (portrait ? 0.82f : 0.56f)));
             playerContainer.setAspectRatio((float) width / (float) height);
-            if (portrait && liveRoomId <= 0) {
-                int screenW = getResources().getDisplayMetrics().widthPixels;
-                int screenH = getResources().getDisplayMetrics().heightPixels;
-                portraitExpandedHeightPx = Math.min(
-                        Math.round(screenW * (float) height / Math.max(1, width)),
-                        (int) (screenH * 0.82f));
-                portraitMiniHeightPx = org.bili.rust.ui.PortraitStickyLogic.miniHeightPx(screenW);
-            } else {
-                portraitExpandedHeightPx = 0;
-                portraitMiniHeightPx = 0;
-            }
+            updatePortraitStickyDimensions(width, height, portrait);
             refreshPortraitStickyState();
         }
         if (portrait != isPortraitVideo) {
@@ -3179,7 +3178,68 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                 && portraitMiniHeightPx > 0;
     }
 
+    private View resolvePlayerContentFrame() {
+        if (playerContentFrame == null && playerView != null) {
+            playerContentFrame = playerView.findViewById(androidx.media3.ui.R.id.exo_content_frame);
+        }
+        return playerContentFrame;
+    }
+
+    private boolean updatePortraitStickyDimensions(int width, int height, boolean portrait) {
+        int newExpanded = 0;
+        int newMini = 0;
+        if (portrait && liveRoomId <= 0 && width > 0 && height > 0) {
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            newExpanded = Math.min(
+                    Math.round(screenW * (float) height / Math.max(1, width)),
+                    (int) (screenH * 0.82f));
+            newMini = org.bili.rust.ui.PortraitStickyLogic.miniHeightPx(screenW);
+        }
+        boolean changed = newExpanded != portraitExpandedHeightPx || newMini != portraitMiniHeightPx;
+        portraitExpandedHeightPx = newExpanded;
+        portraitMiniHeightPx = newMini;
+        return changed;
+    }
+
+    private void setViewPivotCenter(View v, float cx, float cy) {
+        if (v == null) return;
+        if (Math.abs(v.getPivotX() - cx) > 0.5f) v.setPivotX(cx);
+        if (Math.abs(v.getPivotY() - cy) > 0.5f) v.setPivotY(cy);
+    }
+
+    private void resetViewTransform(View v) {
+        if (v == null) return;
+        if (v.getScaleX() != 1f) v.setScaleX(1f);
+        if (v.getScaleY() != 1f) v.setScaleY(1f);
+        if (v.getTranslationX() != 0f) v.setTranslationX(0f);
+        if (v.getTranslationY() != 0f) v.setTranslationY(0f);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            v.resetPivot();
+        } else if (v.getWidth() > 0 && v.getHeight() > 0) {
+            setViewPivotCenter(v, v.getWidth() / 2f, v.getHeight() / 2f);
+        }
+    }
+
+    private void resetPlayerContentTransform() {
+        resetViewTransform(resolvePlayerContentFrame());
+        resetViewTransform(playerView);
+    }
+
     private void setupPortraitSticky() {
+        View contentFrame = resolvePlayerContentFrame();
+        if (contentFrame != null && !playerContentFrameLayoutListenerAttached) {
+            playerContentFrameLayoutListenerAttached = true;
+            contentFrame.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                    oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (!portraitStickyActive()) return;
+                int cw = right - left;
+                int ch = bottom - top;
+                if (cw > 0 && ch > 0) {
+                    setViewPivotCenter(v, cw / 2f, ch / 2f);
+                }
+            });
+        }
         if (stickyLayout != null) {
             stickyLayout.setOnCollapseChangedListener(this::applyStickyCollapse);
         }
@@ -3269,16 +3329,52 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         if (playerContainer == null || !portraitStickyActive()) return;
         int height = org.bili.rust.ui.PortraitStickyLogic.heightForCollapse(
                 collapsePx, portraitExpandedHeightPx, portraitMiniHeightPx);
+        float scale = org.bili.rust.ui.PortraitStickyLogic.fitScale(
+                height, portraitExpandedHeightPx);
+        float transY = org.bili.rust.ui.PortraitStickyLogic.centerTranslationYPx(
+                height, portraitExpandedHeightPx);
         playerContainer.setFixedHeightPx(height);
-        // Fixed-size surface, centre-cropped by clipping + translation:
-        // the surface itself never resizes during shrink/expand.
+        // Fixed-size PlayerView (never resized per frame to avoid SurfaceView
+        // freeze). Translate vertically so the container clips symmetrically
+        // around the center; scale exo_content_frame uniformly so the full
+        // video frame fits within the container height with side letterbox bars
+        // while playback controls stay at 1.0x size.
         if (playerView != null) {
             ViewGroup.LayoutParams lp = playerView.getLayoutParams();
-            if (lp != null && lp.height != portraitExpandedHeightPx) {
+            if (lp != null && (lp.width != ViewGroup.LayoutParams.MATCH_PARENT
+                    || lp.height != portraitExpandedHeightPx)) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
                 lp.height = portraitExpandedHeightPx;
                 playerView.setLayoutParams(lp);
             }
-            playerView.setTranslationY(-(portraitExpandedHeightPx - height) / 2f);
+            if (Math.abs(playerView.getTranslationY() - transY) > 0.01f || (transY == 0f && playerView.getTranslationY() != 0f)) {
+                playerView.setTranslationY(transY);
+            }
+            if (playerView.getTranslationX() != 0f) {
+                playerView.setTranslationX(0f);
+            }
+            View contentFrame = resolvePlayerContentFrame();
+            if (contentFrame != null) {
+                if (playerView.getScaleX() != 1f) playerView.setScaleX(1f);
+                if (playerView.getScaleY() != 1f) playerView.setScaleY(1f);
+                int cw = contentFrame.getWidth();
+                int ch = contentFrame.getHeight();
+                if (cw > 0 && ch > 0) {
+                    setViewPivotCenter(contentFrame, cw / 2f, ch / 2f);
+                }
+                if (contentFrame.getScaleX() != scale) contentFrame.setScaleX(scale);
+                if (contentFrame.getScaleY() != scale) contentFrame.setScaleY(scale);
+                if (contentFrame.getTranslationX() != 0f) contentFrame.setTranslationX(0f);
+                if (contentFrame.getTranslationY() != 0f) contentFrame.setTranslationY(0f);
+            } else {
+                // Defensive fallback if exo_content_frame is absent.
+                int pw = playerView.getWidth();
+                if (pw > 0 && portraitExpandedHeightPx > 0) {
+                    setViewPivotCenter(playerView, pw / 2f, portraitExpandedHeightPx / 2f);
+                }
+                if (playerView.getScaleX() != scale) playerView.setScaleX(scale);
+                if (playerView.getScaleY() != scale) playerView.setScaleY(scale);
+            }
         }
         playerContainer.setClipChildren(true);
         boolean mini = org.bili.rust.ui.PortraitStickyLogic.isMini(
@@ -3309,7 +3405,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             playerView.setLayoutParams(lp);
         }
-        playerView.setTranslationY(0f);
+        resetPlayerContentTransform();
     }
 
     /** Player-surface drag through the same arbitration as content scroll. */
@@ -3346,6 +3442,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
 
     private void restorePlayerViewSize() {
         if (playerView == null) return;
+        resetPlayerContentTransform();
         android.widget.FrameLayout.LayoutParams lp =
                 new android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3422,6 +3519,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             // composite video box full-width FIT (never cropped), chat
             // bubbles + input below on dark background.
             if (stickyLayout != null) stickyLayout.setCollapseEnabled(false);
+            restorePlayerSurfaceSize();
+            if (playerContainer != null) playerContainer.setFixedHeightPx(0);
             if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
             if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(false);
             if (statusBarSpacer != null) {
@@ -3460,6 +3559,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             // 竖屏直播/语音厅满屏: player takes the whole window, chat
             // bubbles + input overlay it, no below-player white area.
             if (stickyLayout != null) stickyLayout.setCollapseEnabled(false);
+            restorePlayerSurfaceSize();
             if (playerContainer != null) playerContainer.setFixedHeightPx(0);
             if (stickyExpandChip != null) stickyExpandChip.setVisibility(View.GONE);
             if (gestureOverlay != null) gestureOverlay.setPageScrollEnabled(false);
