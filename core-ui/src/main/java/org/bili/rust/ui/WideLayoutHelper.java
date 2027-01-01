@@ -1,7 +1,9 @@
 package org.bili.rust.ui;
 
 import android.app.Dialog;
+import android.app.UiModeManager;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.util.DisplayMetrics;
@@ -15,11 +17,20 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 /**
- * Shared width-aware helpers for HD tablet landscape layouts.
- * Leaves narrow phone screens (< 600dp) untouched.
+ * Shared width-aware helpers for HD tablet landscape and Go short-landscape layouts.
+ * Leaves narrow phone portrait screens (< 600dp) untouched.
  */
 public final class WideLayoutHelper {
     private WideLayoutHelper() {}
+
+    public static boolean isTvDevice(Context ctx) {
+        if (ctx == null) return false;
+        Object svc = ctx.getSystemService(Context.UI_MODE_SERVICE);
+        if (svc instanceof UiModeManager) {
+            return ((UiModeManager) svc).getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        }
+        return false;
+    }
 
     public static float windowWidthDp(Context ctx) {
         if (ctx == null) return 0f;
@@ -51,9 +62,11 @@ public final class WideLayoutHelper {
         if (target == null) return;
         Context ctx = target.getContext();
         float widthDp = windowWidthDp(ctx);
+        float heightDp = windowHeightDp(ctx);
+        int effectiveMax = LandscapeLayoutLogic.effectiveMaxWidthDp(maxWidthDp, widthDp, heightDp);
         float density = ctx.getResources().getDisplayMetrics().density;
         float availableDp = Math.max(0f, widthDp - (insetLeft + insetRight) / Math.max(1f, density));
-        int sidePx = dp(ctx, LandscapeLayoutLogic.centeredSidePaddingDp(availableDp, maxWidthDp, minSideDp));
+        int sidePx = dp(ctx, LandscapeLayoutLogic.centeredSidePaddingDp(availableDp, effectiveMax, minSideDp));
         target.setPadding(
                 sidePx + Math.max(0, insetLeft),
                 target.getPaddingTop(),
@@ -68,6 +81,7 @@ public final class WideLayoutHelper {
         if (w == null) return;
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         float widthDp = windowWidthDp(ctx);
+        float heightDp = windowHeightDp(ctx);
         if (LandscapeLayoutLogic.isWideScreen(widthDp)) {
             int widthPx = dp(ctx, LandscapeLayoutLogic.dialogWidthDp(widthDp, maxWidthDp, 0.92f));
             w.setGravity(Gravity.CENTER);
@@ -80,14 +94,38 @@ public final class WideLayoutHelper {
             w.setGravity(Gravity.CENTER);
             w.setLayout(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+        if (LandscapeLayoutLogic.isShortLandscape(widthDp, heightDp)) {
+            constrainDialogHeight(dialog, ctx, 0.92f);
+        }
+    }
+
+    /** Caps dialog height to {@code maxRatio} of window height on short-landscape screens. */
+    public static void constrainDialogHeight(Dialog dialog, Context ctx, float maxRatio) {
+        if (dialog == null || ctx == null) return;
+        float heightDp = windowHeightDp(ctx);
+        int maxHeightPx = dp(ctx, LandscapeLayoutLogic.dialogMaxHeightDp(heightDp, maxRatio));
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        View decor = w.getDecorView();
+        if (decor == null) return;
+        decor.post(() -> {
+            if (!dialog.isShowing()) return;
+            if (decor.getHeight() > maxHeightPx) {
+                w.setLayout(w.getAttributes().width, maxHeightPx);
+            }
+        });
     }
 
     public static void configureBottomSheetForWide(BottomSheetDialog dialog, Context ctx, int maxWidthDp) {
         if (dialog == null || ctx == null) return;
-        if (!LandscapeLayoutLogic.isWideScreen(windowWidthDp(ctx))) return;
+        float widthDp = windowWidthDp(ctx);
+        if (!LandscapeLayoutLogic.isWideScreen(widthDp)) return;
         BottomSheetBehavior<FrameLayout> behavior = dialog.getBehavior();
         if (behavior != null) {
             behavior.setMaxWidth(dp(ctx, maxWidthDp));
+            if (LandscapeLayoutLogic.isShortLandscape(widthDp, windowHeightDp(ctx))) {
+                behavior.setMaxHeight(dp(ctx, LandscapeLayoutLogic.dialogMaxHeightDp(windowHeightDp(ctx), 0.92f)));
+            }
             behavior.setSkipCollapsed(true);
             behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
         }

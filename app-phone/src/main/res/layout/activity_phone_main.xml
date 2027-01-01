@@ -823,6 +823,12 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/mine_menu_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                    <LinearLayout
                         android:id="@+id/btn_messages"
                         style="@style/Bili.MenuRow"
                         android:layout_marginTop="@dimen/space_16">
@@ -895,6 +901,7 @@
                             android:text="退出登录" />
 
                         <ImageView style="@style/Bili.MenuRowChevron" android:contentDescription="@null" />
+                    </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>

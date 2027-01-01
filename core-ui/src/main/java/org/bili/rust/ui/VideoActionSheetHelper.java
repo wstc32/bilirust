@@ -180,7 +180,7 @@ public final class VideoActionSheetHelper {
         String title = card.title != null && card.title.length() > 36
                 ? card.title.substring(0, 36) + "..." : (card.title != null ? card.title : card.bvid);
 
-        new MaterialAlertDialogBuilder(ctx)
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
                 .setTitle(title)
                 .setItems(labels.toArray(new String[0]), (dlg, which) -> {
                     if (which >= 0 && which < actions.size()) {
@@ -188,5 +188,9 @@ public final class VideoActionSheetHelper {
                     }
                 })
                 .show();
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            WideLayoutHelper.constrainDialogHeight(dialog, ctx, 0.92f);
+        }
     }
 }

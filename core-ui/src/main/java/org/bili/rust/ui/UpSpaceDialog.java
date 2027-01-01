@@ -63,11 +63,13 @@ public final class UpSpaceDialog {
         tvHeader.setTypeface(null, android.graphics.Typeface.BOLD);
         topBar.addView(tvHeader, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        boolean tvMode = WideLayoutHelper.isTvDevice(ctx);
         TextView btnClose = new TextView(ctx);
         btnClose.setText("关闭");
         btnClose.setTextColor(ThemeHelper.textSecondary(ctx));
         btnClose.setTextSize(12.5f);
-        btnClose.setBackgroundResource(R.drawable.bg_ghost_pill);
+        btnClose.setBackgroundResource(tvMode ? R.drawable.bg_tv_pill_focus : R.drawable.bg_ghost_pill);
+        btnClose.setFocusable(tvMode);
         btnClose.setPadding((int) (12 * d), (int) (6 * d), (int) (12 * d), (int) (6 * d));
         btnClose.setOnClickListener(v -> dialog.dismiss());
         topBar.addView(btnClose);
@@ -245,6 +247,11 @@ public final class UpSpaceDialog {
         rv.setAdapter(adapter);
 
         int listH = Math.min((int) (420 * d), (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.54f));
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            listH = Math.max((int) (120 * d),
+                    Math.min(listH, Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.42f)));
+        }
         root.addView(rv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listH));
 
         TextView btnLoadMore = new TextView(ctx);
@@ -344,5 +351,10 @@ public final class UpSpaceDialog {
         WideLayoutHelper.configureDialogWindow(dialog, ctx, LandscapeLayoutLogic.DIALOG_CONTENT_MAX_DP, false);
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+        if (tvMode) {
+            btnFollow.setFocusable(true);
+            btnBlock.setFocusable(true);
+            btnClose.post(btnClose::requestFocus);
+        }
     }
 }

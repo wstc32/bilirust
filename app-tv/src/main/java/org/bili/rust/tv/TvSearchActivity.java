@@ -81,6 +81,17 @@ public final class TvSearchActivity extends AppCompatActivity {
         tvStatus = findViewById(R.id.tv_search_status);
         tvChipsLabel = findViewById(R.id.tv_chips_label);
         chipsContainer = findViewById(R.id.chips_container);
+        View searchRoot = findViewById(R.id.search_root);
+        if (searchRoot != null) {
+            org.bili.rust.ui.DisplaySafeAreaHelper.listenSafeInsets(searchRoot, (l, t, r, b) -> {
+                float d = Math.max(1f, getResources().getDisplayMetrics().density);
+                searchRoot.setPadding(
+                        dp(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(Math.round(l / d))),
+                        dp(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(Math.round(t / d))),
+                        dp(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(Math.round(r / d))),
+                        dp(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(Math.round(b / d))));
+            });
+        }
 
         buildKeyboard();
         buildOrderRow();
@@ -165,7 +176,7 @@ public final class TvSearchActivity extends AppCompatActivity {
                 }
                 if (query.length() > 0) doSearch(true);
             });
-            btn.setTextSize(13f);
+            btn.setTextSize(14f);
             btn.setSelected(i == 0);
             buttons[i] = btn;
             container.addView(btn);
@@ -174,9 +185,8 @@ public final class TvSearchActivity extends AppCompatActivity {
 
     private void setupResults() {
         RecyclerView rv = findViewById(R.id.rv_search_results);
-        float widthDp = getResources().getDisplayMetrics().widthPixels
-                / Math.max(1f, getResources().getDisplayMetrics().density);
-        int span = Math.max(2, Math.min(4, Math.round((widthDp - 470f) / 270f)));
+        float widthDp = org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this);
+        int span = org.bili.rust.ui.LandscapeLayoutLogic.tvSearchResultColumns(widthDp, 370f);
         rv.setLayoutManager(new GridLayoutManager(this, span));
         rv.setItemAnimator(null);
         rv.setFocusable(false);

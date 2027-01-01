@@ -187,6 +187,14 @@ public final class PublishDynamicActivity extends AppCompatActivity {
         WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8);
         WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16);
         WideLayoutHelper.applyCenteredMaxWidth(wideToolbar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 10);
+        if (bodyInput != null) {
+            boolean shortLand = LandscapeLayoutLogic.isShortLandscape(
+                    WideLayoutHelper.windowWidthDp(this), WideLayoutHelper.windowHeightDp(this));
+            int targetMinLines = shortLand ? 2 : 5;
+            if (bodyInput.getMinLines() != targetMinLines) {
+                bodyInput.setMinLines(targetMinLines);
+            }
+        }
     }
 
     @Override

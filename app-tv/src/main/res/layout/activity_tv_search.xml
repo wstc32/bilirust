@@ -6,10 +6,10 @@
     android:layout_height="match_parent"
     android:background="@color/nf_surface_root"
     android:orientation="horizontal"
-    android:paddingStart="42dp"
-    android:paddingTop="26dp"
-    android:paddingEnd="42dp"
-    android:paddingBottom="26dp">
+    android:paddingStart="48dp"
+    android:paddingTop="27dp"
+    android:paddingEnd="48dp"
+    android:paddingBottom="27dp">
 
     <ScrollView
         android:layout_width="370dp"
@@ -52,7 +52,7 @@
             android:layout_marginTop="8dp"
             android:text="用遥控器选字母输入拼音首字母或关键词，BV 号可直接打开"
             android:textColor="#AAAAAA"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
 
         <LinearLayout
             android:id="@+id/keyboard_container"
@@ -112,7 +112,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:textColor="#AAAAAA"
-            android:textSize="13sp" />
+            android:textSize="14sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rv_search_results"

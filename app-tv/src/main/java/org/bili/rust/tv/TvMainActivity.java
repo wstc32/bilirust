@@ -494,9 +494,8 @@ public final class TvMainActivity extends AppCompatActivity {
     private int bangumiSpan = 5;
 
     private int computeBangumiSpan() {
-        float widthDp = getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
-        return Math.max(3, Math.min(6, Math.round(widthDp / 190f)));
+        return org.bili.rust.ui.LandscapeLayoutLogic.tvBangumiColumns(
+                org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this));
     }
 
     private void buildBangumiSubTabs() {
@@ -933,18 +932,19 @@ public final class TvMainActivity extends AppCompatActivity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(42), dp(16), dp(42), dp(2));
+        int overscanH = dp(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(0));
+        header.setPadding(overscanH, dp(16), overscanH, dp(2));
         TextView titleView = new TextView(this);
         titleView.setText(title);
         titleView.setTextColor(0xFFFFFFFF);
-        titleView.setTextSize(17f);
+        titleView.setTextSize(18f);
         titleView.setTypeface(null, android.graphics.Typeface.BOLD);
         header.addView(titleView, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView more = new TextView(this);
         more.setText(moreLabel);
         more.setTextColor(0xFFD4D4D8);
-        more.setTextSize(13f);
+        more.setTextSize(14f);
         more.setTypeface(null, android.graphics.Typeface.BOLD);
         more.setGravity(Gravity.CENTER);
         more.setPadding(dp(14), dp(6), dp(14), dp(6));
@@ -977,7 +977,7 @@ public final class TvMainActivity extends AppCompatActivity {
         rv.setRecycledViewPool(regionRid == -1 ? sharedLiveRowPool : sharedVideoRowPool);
         rv.setClipToPadding(false);
         rv.setClipChildren(false);
-        rv.setPadding(dp(38), dp(8), dp(38), dp(10));
+        rv.setPadding(overscanH - dp(4), dp(8), overscanH - dp(4), dp(10));
         rv.setFocusable(false);
         if (regionRid == -1) {
             row.liveAdapter = new LiveRoomAdapter(this::openLivePlayer, true);
@@ -1108,9 +1108,8 @@ public final class TvMainActivity extends AppCompatActivity {
     // ----------------------------------------------------------------- grid
 
     private void setupGrid() {
-        float widthDp = getResources().getDisplayMetrics().widthPixels
-                / Math.max(1f, getResources().getDisplayMetrics().density);
-        gridSpan = Math.max(3, Math.min(6, Math.round(widthDp / 270f)));
+        gridSpan = org.bili.rust.ui.LandscapeLayoutLogic.tvGridColumns(
+                org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this));
         rvGrid.setLayoutManager(new GridLayoutManager(this, gridSpan));
         rvGrid.setItemAnimator(null);
         rvGrid.setFocusable(false);

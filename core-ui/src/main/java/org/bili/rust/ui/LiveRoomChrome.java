@@ -294,9 +294,21 @@ public final class LiveRoomChrome {
         if (adapter != null && !portraitOverlay) {
             adapter.setOverlayMode(show);
         }
+        float wDp = WideLayoutHelper.windowWidthDp(activity);
+        float hDp = WideLayoutHelper.windowHeightDp(activity);
+        boolean shortLand = LandscapeLayoutLogic.isShortLandscape(wDp, hDp);
+        int topPadPx = dp(shortLand ? 48 : 56);
+        int targetDrawerW = shortLand
+                ? dp(LandscapeLayoutLogic.phoneLiveDrawerWidthDp(wDp))
+                : Math.min(dp(340), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.42f));
         if (show == landscapeDrawerOverlay) {
             if (show) {
-                chatPane.setPadding(0, dp(56), Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
+                chatPane.setPadding(0, topPadPx, Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
+                ViewGroup.LayoutParams curLp = chatPane.getLayoutParams();
+                if (curLp != null && curLp.width != targetDrawerW) {
+                    curLp.width = targetDrawerW;
+                    chatPane.setLayoutParams(curLp);
+                }
             }
             return;
         }
@@ -311,12 +323,11 @@ public final class LiveRoomChrome {
             chatOriginalPadding = new int[]{chatPane.getPaddingLeft(), chatPane.getPaddingTop(),
                     chatPane.getPaddingRight(), chatPane.getPaddingBottom()};
             chatOriginalBg = chatPane.getBackground();
-            int drawerW = Math.min(dp(340), Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.42f));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    drawerW, ViewGroup.LayoutParams.MATCH_PARENT);
+                    targetDrawerW, ViewGroup.LayoutParams.MATCH_PARENT);
             lp.gravity = Gravity.END;
             chatPane.setBackgroundColor(0xCC141519);
-            chatPane.setPadding(0, dp(56), Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
+            chatPane.setPadding(0, topPadPx, Math.max(0, rightInsetPx), Math.max(0, bottomInsetPx));
             chatPane.setVisibility(View.VISIBLE);
             playerContainer.addView(chatPane, lp);
             styleChatOverlay(true, true);

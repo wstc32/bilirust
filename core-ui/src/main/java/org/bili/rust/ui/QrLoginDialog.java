@@ -145,6 +145,11 @@ public final class QrLoginDialog {
                     DisplaySafeAreaHelper.clampDialogWidth(ctx, 360),
                     LinearLayout.LayoutParams.WRAP_CONTENT);
         }
+        boolean tvMode = WideLayoutHelper.isTvDevice(ctx);
+        if (tvMode) {
+            btnCopy.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+            btnClose.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
         dialog.setOnDismissListener(di -> {
             active[0] = false;
             pollToken[0]++;
@@ -152,6 +157,11 @@ public final class QrLoginDialog {
         });
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            WideLayoutHelper.constrainDialogHeight(dialog, ctx, 0.92f);
+        }
+        if (tvMode) btnClose.post(btnClose::requestFocus);
 
         final int myToken = ++pollToken[0];
         String safeFlavor = (flavor == null || flavor.trim().isEmpty()) ? "android_tv" : flavor.trim();

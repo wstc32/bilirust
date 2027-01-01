@@ -97,6 +97,8 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     private TextView tvTitle, tvStats, btnDanmaku, btnSpeed, btnQuality, btnLike, btnBgAudio, btnMiniWindow, btnLoadMoreReplies;
     private boolean bgAudioEnabled = false;
     private int safeLeft = 0, safeTop = 0, safeRight = 0, safeBottom = 0;
+    private int playerImeBottom = 0;
+    private boolean liveLandscapeChatOpen = false;
     /** True while the user is in fullscreen (vertical content fills the screen in portrait). */
     private boolean fullscreenActive = false;
     /** True when the landscape fullscreen layout is currently shown. */
@@ -240,8 +242,22 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             safeTop = t;
             safeRight = r;
             safeBottom = b;
-            if (liveChrome != null) liveChrome.setBottomInset(b);
+            if (liveChrome != null) liveChrome.setBottomInset(Math.max(b, playerImeBottom));
             applyOrientationLayout();
+        });
+        ViewCompat.setOnApplyWindowInsetsListener(playerContainer, (v, insets) -> {
+            int ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+            if (ime != playerImeBottom) {
+                playerImeBottom = ime;
+                if (liveRoomId > 0 && liveChrome != null) {
+                    if (isLandscapeFullscreen && liveLandscapeChatOpen) {
+                        liveChrome.setLandscapeChatDrawer(true, liveChatAdapter, safeRight, Math.max(safeBottom, playerImeBottom));
+                    } else {
+                        liveChrome.setBottomInset(Math.max(safeBottom, playerImeBottom));
+                    }
+                }
+            }
+            return insets;
         });
         // Edge-to-edge: lift the feed above the soft keyboard so the inline comment composer stays visible
         ViewCompat.setOnApplyWindowInsetsListener(belowPlayerContainer, (v, insets) -> {
@@ -318,9 +334,16 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             View btnLock = findViewById(R.id.btn_lock);
             View btnPlayerDanmaku = findViewById(R.id.btn_player_send_danmaku);
             boolean locked = gestureOverlay != null && gestureOverlay.isLocked();
-            if (btnBack != null) btnBack.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (btnBack != null) btnBack.setVisibility((shown && !locked && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
             if (btnLock != null) btnLock.setVisibility(shown ? View.VISIBLE : View.GONE);
-            if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked) ? View.VISIBLE : View.GONE);
+            if (btnPlayerDanmaku != null) btnPlayerDanmaku.setVisibility((shown && !locked && liveRoomId <= 0) ? View.VISIBLE : View.GONE);
+            if (liveRoomId > 0 && liveChrome != null) {
+                if (org.bili.rust.ui.LiveFullscreenLogic.shouldSyncTopChromeWithController(currentLiveMode())) {
+                    liveChrome.setTopBarVisible((shown && !locked) || liveLandscapeChatOpen);
+                } else {
+                    liveChrome.setTopBarVisible(true);
+                }
+            }
             if (episodeOverlayBar != null) {
                 episodeOverlayBar.setVisibility((shown && !locked && hasMultipleEpisodes()) ? View.VISIBLE : View.GONE);
             }
@@ -579,7 +602,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             setupLiveDanmakuInput();
             liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, playerContainer,
                     liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
-                        @Override public void onBack() { finish(); }
+                        @Override public void onBack() { onBackPressed(); }
                         @Override public void onFollow() { toggleFollowUp(); }
                         @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
                         @Override public void onMiniWindow() { launchMiniWindow(); }
@@ -1854,9 +1877,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         colorViews[0].performClick();
         box.addView(colorRow);
 
-        new MaterialAlertDialogBuilder(this)
+        android.widget.ScrollView dmScroll = new android.widget.ScrollView(this);
+        dmScroll.addView(box);
+        androidx.appcompat.app.AlertDialog dmDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("发送弹幕")
-                .setView(box)
+                .setView(dmScroll)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("发射", (di, w) -> {
                     String text = input.getText().toString().trim();
@@ -1882,6 +1907,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
                             });
                 })
                 .show();
+        if (org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
+                org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this),
+                org.bili.rust.ui.WideLayoutHelper.windowHeightDp(this))) {
+            org.bili.rust.ui.WideLayoutHelper.constrainDialogHeight(dmDialog, this, 0.92f);
+        }
     }
 
     private static String liveQnLabel(int qn) {
@@ -3027,9 +3057,95 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         }
     }
 
+    private org.bili.rust.ui.LiveFullscreenLogic.Mode currentLiveMode() {
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+        float d = getResources().getDisplayMetrics().density;
+        float widthDp = w / Math.max(1f, d);
+        boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+                || (w > h && w > 0 && h > 0);
+        return org.bili.rust.ui.LiveFullscreenLogic.resolveMode(
+                land, widthDp, isLandscapeFullscreen, liveLandscapeChatOpen,
+                isPortraitLive, liveVoiceRoom, liveCoStream);
+    }
+
+    private void toggleLiveLandscapeChat() {
+        liveLandscapeChatOpen = !liveLandscapeChatOpen;
+        applyOrientationLayout();
+        if (liveLandscapeChatOpen && liveChrome != null) {
+            liveChrome.setTopBarVisible(true);
+        }
+    }
+
+    private void applyFullscreenCutoutSafeArea(boolean fullscreen) {
+        float d = getResources().getDisplayMetrics().density;
+        int baseTop = Math.round(10 * d);
+        int baseSide = Math.round(10 * d);
+        int baseDmStart = Math.round(12 * d);
+        int baseDmBot = Math.round(66 * d);
+        int addL = fullscreen ? safeLeft : 0;
+        int addT = fullscreen ? safeTop : 0;
+        int addR = fullscreen ? safeRight : 0;
+        int addB = fullscreen ? safeBottom : 0;
+
+        View btnBack = findViewById(R.id.btn_back);
+        if (btnBack != null && btnBack.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) btnBack.getLayoutParams();
+            int nl = baseSide + addL, nt = baseTop + addT;
+            if (mlp.leftMargin != nl || mlp.topMargin != nt) {
+                mlp.leftMargin = nl;
+                mlp.topMargin = nt;
+                btnBack.setLayoutParams(mlp);
+            }
+        }
+        View btnLock = findViewById(R.id.btn_lock);
+        if (btnLock != null && btnLock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) btnLock.getLayoutParams();
+            int nr = baseSide + addR, nt = baseTop + addT;
+            if (mlp.rightMargin != nr || mlp.topMargin != nt) {
+                mlp.rightMargin = nr;
+                mlp.topMargin = nt;
+                btnLock.setLayoutParams(mlp);
+            }
+        }
+        View btnDm = findViewById(R.id.btn_player_send_danmaku);
+        if (btnDm != null && btnDm.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) btnDm.getLayoutParams();
+            int nl = baseDmStart + addL, nb = baseDmBot + addB;
+            if (mlp.leftMargin != nl || mlp.bottomMargin != nb) {
+                mlp.leftMargin = nl;
+                mlp.bottomMargin = nb;
+                btnDm.setLayoutParams(mlp);
+            }
+        }
+        if (episodeOverlayBar != null && episodeOverlayBar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) episodeOverlayBar.getLayoutParams();
+            int nr = baseDmStart + addR, nb = baseDmBot + addB;
+            if (mlp.rightMargin != nr || mlp.bottomMargin != nb) {
+                mlp.rightMargin = nr;
+                mlp.bottomMargin = nb;
+                episodeOverlayBar.setLayoutParams(mlp);
+            }
+        }
+        if (danmakuView != null) {
+            danmakuView.setPadding(addL, addT, addR, 0);
+        }
+        if (playerView != null) {
+            View exoBottom = playerView.findViewById(androidx.media3.ui.R.id.exo_bottom_bar);
+            if (exoBottom != null) {
+                exoBottom.setPadding(addL, exoBottom.getPaddingTop(), addR, addB);
+            }
+            View exoControls = playerView.findViewById(androidx.media3.ui.R.id.exo_controls_background);
+            if (exoControls != null) {
+                exoControls.setPadding(addL, addT, addR, addB);
+            }
+        }
+    }
+
     private void exitPhoneFullscreen() {
         if (!fullscreenActive && !isLandscapeFullscreen) return;
         fullscreenActive = false;
+        liveLandscapeChatOpen = false;
         if (isPortraitContent()) {
             applyOrientationLayout();
         } else {
@@ -3271,6 +3387,18 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setPadding(0, 0, 0, 0);
             btnFullscreen.setText("退出全屏");
             restorePlayerViewSize();
+            applyFullscreenCutoutSafeArea(true);
+            if (liveRoomId > 0 && liveChrome != null) {
+                if (land) {
+                    liveChrome.setLandscapeFullscreenControls(true, liveLandscapeChatOpen, this::toggleLiveLandscapeChat);
+                    liveChrome.setLandscapeChatDrawer(liveLandscapeChatOpen, liveChatAdapter,
+                            safeRight, Math.max(safeBottom, playerImeBottom));
+                } else {
+                    liveLandscapeChatOpen = false;
+                    liveChrome.setLandscapeFullscreenControls(false, false, null);
+                    liveChrome.setLandscapeChatDrawer(false, liveChatAdapter, 0, 0);
+                }
+            }
             if (ctrl != null) {
                 ctrl.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 ctrl.hide(WindowInsetsCompat.Type.systemBars());
@@ -3301,9 +3429,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(safeLeft, 0, safeRight, safeBottom);
             btnFullscreen.setText("全屏");
+            applyFullscreenCutoutSafeArea(false);
             if (liveChrome != null) {
+                liveLandscapeChatOpen = false;
+                liveChrome.setLandscapeFullscreenControls(false, false, null);
+                liveChrome.setLandscapeChatDrawer(false, liveChatAdapter, 0, 0);
                 liveChrome.setPortrait(false, liveChatAdapter);
-                liveChrome.setBottomInset(safeBottom);
+                liveChrome.setBottomInset(Math.max(safeBottom, playerImeBottom));
+                liveChrome.setTopBarVisible(true);
             }
             if (ctrl != null) {
                 ctrl.show(WindowInsetsCompat.Type.systemBars());
@@ -3345,7 +3478,14 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setBackgroundColor(Color.BLACK);
             rootView.setPadding(safeLeft, 0, safeRight, 0);
             btnFullscreen.setText("全屏");
-            if (liveChrome != null) liveChrome.setBottomInset(safeBottom);
+            applyFullscreenCutoutSafeArea(false);
+            if (liveChrome != null) {
+                liveLandscapeChatOpen = false;
+                liveChrome.setLandscapeFullscreenControls(false, false, null);
+                liveChrome.setLandscapeChatDrawer(false, liveChatAdapter, 0, 0);
+                liveChrome.setBottomInset(Math.max(safeBottom, playerImeBottom));
+                liveChrome.setTopBarVisible(true);
+            }
             if (ctrl != null) {
                 ctrl.show(WindowInsetsCompat.Type.systemBars());
                 ctrl.setAppearanceLightStatusBars(false);
@@ -3371,6 +3511,13 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             rootView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this, org.bili.rust.ui.R.color.yt_surface_root));
             rootView.setPadding(safeLeft, 0, safeRight, safeBottom);
             btnFullscreen.setText("全屏");
+            applyFullscreenCutoutSafeArea(false);
+            if (liveRoomId > 0 && liveChrome != null) {
+                liveLandscapeChatOpen = false;
+                liveChrome.setLandscapeFullscreenControls(false, false, null);
+                liveChrome.setLandscapeChatDrawer(false, liveChatAdapter, 0, 0);
+                liveChrome.setTopBarVisible(true);
+            }
             refreshPortraitStickyState();
             if (ctrl != null) {
                 ctrl.show(WindowInsetsCompat.Type.systemBars());
@@ -3389,6 +3536,11 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     public void onBackPressed() {
         if (gestureOverlay != null && gestureOverlay.isLocked()) {
             org.bili.rust.ui.M3Feedback.snackbar(this, "屏幕已锁定，请先点击右上角锁图标解锁", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (liveRoomId > 0 && isLandscapeFullscreen && liveLandscapeChatOpen) {
+            liveLandscapeChatOpen = false;
+            applyOrientationLayout();
             return;
         }
         if (fullscreenActive || isLandscapeFullscreen) {
@@ -3575,7 +3727,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
             setupLiveDanmakuInput();
             liveChrome = org.bili.rust.ui.LiveRoomChrome.attach(this, playerContainer,
                     liveChatPane, (android.widget.EditText) findViewById(R.id.et_live_danmaku_input), new org.bili.rust.ui.LiveRoomChrome.Callbacks() {
-                        @Override public void onBack() { finish(); }
+                        @Override public void onBack() { onBackPressed(); }
                         @Override public void onFollow() { toggleFollowUp(); }
                         @Override public void onToggleDanmaku() { btnDanmaku.performClick(); }
                         @Override public void onMiniWindow() { launchMiniWindow(); }

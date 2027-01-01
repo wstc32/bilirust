@@ -86,7 +86,11 @@ public final class SettingsActivity extends AppCompatActivity {
 
         d = getResources().getDisplayMetrics().density;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        wide = (screenW / d) >= 600f;
+        wide = isTv
+                ? (screenW / d) >= 600f
+                : LandscapeLayoutLogic.shouldUseSettingsTwoPane(
+                        WideLayoutHelper.windowWidthDp(this),
+                        WideLayoutHelper.windowHeightDp(this));
         prefs = UiPrefs.get(this);
         repo = BiliRepository.get(this);
 
@@ -208,14 +212,21 @@ public final class SettingsActivity extends AppCompatActivity {
     private void applyWideLayout() {
         if (isTv) return;
         WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
-        if (wide) {
-            WideLayoutHelper.applyCenteredMaxWidth(wideBody, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
-        }
+        WideLayoutHelper.applyCenteredMaxWidth(wideBody, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (!isTv) {
+            boolean newWide = LandscapeLayoutLogic.shouldUseSettingsTwoPane(
+                    WideLayoutHelper.windowWidthDp(this),
+                    WideLayoutHelper.windowHeightDp(this));
+            if (newWide != wide) {
+                recreate();
+                return;
+            }
+        }
         applyWideLayout();
     }
 
@@ -1013,7 +1024,17 @@ public final class SettingsActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF141519);
-        DisplaySafeAreaHelper.applySafePadding(root);
+        DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
+            int lDp = Math.round(l / Math.max(1f, d));
+            int tDp = Math.round(t / Math.max(1f, d));
+            int rDp = Math.round(r / Math.max(1f, d));
+            int bDp = Math.round(b / Math.max(1f, d));
+            root.setPadding(
+                    dp(LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(lDp)),
+                    dp(LandscapeLayoutLogic.tvSafeVerticalPaddingDp(tDp)),
+                    dp(LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(rDp)),
+                    dp(LandscapeLayoutLogic.tvSafeVerticalPaddingDp(bDp)));
+        });
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1024,6 +1045,7 @@ public final class SettingsActivity extends AppCompatActivity {
         btnBack.setImageResource(R.drawable.ic_bili_back);
         btnBack.setColorFilter(0xFFFFFFFF);
         btnBack.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
+        btnBack.setBackgroundResource(R.drawable.bg_tv_pill_focus);
         btnBack.setFocusable(true);
         btnBack.setOnClickListener(v -> finish());
         topBar.addView(btnBack, new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
@@ -1040,7 +1062,7 @@ public final class SettingsActivity extends AppCompatActivity {
         TextView badge = new TextView(this);
         badge.setText("TV 版");
         badge.setTextColor(ThemeHelper.paletteById(prefs.getThemePalette()).accentColor);
-        badge.setTextSize(11.5f);
+        badge.setTextSize(12.5f);
         badge.setTypeface(null, Typeface.BOLD);
         badge.setBackgroundResource(R.drawable.bg_ghost_pill_active);
         badge.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
@@ -1069,6 +1091,8 @@ public final class SettingsActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ScrollView detailScrollTv = new ScrollView(this);
+        detailScrollTv.setFocusable(false);
+        detailScrollTv.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         detailScrollTv.addView(detailOuter);
 
         LinearLayout navContainer = new LinearLayout(this);

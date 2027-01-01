@@ -149,7 +149,7 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
 
         TextView badge = new TextView(ctx);
         badge.setTag("badge");
-        badge.setTextSize(11f);
+        badge.setTextSize(12f);
         badge.setTypeface(null, Typeface.BOLD);
         badge.setTextColor(0xFFFFFFFF);
         badge.setPadding(IconHelper.dp(ctx, 7), IconHelper.dp(ctx, 2),
@@ -167,7 +167,7 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
 
         TextView index = new TextView(ctx);
         index.setTag("index");
-        index.setTextSize(11f);
+        index.setTextSize(12f);
         index.setTextColor(0xFFFFFFFF);
         index.setPadding(IconHelper.dp(ctx, 7), IconHelper.dp(ctx, 2),
                 IconHelper.dp(ctx, 7), IconHelper.dp(ctx, 2));
@@ -196,7 +196,7 @@ public final class TvBangumiAdapter extends RecyclerView.Adapter<RecyclerView.Vi
 
         TextView sub = new TextView(ctx);
         sub.setTag("sub");
-        sub.setTextSize(12f);
+        sub.setTextSize(13f);
         sub.setTextColor(0xFFB8BDC4);
         sub.setMaxLines(1);
         sub.setEllipsize(TextUtils.TruncateAt.END);

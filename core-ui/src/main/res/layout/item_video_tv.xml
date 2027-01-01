@@ -44,7 +44,7 @@
             android:paddingEnd="7dp"
             android:paddingBottom="3dp"
             android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
@@ -63,7 +63,7 @@
                     android:paddingEnd="6dp"
                     android:paddingBottom="2dp"
                     android:textColor="@color/overlay_text_white"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -81,7 +81,7 @@
                     android:paddingEnd="6dp"
                     android:paddingBottom="2dp"
                     android:textColor="@color/overlay_text_white"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </org.bili.rust.ui.AspectRatioFrameLayout>
 
@@ -110,7 +110,7 @@
                     android:ellipsize="end"
                     android:maxLines="2"
                     android:textColor="#AAAAAA"
-                    android:textSize="13sp" />
+                    android:textSize="13.5sp" />
             </LinearLayout>
         </LinearLayout>
     </androidx.cardview.widget.CardView>

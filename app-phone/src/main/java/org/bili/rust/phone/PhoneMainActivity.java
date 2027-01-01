@@ -77,6 +77,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private View columnTipBar;
     private View statusBarScrim;
     private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
+    private org.bili.rust.ui.GridSpacingDecoration feedSpacingDecoration;
+    private int cardBaseTop, cardBaseBot, mineBodyBaseTop, mineBodyBaseBot;
 
     private static final String STATE_CURRENT_TAB = "state_current_tab";
     private static final String STATE_HOME_FILTER = "state_home_filter";
@@ -167,14 +169,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
         final int chipT = chipStripInset != null ? chipStripInset.getPaddingTop() : 0;
         final int chipR = chipStripInset != null ? chipStripInset.getPaddingRight() : 0;
         final int chipB = chipStripInset != null ? chipStripInset.getPaddingBottom() : 0;
-        final int cardL = cardAccountInset != null ? cardAccountInset.getPaddingLeft() : 0;
         final int cardT = cardAccountInset != null ? cardAccountInset.getPaddingTop() : 0;
-        final int cardR = cardAccountInset != null ? cardAccountInset.getPaddingRight() : 0;
         final int cardB = cardAccountInset != null ? cardAccountInset.getPaddingBottom() : 0;
-        final int mineBodyL = mineBodyInset != null ? mineBodyInset.getPaddingLeft() : 0;
         final int mineBodyT = mineBodyInset != null ? mineBodyInset.getPaddingTop() : 0;
-        final int mineBodyR = mineBodyInset != null ? mineBodyInset.getPaddingRight() : 0;
         final int mineBodyB = mineBodyInset != null ? mineBodyInset.getPaddingBottom() : 0;
+        cardBaseTop = cardT;
+        cardBaseBot = cardB;
+        mineBodyBaseTop = mineBodyT;
+        mineBodyBaseBot = mineBodyB;
         DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
             safeInsetLeft = l;
             safeInsetTop = t;
@@ -192,13 +194,10 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (topBarRowInset != null) topBarRowInset.setPadding(topRowL + l, topRowT, topRowR + r, topRowB);
             if (searchBarInset != null) searchBarInset.setPadding(searchL + l, searchT, searchR + r, searchB);
             if (chipStripInset != null) chipStripInset.setPadding(chipL + l, chipT, chipR + r, chipB);
-            if (cardAccountInset != null) {
-                cardAccountInset.setPadding(cardL + l, TopBarInsetLogic.childTopPaddingPx(cardT, t, true), cardR + r, cardB);
-            }
-            if (mineBodyInset != null) mineBodyInset.setPadding(mineBodyL + l, mineBodyT, mineBodyR + r, mineBodyB);
             if (dynamicAdapter != null) {
                 dynamicAdapter.setHeaderSafeInsets(l, TopBarInsetLogic.headerInsetTopPx(t, true), r);
             }
+            applyMineResponsiveLayout();
             applyFeedSafeInsets();
         });
 
@@ -212,7 +211,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
         int gridPad = Math.round(5 * getResources().getDisplayMetrics().density);
         rvVideos.setPadding(gridPad, gridPad, gridPad, gridPad);
         rvVideos.setClipToPadding(false);
-        rvVideos.addItemDecoration(new org.bili.rust.ui.GridSpacingDecoration(gridPad));
+        feedSpacingDecoration = new org.bili.rust.ui.GridSpacingDecoration(gridPad);
+        rvVideos.addItemDecoration(feedSpacingDecoration);
         swipeRefresh.setColorSchemeColors(ThemeHelper.accentColor(this));
         org.bili.rust.ui.SmoothFeedHelper.apply(rvVideos);
         org.bili.rust.ui.SmoothFeedHelper.applySwipeRefresh(swipeRefresh);
@@ -395,6 +395,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
 
         updateTabVisibility();
         updateModeToggleUi();
+        applyBottomNavCompact();
+        applyMineResponsiveLayout();
         View appBar = findViewById(R.id.app_bar);
         ThemeHelper.applyActivityChrome(this, appBar, swipeRefresh, nav, null);
         applyHomeHeaderTheme();
@@ -567,7 +569,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private void applyCompactTopBar(float widthDp) {
         float scale = org.bili.rust.ui.CompactLayoutLogic.crowdScale(widthDp);
         float density = getResources().getDisplayMetrics().density;
-        int touch = Math.round(org.bili.rust.ui.CompactLayoutLogic.touchTargetDp(44f, widthDp) * density);
+        boolean shortLand = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
+                widthDp, windowHeightDp());
+        int touch = shortLand
+                ? Math.round(40f * density)
+                : Math.round(org.bili.rust.ui.CompactLayoutLogic.touchTargetDp(44f, widthDp) * density);
         for (int id : new int[]{R.id.btn_menu, R.id.btn_top_bell, R.id.btn_top_avatar, R.id.btn_top_action}) {
             View v = findViewById(id);
             if (v == null) continue;
@@ -578,50 +584,206 @@ public final class PhoneMainActivity extends AppCompatActivity {
                 v.setLayoutParams(lp);
             }
         }
+        View topBarRow = findViewById(R.id.top_bar_row);
+        if (topBarRow != null) {
+            int minH = Math.round((shortLand ? 44f : 54f) * density);
+            if (topBarRow.getMinimumHeight() != minH) topBarRow.setMinimumHeight(minH);
+        }
+        View searchPill = findViewById(R.id.btn_top_search);
+        if (searchPill != null) {
+            int minH = Math.round((shortLand ? 34f : 38f) * density);
+            if (searchPill.getMinimumHeight() != minH) searchPill.setMinimumHeight(minH);
+        }
+        if (homeTabLayout != null && homeTabLayout.getParent() instanceof View) {
+            View tabWrap = (View) homeTabLayout.getParent();
+            ViewGroup.LayoutParams tlp = tabWrap.getLayoutParams();
+            int targetH = Math.round((shortLand ? 38f : 44f) * density);
+            if (tlp != null && tlp.height != targetH) {
+                tlp.height = targetH;
+                tabWrap.setLayoutParams(tlp);
+            }
+        }
+        View chipManage = findViewById(R.id.chip_manage);
+        if (chipManage != null) {
+            ViewGroup.LayoutParams clp = chipManage.getLayoutParams();
+            int targetH = Math.round((shortLand ? 38f : 44f) * density);
+            if (clp != null && clp.height != targetH) {
+                clp.height = targetH;
+                chipManage.setLayoutParams(clp);
+            }
+        }
         android.widget.TextView hint = findViewById(R.id.tv_search_hint);
         if (hint != null) hint.setTextSize(13.5f * scale);
         // Home TabLayout is scrollable: tabs stay full-size and reachable
         // in crowded widths instead of shrinking below readability.
     }
 
+    private void applyBottomNavCompact() {
+        BottomNavigationView nav = findViewById(R.id.bottom_nav);
+        if (nav == null) return;
+        boolean shortLand = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
+                windowWidthDp(), windowHeightDp());
+        float density = getResources().getDisplayMetrics().density;
+        if (shortLand) {
+            nav.setLabelVisibilityMode(
+                    com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED);
+            int targetMinH = Math.round(44f * density);
+            if (nav.getMinimumHeight() != targetMinH) nav.setMinimumHeight(targetMinH);
+            int itemH = Math.round(44f * density);
+            if (nav.getItemPaddingTop() != 0 || nav.getItemPaddingBottom() != 0) {
+                nav.setItemPaddingTop(0);
+                nav.setItemPaddingBottom(0);
+            }
+            ViewGroup.LayoutParams lp = nav.getLayoutParams();
+            int h = itemH + safeInsetBottom;
+            if (lp != null && lp.height != h) {
+                lp.height = h;
+                nav.setLayoutParams(lp);
+            }
+        } else {
+            nav.setLabelVisibilityMode(
+                    com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
+            if (nav.getMinimumHeight() != 0) nav.setMinimumHeight(0);
+            ViewGroup.LayoutParams lp = nav.getLayoutParams();
+            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                nav.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private void applyMineLibraryColumns() {
+        if (mineLibraryContainer == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        float availDp = Math.max(0f, windowWidthDp() - (safeInsetLeft + safeInsetRight) / Math.max(1f, density));
+        int cols = org.bili.rust.ui.LandscapeLayoutLogic.mineLibraryColumns(availDp);
+        org.bili.rust.ui.MineLibraryHelper.relayoutLibraryColumns(mineLibraryContainer, cols);
+    }
+
+    private void applyMineResponsiveLayout() {
+        float density = getResources().getDisplayMetrics().density;
+        View cardAccount = findViewById(R.id.card_account);
+        if (cardAccount != null) {
+            cardAccount.setPadding(cardAccount.getPaddingLeft(),
+                    TopBarInsetLogic.childTopPaddingPx(cardBaseTop, safeInsetTop, true),
+                    cardAccount.getPaddingRight(), cardBaseBot);
+            org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
+                    cardAccount, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
+                    16, safeInsetLeft, safeInsetRight);
+        }
+        View mineBody = findViewById(R.id.mine_body_container);
+        if (mineBody != null) {
+            mineBody.setPadding(mineBody.getPaddingLeft(), mineBodyBaseTop,
+                    mineBody.getPaddingRight(), mineBodyBaseBot);
+            org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
+                    mineBody, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
+                    16, safeInsetLeft, safeInsetRight);
+        }
+        View mineMenu = findViewById(R.id.mine_menu_container);
+        if (mineMenu != null) {
+            int baseSide = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
+                    windowWidthDp(), windowHeightDp()) ? 16 : 0;
+            org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
+                    mineMenu, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
+                    baseSide, safeInsetLeft, safeInsetRight);
+        }
+        applyMineLibraryColumns();
+    }
+
     /** Window width in dp (fold/split aware), not physical screen. */
     private float windowWidthDp() {
-        int sw = getResources().getConfiguration().screenWidthDp;
-        if (sw > 0) return sw;
-        return getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
+        return org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this);
+    }
+
+    private float windowHeightDp() {
+        return org.bili.rust.ui.WideLayoutHelper.windowHeightDp(this);
     }
 
     private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
         float widthDp = windowWidthDp();
+        float heightDp = windowHeightDp();
+        float density = getResources().getDisplayMetrics().density;
         if (tvBrand != null) {
             tvBrand.setTextSize(widthDp < 320f ? 15f : 18f);
         }
-        // Dynamic tab is a single-column mixed feed, not a video grid.
+        applyCompactTopBar(widthDp);
+        // Dynamic tab: single-column in portrait, multi-column waterfall in wide landscape (e.g. 800dp -> 2).
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
-            applyFeedSafeInsets();
-            // Reuse manager/adapter on fold/split so scroll survives.
-            if (!(rvVideos.getLayoutManager() instanceof LinearLayoutManager)
-                    || rvVideos.getLayoutManager()
-                            instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
-                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+            float contentDp = Math.max(0f, widthDp - (safeInsetLeft + safeInsetRight) / Math.max(1f, density));
+            int dynCols = org.bili.rust.ui.CompactLayoutLogic.dynamicColumns(contentDp);
+            currentColumns = dynCols;
+            if (feedSpacingDecoration != null) {
+                int sp = Math.round((dynCols >= 2 ? 6f : 5f) * density);
+                feedSpacingDecoration.setSpacingPx(sp, sp);
             }
-            if (dynamicAdapter != null && rvVideos.getAdapter() != dynamicAdapter) {
-                rvVideos.setAdapter(dynamicAdapter);
+            applyFeedSafeInsets();
+            RecyclerView.LayoutManager lm = rvVideos.getLayoutManager();
+            int anchorPos = RecyclerView.NO_POSITION;
+            int anchorOffset = 0;
+            if (lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+                int[] first = ((androidx.recyclerview.widget.StaggeredGridLayoutManager) lm)
+                        .findFirstVisibleItemPositions(null);
+                if (first != null) for (int p : first)
+                    if (p != RecyclerView.NO_POSITION
+                            && (anchorPos == RecyclerView.NO_POSITION || p < anchorPos)) anchorPos = p;
+            } else if (lm instanceof LinearLayoutManager) {
+                anchorPos = ((LinearLayoutManager) lm).findFirstVisibleItemPosition();
+            }
+            if (anchorPos != RecyclerView.NO_POSITION && lm != null) {
+                View anchorView = lm.findViewByPosition(anchorPos);
+                if (anchorView != null) anchorOffset = anchorView.getTop() - rvVideos.getPaddingTop();
+            }
+            boolean managerSwapped = false;
+            if (dynCols >= 2) {
+                if (lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+                    androidx.recyclerview.widget.StaggeredGridLayoutManager sglm =
+                            (androidx.recyclerview.widget.StaggeredGridLayoutManager) lm;
+                    if (sglm.getSpanCount() != dynCols) sglm.setSpanCount(dynCols);
+                } else {
+                    androidx.recyclerview.widget.StaggeredGridLayoutManager sglm =
+                            new androidx.recyclerview.widget.StaggeredGridLayoutManager(
+                                    dynCols, androidx.recyclerview.widget.StaggeredGridLayoutManager.VERTICAL);
+                    sglm.setGapStrategy(androidx.recyclerview.widget.StaggeredGridLayoutManager.GAP_HANDLING_MOVE_ITEMS_BETWEEN_SPANS);
+                    rvVideos.setLayoutManager(sglm);
+                    managerSwapped = true;
+                }
+            } else if (!(lm instanceof LinearLayoutManager)
+                    || lm instanceof androidx.recyclerview.widget.StaggeredGridLayoutManager) {
+                rvVideos.setLayoutManager(new org.bili.rust.ui.SmoothFeedHelper.SmoothLinearLayoutManager(this));
+                managerSwapped = true;
+            }
+            if (dynamicAdapter != null) {
+                dynamicAdapter.setColumns(dynCols, contentDp);
+                if (rvVideos.getAdapter() != dynamicAdapter) {
+                    rvVideos.setAdapter(dynamicAdapter);
+                }
+            }
+            if (managerSwapped && anchorPos != RecyclerView.NO_POSITION) {
+                final int pos = anchorPos, off = anchorOffset;
+                rvVideos.post(() -> {
+                    RecyclerView.LayoutManager nlm = rvVideos.getLayoutManager();
+                    if (nlm instanceof LinearLayoutManager) {
+                        ((LinearLayoutManager) nlm).scrollToPositionWithOffset(pos, off);
+                    } else if (nlm != null) {
+                        nlm.scrollToPosition(pos);
+                    }
+                });
             }
             return;
         }
-        applyCompactTopBar(widthDp);
         UiPrefs prefs = UiPrefs.get(this);
         String gridKey = currentTabGridKey();
-        // Go default is single column until the user picks; an
-        // explicit pick (1..5 or auto) is honoured exactly, with
-        // card components shrinking at high column counts.
-        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+        // Go default is 1 column in portrait and 2..4 columns in wide landscape;
+        // explicit picks (1..5 or auto) are honoured accurately.
+        int cols = org.bili.rust.ui.LandscapeLayoutLogic.resolvePhoneFeedColumns(
                 prefs.getTabColumns(gridKey), prefs.hasTabColumns(gridKey),
-                1, widthDp - 10f);
+                widthDp - 10f, widthDp, heightDp);
         currentColumns = cols;
         boolean wide = cols >= 2;
+        if (feedSpacingDecoration != null) {
+            int sp = Math.round((wide ? 6f : 5f) * density);
+            feedSpacingDecoration.setSpacingPx(sp, sp);
+        }
         applyFeedSafeInsets();
         boolean showingLive = (rvVideos.getAdapter() == liveAdapter);
 
@@ -693,6 +855,8 @@ public final class PhoneMainActivity extends AppCompatActivity {
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateDrawerWidth(findViewById(R.id.drawer_panel));
+        applyBottomNavCompact();
+        applyMineResponsiveLayout();
         if (bangumiLayoutManager != null) {
             int span = computeBangumiSpan();
             if (bangumiLayoutManager.getSpanCount() != span) {
@@ -1289,9 +1453,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         if (list == null || list.isEmpty()) return;
         UiPrefs prefs = UiPrefs.get(this);
         float widthDp = windowWidthDp();
-        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+        int cols = org.bili.rust.ui.LandscapeLayoutLogic.resolvePhoneFeedColumns(
                 prefs.getTabColumns(gridKey), prefs.hasTabColumns(gridKey),
-                1, widthDp - 10f);
+                widthDp - 10f, widthDp, windowHeightDp());
         float density = getResources().getDisplayMetrics().density;
         float cardDp = (widthDp - 10f) / cols;
         int coverPx = Math.round(cardDp * density);
@@ -2067,9 +2231,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
         }
         float widthDp = windowWidthDp();
         UiPrefs prefs = UiPrefs.get(this);
-        int cols = org.bili.rust.ui.CompactLayoutLogic.resolveColumns(
+        int cols = org.bili.rust.ui.LandscapeLayoutLogic.resolvePhoneFeedColumns(
                 prefs.getTabColumns(t.gridKey), prefs.hasTabColumns(t.gridKey),
-                1, widthDp - 10f);
+                widthDp - 10f, widthDp, windowHeightDp());
         if (cols >= 2) {
             homePreviewRv.setLayoutManager(
                     new androidx.recyclerview.widget.StaggeredGridLayoutManager(
@@ -2236,6 +2400,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             org.bili.rust.ui.MineLibraryHelper.addStackedLibraryRow(
                     this, mineLibraryContainer, "我的收藏夹", "登录后查看全部收藏夹", "", "收藏",
                     this::loadFavFoldersAndOpen);
+            applyMineLibraryColumns();
             return;
         }
         repo.getHistory(15, new BiliRepository.Callback<List<BiliModels.VideoCard>>() {
@@ -2265,6 +2430,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                         PhoneMainActivity.this, mineLibraryContainer,
                         "稍后观看", cnt + " 个视频 · 私享", cover, "稍后",
                         () -> openMineSublist("稍后再看", PhoneMainActivity.this::loadWatchLater));
+                applyMineLibraryColumns();
             }
             @Override public void onError(String message) {}
         });
@@ -2285,6 +2451,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                                     PhoneMainActivity.this, mineLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", cov, "收藏",
                                     () -> openFavFolder(f));
+                            applyMineLibraryColumns();
                         }
                         @Override
                         public void onError(String message) {
@@ -2293,6 +2460,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                                     PhoneMainActivity.this, mineLibraryContainer,
                                     f.title, f.mediaCount + " 个视频 · 收藏夹", "", "收藏",
                                     () -> openFavFolder(f));
+                            applyMineLibraryColumns();
                         }
                     });
                 }
@@ -2301,6 +2469,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                             PhoneMainActivity.this, mineLibraryContainer,
                             "查看全部收藏夹 (" + folders.size() + ")", "点击选择更多收藏夹", "", "全部",
                             PhoneMainActivity.this::loadFavFoldersAndOpen);
+                    applyMineLibraryColumns();
                 }
             }
             @Override public void onError(String message) {}

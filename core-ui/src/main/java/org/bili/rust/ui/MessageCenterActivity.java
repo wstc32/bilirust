@@ -89,12 +89,18 @@ public final class MessageCenterActivity extends AppCompatActivity {
                 this, R.color.yt_surface_root));
         DisplaySafeAreaHelper.applySafePadding(root);
 
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(8), dp(8));
         ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
+        if (tvMode) {
+            back.setFocusable(true);
+            back.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
         back.setOnClickListener(v -> finish());
         top.addView(back);
         TextView title = tv("消息", 19f, ThemeHelper.textPrimary(this), true);
@@ -103,6 +109,10 @@ public final class MessageCenterActivity extends AppCompatActivity {
         ImageView more = IconHelper.iconButton(this, R.drawable.ic_line_more_vert,
                 ThemeHelper.textPrimary(this), 24, 10, "更多");
         more.setClickable(true);
+        if (tvMode) {
+            more.setFocusable(true);
+            more.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
         more.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
                 .setItems(new String[]{"系统通知", "刷新"}, (dlg, which) -> {
                     if (which == 0) MessageListActivity.launch(this, "sys", playerClassName);
@@ -137,6 +147,8 @@ public final class MessageCenterActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         sessionBox = new LinearLayout(this);
         sessionBox.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(sessionBox);
@@ -144,6 +156,10 @@ public final class MessageCenterActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         applyWideLayout();
+        if (tvMode && entries.getChildCount() > 0) {
+            View firstEntry = entries.getChildAt(0);
+            firstEntry.post(firstEntry::requestFocus);
+        }
         loadAll();
     }
 
@@ -164,9 +180,14 @@ public final class MessageCenterActivity extends AppCompatActivity {
 
     private TextView addEntry(LinearLayout parent, int icon, int color, String label,
                               View.OnClickListener click) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         FrameLayout cell = new FrameLayout(this);
         cell.setClickable(true);
-        cell.setBackgroundResource(android.R.drawable.list_selector_background);
+        cell.setFocusable(tvMode);
+        cell.setBackgroundResource(tvMode
+                ? R.drawable.bg_tv_pill_focus
+                : android.R.drawable.list_selector_background);
         cell.setOnClickListener(click);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -325,12 +346,17 @@ public final class MessageCenterActivity extends AppCompatActivity {
     }
 
     private View sessionRow(BiliModels.MessageSession s) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(11), dp(16), dp(11));
         row.setClickable(true);
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
+        row.setFocusable(tvMode);
+        row.setBackgroundResource(tvMode
+                ? R.drawable.bg_tv_pill_focus
+                : android.R.drawable.list_selector_background);
 
         FrameLayout avatarWrap = new FrameLayout(this);
         ImageView avatar = new ImageView(this);

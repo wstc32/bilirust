@@ -68,12 +68,18 @@ public final class MessageListActivity extends AppCompatActivity {
         root.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
                 this, R.color.yt_surface_root));
         DisplaySafeAreaHelper.applySafePadding(root);
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(16), dp(8));
         ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
+        if (tvMode) {
+            back.setFocusable(true);
+            back.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
         back.setOnClickListener(v -> finish());
         top.addView(back);
         top.addView(tv(titleText, 19f, ThemeHelper.textPrimary(this), true));
@@ -86,6 +92,8 @@ public final class MessageListActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(listBox);
@@ -93,6 +101,7 @@ public final class MessageListActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         applyWideLayout();
+        if (tvMode) back.post(back::requestFocus);
 
         TextView loading = tv("正在加载…", 13f, ThemeHelper.textSecondary(this), false);
         loading.setGravity(Gravity.CENTER);
@@ -195,11 +204,16 @@ public final class MessageListActivity extends AppCompatActivity {
     }
 
     private View row(BiliModels.MessageItem m) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(dp(16), dp(12), dp(16), dp(12));
         row.setClickable(true);
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
+        row.setFocusable(tvMode);
+        row.setBackgroundResource(tvMode
+                ? R.drawable.bg_tv_pill_focus
+                : android.R.drawable.list_selector_background);
         ImageView avatar = new ImageView(this);
         avatar.setBackgroundResource(R.drawable.bg_circle_avatar);
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);

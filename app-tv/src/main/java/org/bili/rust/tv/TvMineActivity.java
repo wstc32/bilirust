@@ -45,7 +45,20 @@ public final class TvMineActivity extends AppCompatActivity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         root.setBackgroundColor(0xFF141519);
-        root.setPadding((int) (56 * d), (int) (40 * d), (int) (56 * d), (int) (40 * d));
+        int padH = (int) (Math.max(56, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(0)) * d);
+        int padV = (int) (Math.max(40, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(0)) * d);
+        root.setPadding(padH, padV, padH, padV);
+        org.bili.rust.ui.DisplaySafeAreaHelper.listenSafeInsets(root, (l, t, r, b) -> {
+            int lDp = Math.round(l / Math.max(1f, d));
+            int tDp = Math.round(t / Math.max(1f, d));
+            int rDp = Math.round(r / Math.max(1f, d));
+            int bDp = Math.round(b / Math.max(1f, d));
+            root.setPadding(
+                    Math.round(Math.max(56, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(lDp)) * d),
+                    Math.round(Math.max(40, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(tDp)) * d),
+                    Math.round(Math.max(56, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(rDp)) * d),
+                    Math.round(Math.max(40, org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(bDp)) * d));
+        });
 
         // Left: profile card.
         LinearLayout profile = new LinearLayout(this);
@@ -262,7 +275,7 @@ public final class TvMineActivity extends AppCompatActivity {
         TextView s = new TextView(this);
         s.setText(sub);
         s.setTextColor(0xFF9AA0A6);
-        s.setTextSize(13f);
+        s.setTextSize(14f);
         row.addView(s);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

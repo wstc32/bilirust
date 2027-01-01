@@ -189,6 +189,10 @@ public final class AuthHubDialog {
         }
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            WideLayoutHelper.constrainDialogHeight(dialog, ctx, 0.92f);
+        }
     }
 
     private static void buildGuestSegmentedLogin(
@@ -628,6 +632,10 @@ public final class AuthHubDialog {
         }
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            WideLayoutHelper.constrainDialogHeight(dialog, ctx, 0.92f);
+        }
     }
 
     private static void addPrimaryPinkBtn(Context ctx, LinearLayout root, String label, float d, Runnable onClick) {

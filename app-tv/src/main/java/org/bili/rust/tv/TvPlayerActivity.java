@@ -395,7 +395,40 @@ public final class TvPlayerActivity extends AppCompatActivity {
             btnTvComments = addChinPill(chinRow, "热门评论", v -> showTvCommentsDialog(3));
             btnTvSleep = addChinPill(chinRow, "定时", v -> showTvSleepTimerDialog());
         }
-        DisplaySafeAreaHelper.applySafePadding(osdTop, true, true, true, false);
+        DisplaySafeAreaHelper.listenSafeInsets(osdTop, (l, t, r, b) -> {
+            float d = Math.max(1f, getResources().getDisplayMetrics().density);
+            int padH = Math.round(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(
+                    Math.round(Math.max(l, r) / d)) * d);
+            int padL = Math.round(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(
+                    Math.round(l / d)) * d);
+            int padR = Math.round(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeHorizontalPaddingDp(
+                    Math.round(r / d)) * d);
+            int padT = Math.round(org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(
+                    Math.round(t / d)) * d);
+            osdTop.setPadding(padL, padT, padR, Math.round(14 * d));
+            if (osdBottomChin != null) {
+                osdBottomChin.setPadding(padL, osdBottomChin.getPaddingTop(), padR, osdBottomChin.getPaddingBottom());
+                if (osdBottomChin.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                    android.view.ViewGroup.MarginLayoutParams mlp =
+                            (android.view.ViewGroup.MarginLayoutParams) osdBottomChin.getLayoutParams();
+                    int minBot = Math.round(Math.max(56,
+                            org.bili.rust.ui.LandscapeLayoutLogic.tvSafeVerticalPaddingDp(Math.round(b / d))) * d);
+                    if (mlp.bottomMargin != minBot) {
+                        mlp.bottomMargin = minBot;
+                        osdBottomChin.setLayoutParams(mlp);
+                    }
+                }
+            }
+            if (heatmapView != null && heatmapView.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams mlp =
+                        (android.view.ViewGroup.MarginLayoutParams) heatmapView.getLayoutParams();
+                if (mlp.leftMargin != padH || mlp.rightMargin != padH) {
+                    mlp.leftMargin = padH;
+                    mlp.rightMargin = padH;
+                    heatmapView.setLayoutParams(mlp);
+                }
+            }
+        });
         seekOsd = new TextView(this);
         seekOsd.setTextColor(0xFFFFFFFF);
         seekOsd.setTextSize(26f);
@@ -1324,7 +1357,7 @@ public final class TvPlayerActivity extends AppCompatActivity {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(0xFFFFFFFF);
-        tv.setTextSize(13f);
+        tv.setTextSize(14f);
         tv.setBackgroundResource(org.bili.rust.ui.R.drawable.bg_tv_pill_focus);
         tv.setPadding((int) (14 * d), (int) (7 * d), (int) (14 * d), (int) (7 * d));
         tv.setFocusable(true);

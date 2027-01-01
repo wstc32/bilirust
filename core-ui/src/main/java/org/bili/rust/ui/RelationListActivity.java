@@ -59,12 +59,18 @@ public final class RelationListActivity extends AppCompatActivity {
         root.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
                 this, R.color.yt_surface_root));
         DisplaySafeAreaHelper.applySafePadding(root);
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(6), dp(8), dp(16), dp(4));
         ImageView back = IconHelper.iconButton(this, R.drawable.ic_line_chevron_left, ThemeHelper.textPrimary(this), 24, 10, "返回");
         back.setClickable(true);
+        if (tvMode) {
+            back.setFocusable(true);
+            back.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+        }
         back.setOnClickListener(v -> finish());
         top.addView(back);
         top.addView(tv("关注与粉丝", 19f, ThemeHelper.textPrimary(this), true));
@@ -88,6 +94,8 @@ public final class RelationListActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(listBox);
@@ -102,6 +110,10 @@ public final class RelationListActivity extends AppCompatActivity {
         setContentView(root);
         applyWideLayout();
         selectTab(followers);
+        if (tvMode) {
+            TextView initTab = followers ? tabFollowers : tabFollowing;
+            initTab.post(initTab::requestFocus);
+        }
     }
 
     private View wideTopBar;
@@ -120,10 +132,14 @@ public final class RelationListActivity extends AppCompatActivity {
     }
 
     private TextView tabView(String label, boolean isFollowers) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         TextView t = tv(label, 15f, ThemeHelper.textSecondary(this), false);
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, dp(10), 0, dp(10));
         t.setClickable(true);
+        t.setFocusable(tvMode);
+        if (tvMode) t.setBackgroundResource(R.drawable.bg_tv_pill_focus);
         t.setOnClickListener(v -> selectTab(isFollowers));
         return t;
     }
@@ -144,10 +160,17 @@ public final class RelationListActivity extends AppCompatActivity {
     }
 
     private void styleTab(TextView t, boolean selected) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         t.setTextColor(selected ? ThemeHelper.brandPink(this)
                 : ThemeHelper.textSecondary(this));
         t.setTypeface(null, selected ? android.graphics.Typeface.BOLD
                 : android.graphics.Typeface.NORMAL);
+        t.setSelected(selected);
+        if (tvMode) {
+            t.setBackgroundResource(R.drawable.bg_tv_pill_focus);
+            return;
+        }
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
         bg.setColor(0x00000000);
@@ -211,12 +234,17 @@ public final class RelationListActivity extends AppCompatActivity {
     }
 
     private View row(BiliModels.RelationUser u) {
+        boolean tvMode = WideLayoutHelper.isTvDevice(this)
+                || (playerClassName != null && playerClassName.contains("TvPlayerActivity"));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(10), dp(16), dp(10));
         row.setClickable(true);
-        row.setBackgroundResource(android.R.drawable.list_selector_background);
+        row.setFocusable(tvMode);
+        row.setBackgroundResource(tvMode
+                ? R.drawable.bg_tv_pill_focus
+                : android.R.drawable.list_selector_background);
         FrameLayout avatarWrap = new FrameLayout(this);
         ImageView avatar = new ImageView(this);
         avatar.setBackgroundResource(R.drawable.bg_circle_avatar);

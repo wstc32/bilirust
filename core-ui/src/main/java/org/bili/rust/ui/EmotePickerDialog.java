@@ -62,8 +62,12 @@ public final class EmotePickerDialog {
         });
         root.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int gridH = LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))
+                ? Math.min((int) (220 * d), Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.46f))
+                : (int) (220 * d);
         root.addView(grid, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (220 * d)));
+                ViewGroup.LayoutParams.MATCH_PARENT, gridH));
         refresh.run();
 
         grid.setOnItemClickListener((parent, view, position, id) -> {
@@ -78,6 +82,10 @@ public final class EmotePickerDialog {
                 .create();
         MotionHelper.applySheetAnimation(dialog);
         dialog.show();
+        if (LandscapeLayoutLogic.isShortLandscape(
+                WideLayoutHelper.windowWidthDp(ctx), WideLayoutHelper.windowHeightDp(ctx))) {
+            WideLayoutHelper.constrainDialogHeight(dialog, ctx, 0.92f);
+        }
     }
 
     private static final class EmoteAdapter extends BaseAdapter {
