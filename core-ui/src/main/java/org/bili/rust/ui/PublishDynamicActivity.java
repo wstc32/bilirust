@@ -184,12 +184,17 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     private View wideToolbar;
 
     private void applyWideLayout() {
-        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8);
-        WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16);
-        WideLayoutHelper.applyCenteredMaxWidth(wideToolbar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 10);
+        applyWideLayout(null);
+    }
+
+    private void applyWideLayout(android.content.res.Configuration config) {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 8, config);
+        WideLayoutHelper.applyCenteredMaxWidth(wideContent, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 16, config);
+        WideLayoutHelper.applyCenteredMaxWidth(wideToolbar, LandscapeLayoutLogic.READER_MAX_WIDTH_DP, 10, config);
         if (bodyInput != null) {
             boolean shortLand = LandscapeLayoutLogic.isShortLandscape(
-                    WideLayoutHelper.windowWidthDp(this), WideLayoutHelper.windowHeightDp(this));
+                    WideLayoutHelper.windowWidthDp(this, config),
+                    WideLayoutHelper.windowHeightDp(this, config));
             int targetMinLines = shortLand ? 2 : 5;
             if (bodyInput.getMinLines() != targetMinLines) {
                 bodyInput.setMinLines(targetMinLines);
@@ -200,7 +205,7 @@ public final class PublishDynamicActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyWideLayout();
+        applyWideLayout(newConfig);
     }
 
     private View buildTopBar() {

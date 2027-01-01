@@ -128,4 +128,32 @@ public final class LandscapeLayoutLogicTest {
         assertEquals(5, LandscapeLayoutLogic.tvBangumiColumns(960f));
         assertEquals(6, LandscapeLayoutLogic.tvBangumiColumns(1280f));
     }
+
+    @Test
+    public void bottomNavPortraitAndShortLandscapeClamping() {
+        // K90 portrait vs short landscape, HD tablet & TV untouched
+        assertFalse(LandscapeLayoutLogic.isShortLandscape(385f, 837f));
+        assertTrue(LandscapeLayoutLogic.isShortLandscape(837f, 385f));
+        assertFalse(LandscapeLayoutLogic.isShortLandscape(960f, 600f));
+        assertFalse(LandscapeLayoutLogic.isShortLandscape(960f, 540f));
+
+        // Inset clamping
+        assertEquals(0, LandscapeLayoutLogic.clampedBottomNavInsetDp(-10));
+        assertEquals(0, LandscapeLayoutLogic.clampedBottomNavInsetDp(0));
+        assertEquals(24, LandscapeLayoutLogic.clampedBottomNavInsetDp(24));
+        assertEquals(48, LandscapeLayoutLogic.clampedBottomNavInsetDp(48));
+        assertEquals(64, LandscapeLayoutLogic.clampedBottomNavInsetDp(64));
+        assertEquals(64, LandscapeLayoutLogic.clampedBottomNavInsetDp(500));
+        assertEquals(64, LandscapeLayoutLogic.clampedBottomNavInsetDp(2000));
+
+        // Height clamping
+        assertEquals(68, LandscapeLayoutLogic.clampedBottomNavHeightDp(44, 24));
+        assertEquals(108, LandscapeLayoutLogic.clampedBottomNavHeightDp(44, 800));
+        assertEquals(60, LandscapeLayoutLogic.clampedBottomNavHeightDp(0, 16));
+
+        // Min-height resolution (never returns 0 on portrait!)
+        assertEquals(132, LandscapeLayoutLogic.resolveBottomNavMinHeightPx(true, 240, 3f));
+        assertEquals(240, LandscapeLayoutLogic.resolveBottomNavMinHeightPx(false, 240, 3f));
+        assertEquals(240, LandscapeLayoutLogic.resolveBottomNavMinHeightPx(false, 0, 3f));
+    }
 }

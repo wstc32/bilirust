@@ -210,9 +210,13 @@ public final class SettingsActivity extends AppCompatActivity {
     private View wideBody;
 
     private void applyWideLayout() {
+        applyWideLayout(null);
+    }
+
+    private void applyWideLayout(android.content.res.Configuration config) {
         if (isTv) return;
-        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12);
-        WideLayoutHelper.applyCenteredMaxWidth(wideBody, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 12, config);
+        WideLayoutHelper.applyCenteredMaxWidth(wideBody, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0, config);
     }
 
     @Override
@@ -220,14 +224,14 @@ public final class SettingsActivity extends AppCompatActivity {
         super.onConfigurationChanged(newConfig);
         if (!isTv) {
             boolean newWide = LandscapeLayoutLogic.shouldUseSettingsTwoPane(
-                    WideLayoutHelper.windowWidthDp(this),
-                    WideLayoutHelper.windowHeightDp(this));
+                    WideLayoutHelper.windowWidthDp(this, newConfig),
+                    WideLayoutHelper.windowHeightDp(this, newConfig));
             if (newWide != wide) {
                 recreate();
                 return;
             }
         }
-        applyWideLayout();
+        applyWideLayout(newConfig);
     }
 
     @Override

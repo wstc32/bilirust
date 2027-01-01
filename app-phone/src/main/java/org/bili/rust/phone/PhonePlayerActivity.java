@@ -3354,11 +3354,25 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     }
 
     private void applyOrientationLayout() {
+        applyOrientationLayout(null);
+    }
+
+    private void applyOrientationLayout(Configuration config) {
         if (rootView == null || playerContainer == null || belowPlayerContainer == null) return;
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
-        boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
-                || (w > h && w > 0 && h > 0);
+        float d = getResources().getDisplayMetrics().density;
+        float safeD = Math.max(1f, d);
+        int w = (config != null && config.screenWidthDp > 0)
+                ? Math.round(config.screenWidthDp * safeD)
+                : getResources().getDisplayMetrics().widthPixels;
+        int h = (config != null && config.screenHeightDp > 0)
+                ? Math.round(config.screenHeightDp * safeD)
+                : getResources().getDisplayMetrics().heightPixels;
+        boolean land = (config != null
+                ? (config.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    || (config.screenWidthDp > config.screenHeightDp
+                        && config.screenWidthDp > 0 && config.screenHeightDp > 0))
+                : (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE
+                    || (w > h && w > 0 && h > 0)));
         boolean portraitContent = isPortraitContent();
         // Vertical content stays upright and only goes fullscreen on explicit request.
         // Horizontal content also enters fullscreen when the device is rotated to landscape.
@@ -3493,8 +3507,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
         } else {
             restorePlayerViewSize();
             playerView.setResizeMode(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT);
-            float d = getResources().getDisplayMetrics().density;
-            float heightDp = h / Math.max(1f, d);
+            float heightDp = h / safeD;
             // YouTube-style ergonomic vertical positioning: solid black status backdrop + gentle top cushion
             int extraTop = heightDp >= 740f ? (int) (22 * d) : (heightDp >= 640f ? (int) (12 * d) : 0);
             if (statusBarSpacer != null) {
@@ -3529,7 +3542,7 @@ public final class PhonePlayerActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyOrientationLayout();
+        applyOrientationLayout(newConfig);
     }
 
     @Override

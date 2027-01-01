@@ -22,6 +22,9 @@ public final class LandscapeLayoutLogic {
     public static final int SHORT_LANDSCAPE_FORM_MAX_DP = 640;
     public static final int SHORT_LANDSCAPE_READER_MAX_DP = 680;
     public static final int PHONE_LIVE_DRAWER_MAX_DP = 320;
+    public static final int BOTTOM_NAV_COMPACT_HEIGHT_DP = 44;
+    public static final int BOTTOM_NAV_DEFAULT_MIN_HEIGHT_DP = 80;
+    public static final int BOTTOM_NAV_MAX_SAFE_INSET_DP = 64;
 
     // TV overscan safe margins (~5% of 960x540dp)
     public static final int TV_OVERSCAN_H_DP = 48;
@@ -95,6 +98,28 @@ public final class LandscapeLayoutLogic {
 
     public static int phoneLiveDrawerWidthDp(float windowWidthDp) {
         return Math.min(PHONE_LIVE_DRAWER_MAX_DP, Math.round(Math.max(240f, windowWidthDp) * 0.45f));
+    }
+
+    public static int clampedBottomNavInsetDp(int insetDp) {
+        return Math.max(0, Math.min(BOTTOM_NAV_MAX_SAFE_INSET_DP, insetDp));
+    }
+
+    public static int clampedBottomNavHeightDp(int baseHeightDp, int insetDp) {
+        return Math.max(BOTTOM_NAV_COMPACT_HEIGHT_DP, baseHeightDp)
+                + clampedBottomNavInsetDp(insetDp);
+    }
+
+    public static int resolveBottomNavMinHeightPx(boolean shortLandscape,
+                                                  int originalMinHeightPx,
+                                                  float density) {
+        float d = Math.max(1f, density);
+        if (shortLandscape) {
+            return Math.round(BOTTOM_NAV_COMPACT_HEIGHT_DP * d);
+        }
+        if (originalMinHeightPx > 0) {
+            return originalMinHeightPx;
+        }
+        return Math.round(BOTTOM_NAV_DEFAULT_MIN_HEIGHT_DP * d);
     }
 
     public static int tvSafeHorizontalPaddingDp(int insetDp) {

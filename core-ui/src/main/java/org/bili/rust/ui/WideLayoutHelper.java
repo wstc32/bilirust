@@ -33,6 +33,11 @@ public final class WideLayoutHelper {
     }
 
     public static float windowWidthDp(Context ctx) {
+        return windowWidthDp(ctx, null);
+    }
+
+    public static float windowWidthDp(Context ctx, Configuration config) {
+        if (config != null && config.screenWidthDp > 0) return config.screenWidthDp;
         if (ctx == null) return 0f;
         int sw = ctx.getResources().getConfiguration().screenWidthDp;
         if (sw > 0) return sw;
@@ -41,6 +46,11 @@ public final class WideLayoutHelper {
     }
 
     public static float windowHeightDp(Context ctx) {
+        return windowHeightDp(ctx, null);
+    }
+
+    public static float windowHeightDp(Context ctx, Configuration config) {
+        if (config != null && config.screenHeightDp > 0) return config.screenHeightDp;
         if (ctx == null) return 0f;
         int sh = ctx.getResources().getConfiguration().screenHeightDp;
         if (sh > 0) return sh;
@@ -53,16 +63,27 @@ public final class WideLayoutHelper {
     }
 
     public static void applyCenteredMaxWidth(View target, int maxWidthDp, int minSideDp) {
+        applyCenteredMaxWidth(target, maxWidthDp, minSideDp, null);
+    }
+
+    public static void applyCenteredMaxWidth(View target, int maxWidthDp, int minSideDp,
+                                             Configuration config) {
         if (target == null) return;
-        applyCenteredMaxWidthWithInsets(target, maxWidthDp, minSideDp, 0, 0);
+        applyCenteredMaxWidthWithInsets(target, maxWidthDp, minSideDp, 0, 0, config);
     }
 
     public static void applyCenteredMaxWidthWithInsets(View target, int maxWidthDp,
                                                        int minSideDp, int insetLeft, int insetRight) {
+        applyCenteredMaxWidthWithInsets(target, maxWidthDp, minSideDp, insetLeft, insetRight, null);
+    }
+
+    public static void applyCenteredMaxWidthWithInsets(View target, int maxWidthDp,
+                                                       int minSideDp, int insetLeft, int insetRight,
+                                                       Configuration config) {
         if (target == null) return;
         Context ctx = target.getContext();
-        float widthDp = windowWidthDp(ctx);
-        float heightDp = windowHeightDp(ctx);
+        float widthDp = windowWidthDp(ctx, config);
+        float heightDp = windowHeightDp(ctx, config);
         int effectiveMax = LandscapeLayoutLogic.effectiveMaxWidthDp(maxWidthDp, widthDp, heightDp);
         float density = ctx.getResources().getDisplayMetrics().density;
         float availableDp = Math.max(0f, widthDp - (insetLeft + insetRight) / Math.max(1f, density));

@@ -120,15 +120,19 @@ public final class RelationListActivity extends AppCompatActivity {
     private View wideTabs;
 
     private void applyWideLayout() {
-        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
-        WideLayoutHelper.applyCenteredMaxWidth(wideTabs, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
-        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        applyWideLayout(null);
+    }
+
+    private void applyWideLayout(android.content.res.Configuration config) {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8, config);
+        WideLayoutHelper.applyCenteredMaxWidth(wideTabs, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0, config);
+        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0, config);
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyWideLayout();
+        applyWideLayout(newConfig);
     }
 
     private TextView tabView(String label, boolean isFollowers) {

@@ -38,14 +38,18 @@ public final class MessageListActivity extends AppCompatActivity {
     private View wideTopBar;
 
     private void applyWideLayout() {
-        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
-        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        applyWideLayout(null);
+    }
+
+    private void applyWideLayout(android.content.res.Configuration config) {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8, config);
+        WideLayoutHelper.applyCenteredMaxWidth(listBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0, config);
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyWideLayout();
+        applyWideLayout(newConfig);
     }
     private String playerClassName;
     private String kind = "reply_at";

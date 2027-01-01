@@ -79,6 +79,9 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private int safeInsetLeft, safeInsetTop, safeInsetRight, safeInsetBottom;
     private org.bili.rust.ui.GridSpacingDecoration feedSpacingDecoration;
     private int cardBaseTop, cardBaseBot, mineBodyBaseTop, mineBodyBaseBot;
+    private int bottomNavBaseMinHeight;
+    private int bottomNavBaseItemPadTop;
+    private int bottomNavBaseItemPadBottom;
 
     private static final String STATE_CURRENT_TAB = "state_current_tab";
     private static final String STATE_HOME_FILTER = "state_home_filter";
@@ -149,7 +152,29 @@ public final class PhoneMainActivity extends AppCompatActivity {
         updateDrawerWidth(drawerPanel);
 
         BottomNavigationView bottomNavInit = findViewById(R.id.bottom_nav);
-        DisplaySafeAreaHelper.applySafePadding(bottomNavInit, true, false, true, true);
+        float navDensity = getResources().getDisplayMetrics().density;
+        bottomNavBaseMinHeight = org.bili.rust.ui.LandscapeLayoutLogic.resolveBottomNavMinHeightPx(
+                false, bottomNavInit != null ? bottomNavInit.getMinimumHeight() : 0, navDensity);
+        bottomNavBaseItemPadTop = bottomNavInit != null ? bottomNavInit.getItemPaddingTop() : 0;
+        bottomNavBaseItemPadBottom = bottomNavInit != null ? bottomNavInit.getItemPaddingBottom() : 0;
+        if (bottomNavInit != null) {
+            final int navInitL = bottomNavInit.getPaddingLeft();
+            final int navInitT = bottomNavInit.getPaddingTop();
+            final int navInitR = bottomNavInit.getPaddingRight();
+            final int navInitB = bottomNavInit.getPaddingBottom();
+            DisplaySafeAreaHelper.listenSafeInsets(bottomNavInit, (l, t, r, b) -> {
+                float d = Math.max(1f, getResources().getDisplayMetrics().density);
+                int clampedBotPx = Math.round(
+                        org.bili.rust.ui.LandscapeLayoutLogic.clampedBottomNavInsetDp(Math.round(b / d)) * d);
+                int nl = navInitL + l;
+                int nr = navInitR + r;
+                int nb = navInitB + clampedBotPx;
+                if (bottomNavInit.getPaddingLeft() != nl || bottomNavInit.getPaddingTop() != navInitT
+                        || bottomNavInit.getPaddingRight() != nr || bottomNavInit.getPaddingBottom() != nb) {
+                    bottomNavInit.setPadding(nl, navInitT, nr, nb);
+                }
+            });
+        }
 
         final View appBarInset = findViewById(R.id.app_bar);
         final View topBarRowInset = findViewById(R.id.top_bar_row);
@@ -197,6 +222,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
             if (dynamicAdapter != null) {
                 dynamicAdapter.setHeaderSafeInsets(l, TopBarInsetLogic.headerInsetTopPx(t, true), r);
             }
+            applyBottomNavCompact();
             applyMineResponsiveLayout();
             applyFeedSafeInsets();
         });
@@ -490,13 +516,22 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void updateDrawerWidth(View drawerPanel) {
+        updateDrawerWidth(drawerPanel, windowWidthDp());
+    }
+
+    private void updateDrawerWidth(View drawerPanel, float widthDp) {
         if (drawerPanel == null) return;
         float d = getResources().getDisplayMetrics().density;
-        int screenW = getResources().getDisplayMetrics().widthPixels;
+        float screenWPx = widthDp > 0f
+                ? widthDp * d
+                : getResources().getDisplayMetrics().widthPixels;
         ViewGroup.LayoutParams lp = drawerPanel.getLayoutParams();
         if (lp != null) {
-            lp.width = Math.min((int) (280 * d), (int) (screenW * 0.82f));
-            drawerPanel.setLayoutParams(lp);
+            int targetW = Math.min((int) (280 * d), (int) (screenWPx * 0.82f));
+            if (lp.width != targetW) {
+                lp.width = targetW;
+                drawerPanel.setLayoutParams(lp);
+            }
         }
     }
 
@@ -567,10 +602,14 @@ public final class PhoneMainActivity extends AppCompatActivity {
     /** Crowded top bar/tab row: shrink icons, text and padding with
      *  available width; every control stays visible and >=40dp. */
     private void applyCompactTopBar(float widthDp) {
+        applyCompactTopBar(widthDp, windowHeightDp());
+    }
+
+    private void applyCompactTopBar(float widthDp, float heightDp) {
         float scale = org.bili.rust.ui.CompactLayoutLogic.crowdScale(widthDp);
         float density = getResources().getDisplayMetrics().density;
         boolean shortLand = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
-                widthDp, windowHeightDp());
+                widthDp, heightDp);
         int touch = shortLand
                 ? Math.round(40f * density)
                 : Math.round(org.bili.rust.ui.CompactLayoutLogic.touchTargetDp(44f, widthDp) * density);
@@ -619,49 +658,61 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void applyBottomNavCompact() {
+        applyBottomNavCompact(windowWidthDp(), windowHeightDp());
+    }
+
+    private void applyBottomNavCompact(float widthDp, float heightDp) {
         BottomNavigationView nav = findViewById(R.id.bottom_nav);
         if (nav == null) return;
         boolean shortLand = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
-                windowWidthDp(), windowHeightDp());
+                widthDp, heightDp);
         float density = getResources().getDisplayMetrics().density;
-        if (shortLand) {
-            nav.setLabelVisibilityMode(
-                    com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED);
-            int targetMinH = Math.round(44f * density);
-            if (nav.getMinimumHeight() != targetMinH) nav.setMinimumHeight(targetMinH);
-            int itemH = Math.round(44f * density);
-            if (nav.getItemPaddingTop() != 0 || nav.getItemPaddingBottom() != 0) {
-                nav.setItemPaddingTop(0);
-                nav.setItemPaddingBottom(0);
-            }
-            ViewGroup.LayoutParams lp = nav.getLayoutParams();
-            int h = itemH + safeInsetBottom;
-            if (lp != null && lp.height != h) {
-                lp.height = h;
-                nav.setLayoutParams(lp);
-            }
-        } else {
-            nav.setLabelVisibilityMode(
-                    com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
-            if (nav.getMinimumHeight() != 0) nav.setMinimumHeight(0);
-            ViewGroup.LayoutParams lp = nav.getLayoutParams();
-            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                nav.setLayoutParams(lp);
-            }
+        int targetLabelMode = shortLand
+                ? com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
+                : com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED;
+        int targetMinH = org.bili.rust.ui.LandscapeLayoutLogic.resolveBottomNavMinHeightPx(
+                shortLand, bottomNavBaseMinHeight, density);
+        int targetPadTop = shortLand ? 0 : bottomNavBaseItemPadTop;
+        int targetPadBot = shortLand ? 0 : bottomNavBaseItemPadBottom;
+
+        if (nav.getLabelVisibilityMode() != targetLabelMode) {
+            nav.setLabelVisibilityMode(targetLabelMode);
+        }
+        if (nav.getMinimumHeight() != targetMinH) {
+            nav.setMinimumHeight(targetMinH);
+        }
+        if (nav.getItemPaddingTop() != targetPadTop) {
+            nav.setItemPaddingTop(targetPadTop);
+        }
+        if (nav.getItemPaddingBottom() != targetPadBot) {
+            nav.setItemPaddingBottom(targetPadBot);
+        }
+        ViewGroup.LayoutParams lp = nav.getLayoutParams();
+        if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            nav.setLayoutParams(lp);
         }
     }
 
     private void applyMineLibraryColumns() {
+        applyMineLibraryColumns(windowWidthDp());
+    }
+
+    private void applyMineLibraryColumns(float widthDp) {
         if (mineLibraryContainer == null) return;
         float density = getResources().getDisplayMetrics().density;
-        float availDp = Math.max(0f, windowWidthDp() - (safeInsetLeft + safeInsetRight) / Math.max(1f, density));
+        float availDp = Math.max(0f, widthDp - (safeInsetLeft + safeInsetRight) / Math.max(1f, density));
         int cols = org.bili.rust.ui.LandscapeLayoutLogic.mineLibraryColumns(availDp);
         org.bili.rust.ui.MineLibraryHelper.relayoutLibraryColumns(mineLibraryContainer, cols);
     }
 
     private void applyMineResponsiveLayout() {
-        float density = getResources().getDisplayMetrics().density;
+        applyMineResponsiveLayout(null);
+    }
+
+    private void applyMineResponsiveLayout(Configuration config) {
+        float wDp = org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this, config);
+        float hDp = org.bili.rust.ui.WideLayoutHelper.windowHeightDp(this, config);
         View cardAccount = findViewById(R.id.card_account);
         if (cardAccount != null) {
             cardAccount.setPadding(cardAccount.getPaddingLeft(),
@@ -669,7 +720,7 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     cardAccount.getPaddingRight(), cardBaseBot);
             org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
                     cardAccount, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
-                    16, safeInsetLeft, safeInsetRight);
+                    16, safeInsetLeft, safeInsetRight, config);
         }
         View mineBody = findViewById(R.id.mine_body_container);
         if (mineBody != null) {
@@ -677,17 +728,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
                     mineBody.getPaddingRight(), mineBodyBaseBot);
             org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
                     mineBody, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
-                    16, safeInsetLeft, safeInsetRight);
+                    16, safeInsetLeft, safeInsetRight, config);
         }
         View mineMenu = findViewById(R.id.mine_menu_container);
         if (mineMenu != null) {
-            int baseSide = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(
-                    windowWidthDp(), windowHeightDp()) ? 16 : 0;
+            int baseSide = org.bili.rust.ui.LandscapeLayoutLogic.isShortLandscape(wDp, hDp) ? 16 : 0;
             org.bili.rust.ui.WideLayoutHelper.applyCenteredMaxWidthWithInsets(
                     mineMenu, org.bili.rust.ui.LandscapeLayoutLogic.MINE_MAX_WIDTH_DP,
-                    baseSide, safeInsetLeft, safeInsetRight);
+                    baseSide, safeInsetLeft, safeInsetRight, config);
         }
-        applyMineLibraryColumns();
+        applyMineLibraryColumns(wDp);
     }
 
     /** Window width in dp (fold/split aware), not physical screen. */
@@ -700,13 +750,16 @@ public final class PhoneMainActivity extends AppCompatActivity {
     }
 
     private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems) {
-        float widthDp = windowWidthDp();
-        float heightDp = windowHeightDp();
+        applyResponsiveFeedLayout(preserveItems, windowWidthDp(), windowHeightDp());
+    }
+
+    private void applyResponsiveFeedLayout(List<BiliModels.VideoCard> preserveItems,
+                                           float widthDp, float heightDp) {
         float density = getResources().getDisplayMetrics().density;
         if (tvBrand != null) {
             tvBrand.setTextSize(widthDp < 320f ? 15f : 18f);
         }
-        applyCompactTopBar(widthDp);
+        applyCompactTopBar(widthDp, heightDp);
         // Dynamic tab: single-column in portrait, multi-column waterfall in wide landscape (e.g. 800dp -> 2).
         if (currentTab == R.id.nav_dynamic && !viewingSearch && !viewingMineSublist) {
             float contentDp = Math.max(0f, widthDp - (safeInsetLeft + safeInsetRight) / Math.max(1f, density));
@@ -854,17 +907,19 @@ public final class PhoneMainActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        updateDrawerWidth(findViewById(R.id.drawer_panel));
-        applyBottomNavCompact();
-        applyMineResponsiveLayout();
+        float wDp = org.bili.rust.ui.WideLayoutHelper.windowWidthDp(this, newConfig);
+        float hDp = org.bili.rust.ui.WideLayoutHelper.windowHeightDp(this, newConfig);
+        updateDrawerWidth(findViewById(R.id.drawer_panel), wDp);
+        applyBottomNavCompact(wDp, hDp);
+        applyMineResponsiveLayout(newConfig);
         if (bangumiLayoutManager != null) {
-            int span = computeBangumiSpan();
+            int span = computeBangumiSpan(wDp);
             if (bangumiLayoutManager.getSpanCount() != span) {
                 bangumiLayoutManager.setSpanCount(span);
                 if (bangumiAdapter != null) bangumiAdapter.notifyDataSetChanged();
             }
         }
-        applyResponsiveFeedLayout(cachedVideos);
+        applyResponsiveFeedLayout(cachedVideos, wDp, hDp);
         if (homeTabLayout != null && !homeTabs.isEmpty()) {
             homeTabLayout.post(() -> {
                 if (!isFinishing() && !isDestroyed()) {
@@ -1085,9 +1140,11 @@ public final class PhoneMainActivity extends AppCompatActivity {
     private boolean bangumiHasMore = true;
 
     private int computeBangumiSpan() {
-        float w = getResources().getDisplayMetrics().widthPixels
-                / getResources().getDisplayMetrics().density;
-        return Math.max(2, Math.min(6, Math.round(w / 120f)));
+        return computeBangumiSpan(windowWidthDp());
+    }
+
+    private int computeBangumiSpan(float widthDp) {
+        return Math.max(2, Math.min(6, Math.round(widthDp / 120f)));
     }
 
     private static boolean isBangumiTab(HomeTab t) {

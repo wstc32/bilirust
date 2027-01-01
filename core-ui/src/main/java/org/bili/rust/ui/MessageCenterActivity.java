@@ -167,15 +167,19 @@ public final class MessageCenterActivity extends AppCompatActivity {
     private View wideEntries;
 
     private void applyWideLayout() {
-        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
-        WideLayoutHelper.applyCenteredMaxWidth(wideEntries, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8);
-        WideLayoutHelper.applyCenteredMaxWidth(sessionBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0);
+        applyWideLayout(null);
+    }
+
+    private void applyWideLayout(android.content.res.Configuration config) {
+        WideLayoutHelper.applyCenteredMaxWidth(wideTopBar, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8, config);
+        WideLayoutHelper.applyCenteredMaxWidth(wideEntries, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 8, config);
+        WideLayoutHelper.applyCenteredMaxWidth(sessionBox, LandscapeLayoutLogic.FORM_MAX_WIDTH_DP, 0, config);
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        applyWideLayout();
+        applyWideLayout(newConfig);
     }
 
     private TextView addEntry(LinearLayout parent, int icon, int color, String label,
